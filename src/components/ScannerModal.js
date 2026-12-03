@@ -16,11 +16,15 @@ export default function ScannerModal({
   scanned,
   loadingProduct,
   selectedRecipient,
+  scanMode = 'product', // 'product' | 'loyaltyCard'
+  storeName = '',
   onBarCodeScanned,
   onClose,
 }) {
   const [torchOn, setTorchOn] = useState(false);
   const [mountError, setMountError] = useState(null);
+
+  const isCardMode = scanMode === 'loyaltyCard';
 
   useEffect(() => {
     if (!visible) {
@@ -59,9 +63,17 @@ export default function ScannerModal({
               'code128',
               'code39',
               'qr',
+              'pdf417',
+              'aztec',
+              'datamatrix',
+              'itf14',
             ],
           }}
-          onBarcodeScanned={scanned ? undefined : onBarCodeScanned}
+          onBarcodeScanned={
+            scanned
+              ? undefined
+              : ({ data, type }) => onBarCodeScanned({ data, type })
+          }
         />
       )}
 
@@ -82,7 +94,9 @@ export default function ScannerModal({
 
             <View style={styles.recipientBadge}>
               <Text style={styles.recipientBadgeText}>
-                Pour : {selectedRecipient || 'Moi'}
+                {isCardMode
+                  ? `Carte : ${storeName || 'Fidélité'}`
+                  : `Pour : ${selectedRecipient || 'Moi'}`}
               </Text>
             </View>
 
@@ -115,7 +129,9 @@ export default function ScannerModal({
               </View>
             ) : (
               <Text style={styles.hintText}>
-                Aligne le code-barres sur le trait vert
+                {isCardMode
+                  ? `Aligne le code-barres de la carte ${storeName || ''}`.trim()
+                  : 'Aligne le code-barres sur le trait vert'}
               </Text>
             )}
           </View>

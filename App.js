@@ -51,6 +51,10 @@ import {
   parseQuickQuantityAndUnit,
 } from './src/constants/units';
 import {
+  detectStoreFromListName,
+  getStoreById,
+} from './src/constants/stores';
+import {
   detectCategory,
   fetchGenericProductImage,
 } from './src/services/productService';
@@ -60,6 +64,9 @@ import EditItemModal from './src/components/EditItemModal';
 import PeopleManagerModal from './src/components/PeopleManagerModal';
 import ScannerModal from './src/components/ScannerModal';
 import PickQuantityModal from './src/components/PickQuantityModal';
+import StoreLogo from './src/components/StoreLogo';
+import StoreDropdownPicker from './src/components/StoreDropdownPicker';
+import LoyaltyCardModal from './src/components/LoyaltyCardModal';
 import AuthScreen from './src/components/AuthScreen';
 
 export default function App() {
@@ -82,19 +89,26 @@ export default function App() {
   const [savedRecipients, setSavedRecipients] = useState([]);
   const [recipientColors, setRecipientColors] = useState({});
   const [selectedRecipient, setSelectedRecipient] = useState('');
+  const [personalLoyaltyCards, setPersonalLoyaltyCards] = useState({});
 
   const [scannerVisible, setScannerVisible] = useState(false);
+  const [scannerMode, setScannerMode] = useState('product'); // 'product' | 'loyaltyCard'
   const [scanned, setScanned] = useState(false);
   const [loadingProduct, setLoadingProduct] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
+
+  const [loyaltyModalVisible, setLoyaltyModalVisible] = useState(false);
+  const [scannedCardDraft, setScannedCardDraft] = useState(null);
 
   const [shareModalVisible, setShareModalVisible] = useState(false);
   const [shareEmail, setShareEmail] = useState('');
   const [newListModalVisible, setNewListModalVisible] = useState(false);
   const [newListName, setNewListName] = useState('');
+  const [newListStore, setNewListStore] = useState(null);
 
   const [manageListModalVisible, setManageListModalVisible] = useState(false);
   const [renameListInput, setRenameListInput] = useState('');
+  const [editListStore, setEditListStore] = useState(null);
 
   const [editingItem, setEditingItem] = useState(null);
   const [pickProgressItem, setPickProgressItem] = useState(null);
@@ -142,9 +156,11 @@ export default function App() {
         const data = snap.data();
         setSavedRecipients(Array.isArray(data.recipients) ? data.recipients : []);
         setRecipientColors(data.recipientColors || {});
+        setPersonalLoyaltyCards(data.loyaltyCards || {});
       } else {
         setSavedRecipients([]);
         setRecipientColors({});
+        setPersonalLoyaltyCards({});
       }
     });
   }, [user]);
@@ -167,6 +183,7 @@ export default function App() {
         try {
           await addDoc(collection(db, 'lists'), {
             name: 'Courses maison',
+            storeId: null,
             owner: user.email.toLowerCase(),
             members: [user.email.toLowerCase()],
             createdAt: serverTimestamp(),
@@ -212,6 +229,63 @@ export default function App() {
   }, [activeListId]);
 
   const activeList = lists.find((l) => l.id === activeListId);
+  const activeStore = getStoreById(activeList?.storeId);
+  const isSharedList = (activeList?.members?.length || 1) > 1;
+
+  // Carte active selon le statut de la liste (partagée -> sur la liste, privée -> dans le profil user)
+  const activePersonalCard = activeList?.storeId
+    ? personalLoyaltyCards[activeList.storeId] || null
+    : null;
+  const activeLoyaltyCard = activeList?.storeId
+    ? isSharedList
+      ? activeList.loyaltyCard || null
+      : activePersonalCard
+    : null;
+
+  const handleSaveLoyaltyCard = async (cardData) => {
+    if (!activeList?.storeId || !user?.uid) return;
+    const storeId = activeList.storeId;
+
+    // On mémorise toujours le format et numéro dans le profil de l'utilisateur pour cette enseigne
+    await setDoc(
+      doc(db, 'users', user.uid),
+      {
+        loyaltyCards: {
+          [storeId]: {
+            number: cardData.number,
+            format: cardData.format,
+            updatedAt: Date.now(),
+          },
+        },
+      },
+      { merge: true }
+    );
+
+    // Si la liste est partagée, la carte est également enregistrée sur la liste partagée
+    if (isSharedList && activeListId) {
+      await updateDoc(doc(db, 'lists', activeListId), {
+        loyaltyCard: {
+          number: cardData.number,
+          format: cardData.format,
+        },
+      });
+    }
+  };
+
+  const handleDeleteLoyaltyCard = async () => {
+    if (!activeList?.storeId || !user?.uid) return;
+    const storeId = activeList.storeId;
+
+    if (isSharedList && activeListId) {
+      await updateDoc(doc(db, 'lists', activeListId), {
+        loyaltyCard: deleteField(),
+      });
+    } else {
+      await updateDoc(doc(db, 'users', user.uid), {
+        [`loyaltyCards.${storeId}`]: deleteField(),
+      });
+    }
+  };
 
   const allRecipients = useMemo(() => {
     const set = new Set(savedRecipients);
@@ -447,21 +521,54 @@ export default function App() {
   const handleCreateList = async () => {
     const name = newListName.trim();
     if (!name || !user?.email) return;
+
+    const alreadyExists = lists.some(
+      (l) => (l.name || '').trim().toLowerCase() === name.toLowerCase()
+    );
+    if (alreadyExists) {
+      Alert.alert(
+        'Nom déjà utilisé',
+        `Une liste nommée « ${name} » existe déjà. Choisis un autre nom.`
+      );
+      return;
+    }
+
+    const finalStoreId = newListStore || detectStoreFromListName(name) || null;
+
     const docRef = await addDoc(collection(db, 'lists'), {
       name,
+      storeId: finalStoreId,
       owner: user.email.toLowerCase(),
       members: [user.email.toLowerCase()],
       createdAt: serverTimestamp(),
     });
     setActiveListId(docRef.id);
     setNewListName('');
+    setNewListStore(null);
     setNewListModalVisible(false);
   };
 
   const handleRenameList = async () => {
     const trimmed = renameListInput.trim();
     if (!trimmed || !activeListId) return;
-    await updateDoc(doc(db, 'lists', activeListId), { name: trimmed });
+
+    const alreadyExists = lists.some(
+      (l) =>
+        l.id !== activeListId &&
+        (l.name || '').trim().toLowerCase() === trimmed.toLowerCase()
+    );
+    if (alreadyExists) {
+      Alert.alert(
+        'Nom déjà utilisé',
+        `Une autre liste porte déjà le nom « ${trimmed} ». Choisis un autre nom.`
+      );
+      return;
+    }
+
+    await updateDoc(doc(db, 'lists', activeListId), {
+      name: trimmed,
+      storeId: editListStore || null,
+    });
     setManageListModalVisible(false);
   };
 
@@ -598,7 +705,7 @@ export default function App() {
     }
   };
 
-  const handleOpenScanner = async () => {
+  const handleOpenScanner = async (mode = 'product') => {
     if (!permission?.granted) {
       const result = await requestPermission();
       if (!result.granted) {
@@ -606,13 +713,24 @@ export default function App() {
         return;
       }
     }
+    setScannerMode(mode);
     setScanned(false);
     setScannerVisible(true);
   };
 
-  const handleBarCodeScanned = async ({ data }) => {
+  const handleBarCodeScanned = async ({ data, type }) => {
     if (scanned || !activeListId) return;
     setScanned(true);
+
+    // Mode carte de fidélité : mémorisation directe du numéro + format scanné
+    if (scannerMode === 'loyaltyCard') {
+      setScannerVisible(false);
+      setScannedCardDraft({ number: data, format: type });
+      setLoyaltyModalVisible(true);
+      return;
+    }
+
+    // Mode produit en rayon
     setLoadingProduct(true);
     const trimmedNote = newItemNoteInput.trim();
 
@@ -757,15 +875,17 @@ export default function App() {
         {/* En-tête */}
         <View style={styles.header}>
           <TouchableOpacity
-            style={{ flex: 1 }}
+            style={{ flex: 1, paddingRight: 6 }}
             onPress={() => {
               if (activeList) {
                 setRenameListInput(activeList.name);
+                setEditListStore(activeList.storeId || null);
                 setManageListModalVisible(true);
               }
             }}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <StoreLogo storeId={activeList?.storeId} size={28} />
               <Text style={styles.headerTitle} numberOfLines={1}>
                 {activeList?.name || 'WeShoppy'}
               </Text>
@@ -780,6 +900,34 @@ export default function App() {
           </TouchableOpacity>
 
           <View style={styles.headerActions}>
+            {/* Bouton Carte de fidélité (visible dès qu'une enseigne est choisie) */}
+            {activeList?.storeId && (
+              <TouchableOpacity
+                style={[
+                  styles.loyaltyHeaderBtn,
+                  activeLoyaltyCard && styles.loyaltyHeaderBtnActive,
+                ]}
+                onPress={() => {
+                  setScannedCardDraft(null);
+                  setLoyaltyModalVisible(true);
+                }}
+              >
+                <Ionicons
+                  name="card-outline"
+                  size={18}
+                  color={activeLoyaltyCard ? '#FFFFFF' : '#94A3B8'}
+                />
+                <Text
+                  style={[
+                    styles.loyaltyHeaderBtnText,
+                    activeLoyaltyCard && { color: '#FFFFFF' },
+                  ]}
+                >
+                  {activeLoyaltyCard ? 'Carte' : '+ Carte'}
+                </Text>
+              </TouchableOpacity>
+            )}
+
             <TouchableOpacity
               style={styles.iconHeaderBtn}
               onPress={() => setPeopleManagerVisible(true)}
@@ -809,15 +957,18 @@ export default function App() {
               <TouchableOpacity
                 style={[
                   styles.listChip,
+                  { flexDirection: 'row', alignItems: 'center', gap: 6 },
                   item.id === activeListId && styles.listChipActive,
                 ]}
                 onPress={() => setActiveListId(item.id)}
                 onLongPress={() => {
                   setActiveListId(item.id);
                   setRenameListInput(item.name);
+                  setEditListStore(item.storeId || null);
                   setManageListModalVisible(true);
                 }}
               >
+                <StoreLogo storeId={item.storeId} size={18} />
                 <Text
                   style={[
                     styles.listChipText,
@@ -832,7 +983,11 @@ export default function App() {
             ListFooterComponent={
               <TouchableOpacity
                 style={styles.newListChip}
-                onPress={() => setNewListModalVisible(true)}
+                onPress={() => {
+                  setNewListName('');
+                  setNewListStore(null);
+                  setNewListModalVisible(true);
+                }}
               >
                 <Ionicons name="add" size={18} color="#0F172A" />
                 <Text style={styles.newListChipText}>Liste</Text>
@@ -872,7 +1027,10 @@ export default function App() {
               <TouchableOpacity style={styles.addBtn} onPress={addManualItem}>
                 <Ionicons name="add" size={26} color="#FFFFFF" />
               </TouchableOpacity>
-              <TouchableOpacity style={styles.scanInlineBtn} onPress={handleOpenScanner}>
+              <TouchableOpacity
+                style={styles.scanInlineBtn}
+                onPress={() => handleOpenScanner('product')}
+              >
                 <Ionicons name="barcode-outline" size={22} color="#FFFFFF" />
                 <Text style={styles.scanInlineBtnText}>Scan</Text>
               </TouchableOpacity>
@@ -1207,8 +1365,30 @@ export default function App() {
           scanned={scanned}
           loadingProduct={loadingProduct}
           selectedRecipient={selectedRecipient}
+          scanMode={scannerMode}
+          storeName={activeStore?.name || ''}
           onBarCodeScanned={handleBarCodeScanned}
           onClose={() => setScannerVisible(false)}
+        />
+
+        <LoyaltyCardModal
+          visible={loyaltyModalVisible}
+          storeId={activeList?.storeId}
+          isSharedList={isSharedList}
+          activeCard={activeLoyaltyCard}
+          personalCard={activePersonalCard}
+          scannedDraft={scannedCardDraft}
+          onClearScannedDraft={() => setScannedCardDraft(null)}
+          onRequestScanCard={() => {
+            setLoyaltyModalVisible(false);
+            handleOpenScanner('loyaltyCard');
+          }}
+          onSaveCard={handleSaveLoyaltyCard}
+          onDeleteCard={handleDeleteLoyaltyCard}
+          onClose={() => {
+            setScannedCardDraft(null);
+            setLoyaltyModalVisible(false);
+          }}
         />
 
         <PickQuantityModal
@@ -1227,8 +1407,20 @@ export default function App() {
                 placeholder="Nom de la liste"
                 placeholderTextColor="#94A3B8"
                 value={renameListInput}
-                onChangeText={setRenameListInput}
+                onChangeText={(txt) => {
+                  setRenameListInput(txt);
+                  const detected = detectStoreFromListName(txt);
+                  if (detected) setEditListStore(detected);
+                }}
               />
+
+              <StoreDropdownPicker
+                selectedStoreId={editListStore}
+                onSelectStore={setEditListStore}
+                currentListName={renameListInput}
+                onAutoFillName={setRenameListInput}
+              />
+
               <View style={styles.modalBtnsRight}>
                 <TouchableOpacity
                   style={styles.cancelBtn}
@@ -1288,15 +1480,31 @@ export default function App() {
               <Text style={styles.modalTitle}>Nouvelle liste</Text>
               <TextInput
                 style={styles.authInput}
-                placeholder="Nom (ex: Bricolage, Vacances...)"
+                placeholder="Nom (ex: Courses Hubo, Carrefour, LEGO...)"
                 placeholderTextColor="#94A3B8"
                 value={newListName}
-                onChangeText={setNewListName}
+                onChangeText={(txt) => {
+                  setNewListName(txt);
+                  const detected = detectStoreFromListName(txt);
+                  if (detected) setNewListStore(detected);
+                }}
               />
+
+              <StoreDropdownPicker
+                selectedStoreId={newListStore}
+                onSelectStore={setNewListStore}
+                currentListName={newListName}
+                onAutoFillName={setNewListName}
+              />
+
               <View style={styles.modalBtnsRight}>
                 <TouchableOpacity
                   style={styles.cancelBtn}
-                  onPress={() => setNewListModalVisible(false)}
+                  onPress={() => {
+                    setNewListName('');
+                    setNewListStore(null);
+                    setNewListModalVisible(false);
+                  }}
                 >
                   <Text style={styles.cancelBtnText}>Annuler</Text>
                 </TouchableOpacity>
@@ -1323,10 +1531,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  headerTitle: { fontSize: 22, fontWeight: 'bold', color: '#FFFFFF' },
-  headerSubtitle: { fontSize: 13, color: '#94A3B8', marginTop: 2 },
+  headerTitle: { fontSize: 20, fontWeight: 'bold', color: '#FFFFFF', flexShrink: 1 },
+  headerSubtitle: { fontSize: 12, color: '#94A3B8', marginTop: 2 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  iconHeaderBtn: { backgroundColor: '#1E293B', padding: 9, borderRadius: 12 },
+  loyaltyHeaderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1E293B',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
+    gap: 5,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  loyaltyHeaderBtnActive: {
+    backgroundColor: '#10B981',
+    borderColor: '#10B981',
+  },
+  loyaltyHeaderBtnText: {
+    color: '#94A3B8',
+    fontSize: 12,
+    fontWeight: 'bold',
+  },
+  iconHeaderBtn: { backgroundColor: '#1E293B', padding: 8, borderRadius: 12 },
   listsBar: {
     backgroundColor: '#FFFFFF',
     paddingVertical: 8,
