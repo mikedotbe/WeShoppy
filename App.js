@@ -67,6 +67,7 @@ import PickQuantityModal from './src/components/PickQuantityModal';
 import StoreLogo from './src/components/StoreLogo';
 import StoreDropdownPicker from './src/components/StoreDropdownPicker';
 import LoyaltyCardModal from './src/components/LoyaltyCardModal';
+import WalletModal from './src/components/WalletModal';
 import AuthScreen from './src/components/AuthScreen';
 
 export default function App() {
@@ -97,7 +98,10 @@ export default function App() {
   const [loadingProduct, setLoadingProduct] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
 
+  const [globalMenuVisible, setGlobalMenuVisible] = useState(false);
+  const [walletModalVisible, setWalletModalVisible] = useState(false);
   const [loyaltyModalVisible, setLoyaltyModalVisible] = useState(false);
+  const [walletTarget, setWalletTarget] = useState(null); // { storeId, isSharedList, listId }
   const [scannedCardDraft, setScannedCardDraft] = useState(null);
 
   const [shareModalVisible, setShareModalVisible] = useState(false);
@@ -229,30 +233,56 @@ export default function App() {
   }, [activeListId]);
 
   const activeList = lists.find((l) => l.id === activeListId);
-  const activeStore = getStoreById(activeList?.storeId);
   const isSharedList = (activeList?.members?.length || 1) > 1;
 
-  // Carte active selon le statut de la liste (partagée -> sur la liste, privée -> dans le profil user)
-  const activePersonalCard = activeList?.storeId
-    ? personalLoyaltyCards[activeList.storeId] || null
+  // Résout l'enseigne et la carte cible (soit depuis la liste active, soit depuis le porte-cartes)
+  const cardModalStoreId = walletTarget ? walletTarget.storeId : activeList?.storeId;
+  const cardModalIsShared = walletTarget ? walletTarget.isSharedList : isSharedList;
+  const cardModalListId = walletTarget ? walletTarget.listId : activeListId;
+  const cardModalStore = getStoreById(cardModalStoreId);
+
+  const activePersonalCard = cardModalStoreId
+    ? personalLoyaltyCards[cardModalStoreId] || null
     : null;
-  const activeLoyaltyCard = activeList?.storeId
-    ? isSharedList
-      ? activeList.loyaltyCard || null
-      : activePersonalCard
-    : null;
+
+  const activeLoyaltyCard = useMemo(() => {
+    if (!cardModalStoreId) return null;
+    if (cardModalIsShared) {
+      const targetList = lists.find((l) => l.id === cardModalListId);
+      return targetList?.loyaltyCard || null;
+    }
+    return personalLoyaltyCards[cardModalStoreId] || null;
+  }, [cardModalStoreId, cardModalIsShared, cardModalListId, lists, personalLoyaltyCards]);
+
+  const currentListHasCard = Boolean(
+    activeList?.storeId &&
+      (isSharedList
+        ? activeList?.loyaltyCard?.number
+        : personalLoyaltyCards[activeList.storeId]?.number)
+  );
+
+  // Nombre total de cartes uniques enregistrées (pour le badge dans le menu global)
+  const totalSavedCardsCount = useMemo(() => {
+    let count = Object.values(personalLoyaltyCards || {}).filter((c) => c?.number).length;
+    (lists || []).forEach((l) => {
+      if ((l.members?.length || 1) > 1 && l.storeId && l.loyaltyCard?.number) {
+        if (personalLoyaltyCards?.[l.storeId]?.number !== l.loyaltyCard.number) {
+          count += 1;
+        }
+      }
+    });
+    return count;
+  }, [personalLoyaltyCards, lists]);
 
   const handleSaveLoyaltyCard = async (cardData) => {
-    if (!activeList?.storeId || !user?.uid) return;
-    const storeId = activeList.storeId;
+    if (!cardModalStoreId || !user?.uid) return;
 
-    // On mémorise toujours le format et numéro dans le profil de l'utilisateur pour cette enseigne
     await setDoc(
       doc(db, 'users', user.uid),
       {
         loyaltyCards: {
-          [storeId]: {
-            number: cardData.number,
+          [cardModalStoreId]: {
+            number: String(cardData.number),
             format: cardData.format,
             updatedAt: Date.now(),
           },
@@ -261,11 +291,10 @@ export default function App() {
       { merge: true }
     );
 
-    // Si la liste est partagée, la carte est également enregistrée sur la liste partagée
-    if (isSharedList && activeListId) {
-      await updateDoc(doc(db, 'lists', activeListId), {
+    if (cardModalIsShared && cardModalListId) {
+      await updateDoc(doc(db, 'lists', cardModalListId), {
         loyaltyCard: {
-          number: cardData.number,
+          number: String(cardData.number),
           format: cardData.format,
         },
       });
@@ -273,16 +302,15 @@ export default function App() {
   };
 
   const handleDeleteLoyaltyCard = async () => {
-    if (!activeList?.storeId || !user?.uid) return;
-    const storeId = activeList.storeId;
+    if (!cardModalStoreId || !user?.uid) return;
 
-    if (isSharedList && activeListId) {
-      await updateDoc(doc(db, 'lists', activeListId), {
+    if (cardModalIsShared && cardModalListId) {
+      await updateDoc(doc(db, 'lists', cardModalListId), {
         loyaltyCard: deleteField(),
       });
     } else {
       await updateDoc(doc(db, 'users', user.uid), {
-        [`loyaltyCards.${storeId}`]: deleteField(),
+        [`loyaltyCards.${cardModalStoreId}`]: deleteField(),
       });
     }
   };
@@ -722,15 +750,13 @@ export default function App() {
     if (scanned || !activeListId) return;
     setScanned(true);
 
-    // Mode carte de fidélité : mémorisation directe du numéro + format scanné
     if (scannerMode === 'loyaltyCard') {
       setScannerVisible(false);
-      setScannedCardDraft({ number: data, format: type });
+      setScannedCardDraft({ number: String(data), format: type });
       setLoyaltyModalVisible(true);
       return;
     }
 
-    // Mode produit en rayon
     setLoadingProduct(true);
     const trimmedNote = newItemNoteInput.trim();
 
@@ -853,6 +879,13 @@ export default function App() {
     await deleteDoc(doc(db, 'lists', activeListId, 'items', itemId));
   };
 
+  const openManageActiveList = () => {
+    if (!activeList) return;
+    setRenameListInput(activeList.name);
+    setEditListStore(activeList.storeId || null);
+    setManageListModalVisible(true);
+  };
+
   if (authLoading) {
     return (
       <View style={styles.centered}>
@@ -869,20 +902,14 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
         <StatusBar barStyle="light-content" backgroundColor="#0F172A" />
 
-        {/* En-tête */}
+        {/* En-tête : titre en pleine largeur + bouton Menu global unique */}
         <View style={styles.header}>
           <TouchableOpacity
-            style={{ flex: 1, paddingRight: 6 }}
-            onPress={() => {
-              if (activeList) {
-                setRenameListInput(activeList.name);
-                setEditListStore(activeList.storeId || null);
-                setManageListModalVisible(true);
-              }
-            }}
+            style={{ flex: 1, paddingRight: 10 }}
+            onPress={openManageActiveList}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <StoreLogo storeId={activeList?.storeId} size={28} />
@@ -899,51 +926,12 @@ export default function App() {
             </Text>
           </TouchableOpacity>
 
-          <View style={styles.headerActions}>
-            {/* Bouton Carte de fidélité (visible dès qu'une enseigne est choisie) */}
-            {activeList?.storeId && (
-              <TouchableOpacity
-                style={[
-                  styles.loyaltyHeaderBtn,
-                  activeLoyaltyCard && styles.loyaltyHeaderBtnActive,
-                ]}
-                onPress={() => {
-                  setScannedCardDraft(null);
-                  setLoyaltyModalVisible(true);
-                }}
-              >
-                <Ionicons
-                  name="card-outline"
-                  size={18}
-                  color={activeLoyaltyCard ? '#FFFFFF' : '#94A3B8'}
-                />
-                <Text
-                  style={[
-                    styles.loyaltyHeaderBtnText,
-                    activeLoyaltyCard && { color: '#FFFFFF' },
-                  ]}
-                >
-                  {activeLoyaltyCard ? 'Carte' : '+ Carte'}
-                </Text>
-              </TouchableOpacity>
-            )}
-
-            <TouchableOpacity
-              style={styles.iconHeaderBtn}
-              onPress={() => setPeopleManagerVisible(true)}
-            >
-              <Ionicons name="people-outline" size={20} color="#A5B4FC" />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.iconHeaderBtn}
-              onPress={() => setShareModalVisible(true)}
-            >
-              <Ionicons name="person-add-outline" size={20} color="#FFFFFF" />
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.iconHeaderBtn} onPress={() => signOut(auth)}>
-              <Ionicons name="log-out-outline" size={20} color="#F87171" />
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity
+            style={styles.iconHeaderBtn}
+            onPress={() => setGlobalMenuVisible(true)}
+          >
+            <Ionicons name="menu-outline" size={24} color="#FFFFFF" />
+          </TouchableOpacity>
         </View>
 
         {/* Sélecteur de listes */}
@@ -1321,6 +1309,7 @@ export default function App() {
           }
         />
 
+        {/* Bouton flottant Ajouter (positionné au-dessus du bandeau bas) */}
         {!addPanelOpen && (
           <TouchableOpacity
             style={styles.fabAddButton}
@@ -1331,10 +1320,137 @@ export default function App() {
               setAddPanelOpen(true);
             }}
           >
-            <Ionicons name="add" size={26} color="#FFFFFF" />
+            <Ionicons name="add" size={22} color="#FFFFFF" />
             <Text style={styles.fabAddText}>Ajouter</Text>
           </TouchableOpacity>
         )}
+
+        {/* Bandeau bas contextuel à la liste active (même thème #0F172A que l'en-tête) */}
+        <View style={styles.bottomContextBar}>
+          {activeList?.storeId && (
+            <TouchableOpacity
+              style={[
+                styles.bottomActionBtn,
+                currentListHasCard && styles.bottomActionBtnCardActive,
+              ]}
+              onPress={() => {
+                setWalletTarget(null);
+                setScannedCardDraft(null);
+                setLoyaltyModalVisible(true);
+              }}
+            >
+              <Ionicons
+                name="barcode-outline"
+                size={20}
+                color={currentListHasCard ? '#FFFFFF' : '#34D399'}
+              />
+              <Text
+                style={[
+                  styles.bottomActionText,
+                  currentListHasCard && { color: '#FFFFFF', fontWeight: 'bold' },
+                ]}
+              >
+                {currentListHasCard ? 'Carte' : '+ Carte'}
+              </Text>
+            </TouchableOpacity>
+          )}
+
+          <TouchableOpacity
+            style={styles.bottomActionBtn}
+            onPress={() => setShareModalVisible(true)}
+          >
+            <Ionicons name="person-add-outline" size={20} color="#E2E8F0" />
+            <Text style={styles.bottomActionText}>
+              Partager{isSharedList ? ` (${activeList.members.length})` : ''}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.bottomActionBtn}
+            onPress={openManageActiveList}
+          >
+            <Ionicons name="settings-outline" size={20} color="#E2E8F0" />
+           
+          </TouchableOpacity>
+        </View>
+
+        {/* Menu global (Porte-cartes complet, Gestion des personnes, Déconnexion) */}
+        <Modal
+          visible={globalMenuVisible}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setGlobalMenuVisible(false)}
+        >
+          <TouchableOpacity
+            style={styles.menuBackdrop}
+            activeOpacity={1}
+            onPress={() => setGlobalMenuVisible(false)}
+          >
+            <View style={styles.globalMenuCard}>
+              <View style={styles.globalMenuHeader}>
+                <Text style={styles.globalMenuTitle}>Menu WeShoppy</Text>
+                <Text style={styles.globalMenuEmail} numberOfLines={1}>
+                  {user?.email}
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                style={styles.globalMenuItem}
+                onPress={() => {
+                  setGlobalMenuVisible(false);
+                  setWalletModalVisible(true);
+                }}
+              >
+                <View style={[styles.menuIconCircle, { backgroundColor: '#ECFDF5' }]}>
+                  <Ionicons name="wallet-outline" size={20} color="#059669" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.globalMenuItemTitle}>Mes cartes de fidélité</Text>
+                  <Text style={styles.globalMenuItemSub}>
+                    {totalSavedCardsCount} carte(s) enregistrée(s)
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.globalMenuItem}
+                onPress={() => {
+                  setGlobalMenuVisible(false);
+                  setPeopleManagerVisible(true);
+                }}
+              >
+                <View style={[styles.menuIconCircle, { backgroundColor: '#EEF2FF' }]}>
+                  <Ionicons name="people-outline" size={20} color="#4338CA" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.globalMenuItemTitle}>Gérer les personnes</Text>
+                  <Text style={styles.globalMenuItemSub}>
+                    Proches et couleurs associées
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+              </TouchableOpacity>
+
+              <View style={styles.menuDivider} />
+
+              <TouchableOpacity
+                style={styles.globalMenuItem}
+                onPress={() => {
+                  setGlobalMenuVisible(false);
+                  signOut(auth);
+                }}
+              >
+                <View style={[styles.menuIconCircle, { backgroundColor: '#FEE2E2' }]}>
+                  <Ionicons name="log-out-outline" size={20} color="#DC2626" />
+                </View>
+                <Text style={[styles.globalMenuItemTitle, { color: '#DC2626' }]}>
+                  Se déconnecter
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+        </Modal>
 
         <EditItemModal
           item={editingItem}
@@ -1366,15 +1482,42 @@ export default function App() {
           loadingProduct={loadingProduct}
           selectedRecipient={selectedRecipient}
           scanMode={scannerMode}
-          storeName={activeStore?.name || ''}
+          storeName={cardModalStore?.name || ''}
           onBarCodeScanned={handleBarCodeScanned}
           onClose={() => setScannerVisible(false)}
         />
 
+        <WalletModal
+          visible={walletModalVisible}
+          personalCards={personalLoyaltyCards}
+          lists={lists}
+          onSelectCard={(entry) => {
+            setWalletModalVisible(false);
+            setWalletTarget({
+              storeId: entry.storeId,
+              isSharedList: entry.isSharedList,
+              listId: entry.listId,
+            });
+            setScannedCardDraft(null);
+            setLoyaltyModalVisible(true);
+          }}
+          onAddNewCardForStore={(storeId) => {
+            setWalletModalVisible(false);
+            setWalletTarget({
+              storeId,
+              isSharedList: false,
+              listId: null,
+            });
+            setScannedCardDraft(null);
+            setLoyaltyModalVisible(true);
+          }}
+          onClose={() => setWalletModalVisible(false)}
+        />
+
         <LoyaltyCardModal
           visible={loyaltyModalVisible}
-          storeId={activeList?.storeId}
-          isSharedList={isSharedList}
+          storeId={cardModalStoreId}
+          isSharedList={cardModalIsShared}
           activeCard={activeLoyaltyCard}
           personalCard={activePersonalCard}
           scannedDraft={scannedCardDraft}
@@ -1387,6 +1530,7 @@ export default function App() {
           onDeleteCard={handleDeleteLoyaltyCard}
           onClose={() => {
             setScannedCardDraft(null);
+            setWalletTarget(null);
             setLoyaltyModalVisible(false);
           }}
         />
@@ -1531,30 +1675,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  headerTitle: { fontSize: 20, fontWeight: 'bold', color: '#FFFFFF', flexShrink: 1 },
-  headerSubtitle: { fontSize: 12, color: '#94A3B8', marginTop: 2 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  loyaltyHeaderBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1E293B',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 12,
-    gap: 5,
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  loyaltyHeaderBtnActive: {
-    backgroundColor: '#10B981',
-    borderColor: '#10B981',
-  },
-  loyaltyHeaderBtnText: {
-    color: '#94A3B8',
-    fontSize: 12,
-    fontWeight: 'bold',
-  },
-  iconHeaderBtn: { backgroundColor: '#1E293B', padding: 8, borderRadius: 12 },
+  headerTitle: { fontSize: 22, fontWeight: 'bold', color: '#FFFFFF', flexShrink: 1 },
+  headerSubtitle: { fontSize: 13, color: '#94A3B8', marginTop: 2 },
+  iconHeaderBtn: { backgroundColor: '#1E293B', padding: 9, borderRadius: 12 },
   listsBar: {
     backgroundColor: '#FFFFFF',
     paddingVertical: 8,
@@ -1764,7 +1887,7 @@ const styles = StyleSheet.create({
   sortToggleBtnActiveIndigo: { backgroundColor: '#4338CA' },
   sortToggleText: { fontSize: 13, fontWeight: '700', color: '#475569' },
   sortToggleTextActive: { color: '#FFFFFF' },
-  listContent: { padding: 12, paddingBottom: 95 },
+  listContent: { padding: 12, paddingBottom: 145 },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1793,20 +1916,117 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  fabAddButton: {
+fabAddButton: {
     position: 'absolute',
-    right: 18,
-    bottom: 22,
+    right: 16,
+    bottom: 84,
     backgroundColor: '#0F172A',
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    borderRadius: 30,
-    gap: 6,
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+    borderRadius: 24,
+    gap: 5,
     elevation: 6,
+    borderWidth: 1.5,
+    borderColor: '#1E293B',
   },
-  fabAddText: { color: '#FFFFFF', fontSize: 15, fontWeight: 'bold' },
+  fabAddText: { color: '#FFFFFF', fontSize: 14, fontWeight: 'bold' },
+  bottomContextBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    backgroundColor: '#0F172A',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#1E293B',
+    gap: 8,
+  },
+  bottomActionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#1E293B',
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    gap: 6,
+  },
+  bottomActionBtnCardActive: {
+    backgroundColor: '#10B981',
+  },
+  bottomActionText: {
+    color: '#E2E8F0',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  menuBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    justifyContent: 'flex-start',
+    alignItems: 'flex-end',
+    paddingTop: 64,
+    paddingRight: 16,
+  },
+  globalMenuCard: {
+    width: 280,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    paddingVertical: 10,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.2,
+    shadowRadius: 16,
+    elevation: 10,
+  },
+  globalMenuHeader: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    marginBottom: 4,
+  },
+  globalMenuTitle: {
+    fontSize: 15,
+    fontWeight: 'bold',
+    color: '#0F172A',
+  },
+  globalMenuEmail: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  globalMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 12,
+  },
+  menuIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  globalMenuItemTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  globalMenuItemSub: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  menuDivider: {
+    height: 1,
+    backgroundColor: '#F1F5F9',
+    marginVertical: 4,
+  },
   emptyState: { alignItems: 'center', marginTop: 60, paddingHorizontal: 30 },
   emptyTitle: { fontSize: 18, fontWeight: 'bold', color: '#475569', marginTop: 12 },
   emptySub: { fontSize: 14, color: '#94A3B8', textAlign: 'center', marginTop: 6 },

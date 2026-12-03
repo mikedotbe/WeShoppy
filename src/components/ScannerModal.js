@@ -58,11 +58,11 @@ export default function ScannerModal({
             barcodeTypes: [
               'ean13',
               'ean8',
-              'upc_a',
-              'upc_e',
               'code128',
               'code39',
               'qr',
+              'upc_a',
+              'upc_e',
               'pdf417',
               'aztec',
               'datamatrix',

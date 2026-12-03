@@ -15,28 +15,76 @@ import Barcode from '@kichiyaki/react-native-barcode-generator';
 import { getStoreById } from '../constants/stores';
 import StoreLogo from './StoreLogo';
 
-// Normalise le type renvoyé par expo-camera vers les formats de barcode-generator
-function normalizeBarcodeFormat(rawType) {
-  if (!rawType) return 'CODE128';
-  const t = String(rawType).toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (t.includes('qr')) return 'QR';
-  if (t === 'ean13') return 'EAN13';
-  if (t === 'ean8') return 'EAN8';
-  if (t === 'upca') return 'UPC';
-  if (t === 'upce') return 'UPCE';
-  if (t === 'code39') return 'CODE39';
-  if (t === 'itf14' || t === 'itf') return 'ITF14';
-  if (t === 'codabar') return 'codabar';
+// Décode le type renvoyé par expo-camera (chaîne OU code numérique Android ML Kit)
+function normalizeBarcodeFormat(rawType, rawData = '') {
+  const numStr = String(rawData ?? '').trim();
+
+  if (rawType !== undefined && rawType !== null) {
+    // 1. Cas où Android ML Kit renvoie un entier (BarcodeFormat)
+    const numericMap = {
+      1: 'CODE128',
+      2: 'CODE39',
+      8: 'codabar',
+      32: 'EAN13',
+      64: 'EAN8',
+      128: 'ITF14',
+      256: 'QR',
+      512: 'UPC',
+      1024: 'UPCE',
+    };
+    if (typeof rawType === 'number' && numericMap[rawType]) {
+      return numericMap[rawType];
+    }
+
+    // 2. Cas où expo-camera renvoie une chaîne (ex: "ean13", "org.gs1.EAN-13", "upc_a", "512")
+    const t = String(rawType).toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (numericMap[Number(t)]) return numericMap[Number(t)];
+    if (t.includes('qr')) return 'QR';
+    if (t.includes('ean13')) return 'EAN13';
+    if (t.includes('ean8')) return 'EAN8';
+    if (t.includes('upca') || t === 'upc') return 'UPC';
+    if (t.includes('upce')) return 'UPCE';
+    if (t.includes('code39')) return 'CODE39';
+    if (t.includes('code128')) return 'CODE128';
+    if (t.includes('itf')) return 'ITF14';
+    if (t.includes('codabar')) return 'codabar';
+  }
+
+  // 3. Déduction de secours selon la structure du numéro
+  if (/^\d{13}$/.test(numStr)) return 'EAN13';
+  if (/^\d{12}$/.test(numStr)) return 'EAN13'; // En Europe, 12 chiffres scannés = EAN-13 avec 0 tronqué
+  if (/^\d{8}$/.test(numStr)) return 'EAN8';
+
   return 'CODE128';
+}
+
+// Restaure le 0 initial lorsqu'Android lit un EAN-13 commençant par 0 comme un UPC-A (12 chiffres)
+function restoreLeadingZeroIfNeeded(rawNumber, rawType) {
+  const str = String(rawNumber ?? '').trim();
+  if (!str) return '';
+
+  const t = String(rawType ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const isUpcA =
+    rawType === 512 ||
+    t === '512' ||
+    t.includes('upca') ||
+    t === 'upc';
+
+  // Un UPC-A à 12 chiffres en Europe est un EAN-13 dont le premier chiffre est 0
+  if ((isUpcA || t.includes('ean13')) && /^\d{12}$/.test(str)) {
+    return `0${str}`;
+  }
+
+  return str;
 }
 
 export default function LoyaltyCardModal({
   visible,
   storeId,
   isSharedList,
-  activeCard, // { number, format } ou null
-  personalCard, // { number, format } ou null (mémoire perso pour cette enseigne)
-  scannedDraft, // { number, format } lorsqu'on vient de scanner
+  activeCard,
+  personalCard,
+  scannedDraft,
   onClearScannedDraft,
   onRequestScanCard,
   onSaveCard,
@@ -51,7 +99,6 @@ export default function LoyaltyCardModal({
 
   const store = getStoreById(storeId);
 
-  // Augmente la luminosité au max quand une carte est affichée
   useEffect(() => {
     let active = true;
     const boostBrightness = async () => {
@@ -81,16 +128,30 @@ export default function LoyaltyCardModal({
     };
   }, [visible, activeCard, editMode]);
 
-  // Synchronise le formulaire quand on ouvre ou quand un scan arrive
   useEffect(() => {
     setRenderFailed(false);
-    if (scannedDraft?.number) {
-      setManualNumber(scannedDraft.number);
-      setSelectedFormat(normalizeBarcodeFormat(scannedDraft.format));
+    if (scannedDraft?.number !== undefined && scannedDraft?.number !== null) {
+      const restoredNum = restoreLeadingZeroIfNeeded(
+        scannedDraft.number,
+        scannedDraft.format
+      );
+      const detectedFmt = normalizeBarcodeFormat(
+        scannedDraft.format,
+        restoredNum
+      );
+      // Si on a restauré le 0 sur un UPC-A, le vrai format européen est EAN13
+      const finalFmt =
+        detectedFmt === 'UPC' && restoredNum.length === 13
+          ? 'EAN13'
+          : detectedFmt;
+
+      setManualNumber(restoredNum);
+      setSelectedFormat(finalFmt);
       setEditMode(true);
-    } else if (activeCard) {
-      setManualNumber(activeCard.number || '');
-      setSelectedFormat(normalizeBarcodeFormat(activeCard.format));
+    } else if (activeCard?.number !== undefined && activeCard?.number !== null) {
+      const num = String(activeCard.number);
+      setManualNumber(num);
+      setSelectedFormat(normalizeBarcodeFormat(activeCard.format, num));
       setEditMode(false);
     } else {
       setManualNumber('');
@@ -102,7 +163,7 @@ export default function LoyaltyCardModal({
   if (!store) return null;
 
   const handleSave = () => {
-    const cleanNum = manualNumber.trim();
+    const cleanNum = String(manualNumber ?? '').trim();
     if (!cleanNum) {
       Alert.alert('Numéro manquant', 'Scanne la carte ou saisis son numéro.');
       return;
@@ -135,7 +196,14 @@ export default function LoyaltyCardModal({
     );
   };
 
-  const displayFormat = normalizeBarcodeFormat(activeCard?.format);
+  const safeCardNumber =
+    activeCard?.number !== undefined && activeCard?.number !== null
+      ? String(activeCard.number)
+      : '';
+  const displayFormat = normalizeBarcodeFormat(
+    activeCard?.format,
+    safeCardNumber
+  );
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -165,7 +233,7 @@ export default function LoyaltyCardModal({
           </View>
 
           {/* Corps : Affichage code-barres OU édition/scan */}
-          {!editMode && activeCard ? (
+          {!editMode && safeCardNumber ? (
             <View style={styles.barcodeDisplayBox}>
               <Text style={styles.brightnessHint}>
                 <Ionicons name="sunny-outline" size={13} color="#059669" /> Luminosité
@@ -174,10 +242,10 @@ export default function LoyaltyCardModal({
 
               <View style={styles.codeWhiteBox}>
                 {displayFormat === 'QR' ? (
-                  <QRCode value={activeCard.number} size={190} />
+                  <QRCode value={safeCardNumber} size={190} />
                 ) : (
                   <Barcode
-                    value={activeCard.number}
+                    value={safeCardNumber}
                     format={renderFailed ? 'CODE128' : displayFormat}
                     width={2}
                     height={95}
@@ -187,7 +255,7 @@ export default function LoyaltyCardModal({
                     onError={() => setRenderFailed(true)}
                   />
                 )}
-                <Text style={styles.cardNumberText}>{activeCard.number}</Text>
+                <Text style={styles.cardNumberText}>{safeCardNumber}</Text>
                 <Text style={styles.formatTag}>Format : {displayFormat}</Text>
               </View>
 
@@ -222,21 +290,23 @@ export default function LoyaltyCardModal({
                 </Text>
               </TouchableOpacity>
 
-              {/* Si liste partagée et que l'utilisateur a déjà une carte perso pour cette enseigne */}
               {isSharedList && personalCard?.number && (
                 <TouchableOpacity
                   style={styles.importPersonalBtn}
                   onPress={() => {
                     onSaveCard({
-                      number: personalCard.number,
-                      format: normalizeBarcodeFormat(personalCard.format),
+                      number: String(personalCard.number),
+                      format: normalizeBarcodeFormat(
+                        personalCard.format,
+                        personalCard.number
+                      ),
                     });
                     setEditMode(false);
                   }}
                 >
                   <Ionicons name="copy-outline" size={16} color="#4338CA" />
                   <Text style={styles.importPersonalText}>
-                    Utiliser ma carte perso ({personalCard.number})
+                    Utiliser ma carte perso ({String(personalCard.number)})
                   </Text>
                 </TouchableOpacity>
               )}
@@ -246,7 +316,7 @@ export default function LoyaltyCardModal({
               </Text>
               <TextInput
                 style={styles.numberInput}
-                placeholder="Ex: 2600123456789"
+                placeholder="Ex: 0260012345678"
                 placeholderTextColor="#94A3B8"
                 value={manualNumber}
                 onChangeText={setManualNumber}
@@ -257,7 +327,7 @@ export default function LoyaltyCardModal({
                 Format mémorisé : <Text style={{ color: '#0F172A' }}>{selectedFormat}</Text>
               </Text>
               <View style={styles.formatRow}>
-                {['CODE128', 'EAN13', 'EAN8', 'QR'].map((fmt) => (
+                {['EAN13', 'CODE128', 'EAN8', 'QR'].map((fmt) => (
                   <TouchableOpacity
                     key={fmt}
                     style={[
@@ -279,7 +349,7 @@ export default function LoyaltyCardModal({
               </View>
 
               <View style={styles.footerBtns}>
-                {activeCard && (
+                {safeCardNumber ? (
                   <TouchableOpacity
                     style={styles.cancelBtn}
                     onPress={() => {
@@ -289,7 +359,7 @@ export default function LoyaltyCardModal({
                   >
                     <Text style={styles.cancelBtnText}>Annuler</Text>
                   </TouchableOpacity>
-                )}
+                ) : null}
                 <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
                   <Text style={styles.saveBtnText}>Enregistrer la carte</Text>
                 </TouchableOpacity>
