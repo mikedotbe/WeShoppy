@@ -1,5 +1,11 @@
 const MEALDB_BASE = 'https://www.themealdb.com/images/ingredients';
 
+const OFF_ENDPOINTS = [
+  'https://world.openfoodfacts.org',
+  'https://world.openbeautyfacts.org',
+  'https://world.openproductsfacts.org',
+];
+
 // Catalogue étendu multilingue (FR / NL / EN) vérifié sur TheMealDB
 const GENERIC_INGREDIENTS = [
   // =========================================================================
@@ -651,47 +657,50 @@ export async function lookupBarcode(barcode, lang = 'fr') {
   const cleanCode = String(barcode || '').trim();
   if (!cleanCode) return null;
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 7000);
+  for (const baseUrl of OFF_ENDPOINTS) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
 
-  try {
-    const url = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(
-      cleanCode
-    )}.json?fields=product_name,product_name_fr,product_name_nl,product_name_en,brands,image_front_small_url,image_small_url,image_url,categories_tags,quantity,product_quantity,product_quantity_unit`;
+    try {
+      const url = `${baseUrl}/api/v2/product/${encodeURIComponent(
+        cleanCode
+      )}.json?fields=product_name,product_name_fr,product_name_nl,product_name_en,brands,image_front_small_url,image_small_url,image_url,categories_tags,quantity,product_quantity,product_quantity_unit`;
 
-    const res = await fetch(url, {
-      headers: {
-        Accept: 'application/json',
-        'User-Agent': 'WeShoppy/1.0 (Android; contact@weshoppy.app)',
-      },
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
+      const res = await fetch(url, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'WeShoppy/1.0 (Android; contact@weshoppy.app)',
+        },
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
 
-    if (!res.ok) return null;
-    const json = await res.json();
-    if (json.status !== 1 || !json.product) return null;
+      if (!res.ok) continue;
+      const json = await res.json();
+      if (json.status !== 1 || !json.product) continue;
 
-    const p = json.product;
-    const name =
-      p[`product_name_${lang}`] ||
-      p.product_name_fr ||
-      p.product_name_nl ||
-      p.product_name_en ||
-      p.product_name ||
-      '';
+      const p = json.product;
+      const name =
+        p[`product_name_${lang}`] ||
+        p.product_name_fr ||
+        p.product_name_nl ||
+        p.product_name_en ||
+        p.product_name ||
+        '';
 
-    if (!name.trim()) return null;
+      if (!name.trim()) continue;
 
-    return {
-      name: name.trim(),
-      brand: (p.brands || '').split(',')[0].trim() || 'Marque inconnue',
-      image: p.image_front_small_url || p.image_small_url || p.image_url || null,
-      categoriesTags: Array.isArray(p.categories_tags) ? p.categories_tags : [],
-      rawProduct: p,
-    };
-  } catch (err) {
-    clearTimeout(timeoutId);
-    return null;
+      return {
+        name: name.trim(),
+        brand: (p.brands || '').split(',')[0].trim() || 'Marque inconnue',
+        image: p.image_front_small_url || p.image_small_url || p.image_url || null,
+        categoriesTags: Array.isArray(p.categories_tags) ? p.categories_tags : [],
+        rawProduct: p,
+      };
+    } catch (err) {
+      clearTimeout(timeoutId);
+    }
   }
+
+  return null;
 }

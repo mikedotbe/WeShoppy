@@ -13,6 +13,7 @@ import {
   StatusBar,
   ScrollView,
 } from 'react-native';
+import appConfig from './app.json';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useCameraPermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
@@ -83,6 +84,9 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
   const [language, setLanguage] = useState(() => detectDeviceLanguage());
+  const [canDebug, setCanDebug] = useState(false);
+  const [debugMode, setDebugMode] = useState(false);
+  const [linkingGuestModal, setLinkingGuestModal] = useState(false);
 
   const [lists, setLists] = useState([]);
   const [activeListId, setActiveListId] = useState(null);
@@ -199,9 +203,12 @@ export default function App() {
       (snap) => {
         if (snap.exists()) {
           const data = snap.data();
+          const allowedDebug = Boolean(data.canDebug);
           setSavedRecipients(Array.isArray(data.recipients) ? data.recipients : []);
           setRecipientColors(data.recipientColors || {});
           setPersonalLoyaltyCards(data.loyaltyCards || {});
+          setCanDebug(allowedDebug);
+          setDebugMode(allowedDebug ? Boolean(data.debugMode) : false);
           if (data.language && ['fr', 'nl', 'en'].includes(data.language)) {
             setLanguage(data.language);
           }
@@ -209,6 +216,8 @@ export default function App() {
           setSavedRecipients([]);
           setRecipientColors({});
           setPersonalLoyaltyCards({});
+          setCanDebug(false);
+          setDebugMode(false);
         }
       },
       () => {}
@@ -564,7 +573,7 @@ export default function App() {
     );
   };
 
- const handleSaveEditedItem = async (itemId, updatedPayload) => {
+  const handleSaveEditedItem = async (itemId, updatedPayload) => {
     const targetId = typeof itemId === 'string' ? itemId : editingItem?.id;
     if (!targetId || !activeListId) return;
 
@@ -634,14 +643,22 @@ export default function App() {
         });
       }
       if (targetItem?.barcode) {
-        await setDoc(
-          doc(db, 'lists', activeListId, 'preferences', `barcode_${targetItem.barcode}`),
-          {
+        const barcodePrefRef = doc(
+          db,
+          'lists',
+          activeListId,
+          'preferences',
+          `barcode_${targetItem.barcode}`
+        );
+        if (payload.resetBarcodePref) {
+          await deleteDoc(barcodePrefRef);
+        } else {
+          await setDoc(barcodePrefRef, {
             name: updates.name,
             category: updates.category,
             updatedAt: serverTimestamp(),
-          }
-        );
+          });
+        }
       }
     } catch (err) {}
   };
@@ -832,7 +849,7 @@ export default function App() {
       const autoCategory = await resolveCategoryWithMemory(finalName);
       const docRef = await addDoc(collection(db, 'lists', activeListId, 'items'), {
         name: finalName,
-        brand: `Ajouté par ${user.email.split('@')[0]}`,
+        brand: user.email ? `Ajouté par ${user.email.split('@')[0]}` : 'Ajouté par Invité',
         image: null,
         quantity: initialQty,
         unit: finalUnit,
@@ -1509,9 +1526,34 @@ export default function App() {
               <View style={styles.globalMenuHeader}>
                 <Text style={styles.globalMenuTitle}>{t(language, 'menuTitle')}</Text>
                 <Text style={styles.globalMenuEmail} numberOfLines={1}>
-                  {user?.email}
+                  {user?.isAnonymous ? 'Mode Invité (non sauvegardé)' : user?.email}
                 </Text>
               </View>
+
+              {user?.isAnonymous && (
+                <>
+                  <TouchableOpacity
+                    style={styles.globalMenuItem}
+                    onPress={() => {
+                      setGlobalMenuVisible(false);
+                      setLinkingGuestModal(true);
+                    }}
+                  >
+                    <View style={[styles.menuIconCircle, { backgroundColor: '#DCFCE7' }]}>
+                      <Ionicons name="shield-checkmark-outline" size={20} color="#16A34A" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.globalMenuItemTitle, { color: '#16A34A' }]}>
+                        Sauvegarder mon compte
+                      </Text>
+                      <Text style={styles.globalMenuItemSub}>
+                        Lier à Google, Apple ou Email
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                  <View style={styles.menuDivider} />
+                </>
+              )}
 
               <TouchableOpacity
                 style={styles.globalMenuItem}
@@ -1598,11 +1640,75 @@ export default function App() {
 
               <View style={styles.menuDivider} />
 
+              {canDebug && (
+                <>
+                  <TouchableOpacity
+                    style={styles.globalMenuItem}
+                    onPress={async () => {
+                      const nextDebug = !debugMode;
+                      setDebugMode(nextDebug);
+                      if (user?.uid) {
+                        await setDoc(
+                          doc(db, 'users', user.uid),
+                          { debugMode: nextDebug },
+                          { merge: true }
+                        );
+                      }
+                    }}
+                  >
+                    <View
+                      style={[
+                        styles.menuIconCircle,
+                        { backgroundColor: debugMode ? '#FEF3C7' : '#F1F5F9' },
+                      ]}
+                    >
+                      <Ionicons
+                        name="bug-outline"
+                        size={20}
+                        color={debugMode ? '#D97706' : '#64748B'}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.globalMenuItemTitle}>Mode Debug</Text>
+                      <Text style={styles.globalMenuItemSub}>
+                        {debugMode ? 'Activé (infos techniques visibles)' : 'Désactivé'}
+                      </Text>
+                    </View>
+                    <Ionicons
+                      name={debugMode ? 'checkmark-circle' : 'ellipse-outline'}
+                      size={20}
+                      color={debugMode ? '#10B981' : '#CBD5E1'}
+                    />
+                  </TouchableOpacity>
+
+                  <View style={styles.menuDivider} />
+                </>
+              )}
+
               <TouchableOpacity
                 style={styles.globalMenuItem}
                 onPress={() => {
                   setGlobalMenuVisible(false);
-                  signOut(auth);
+                  if (user?.isAnonymous) {
+                    Alert.alert(
+                      'Attention : mode invité',
+                      'Tu utilises un compte invité non sauvegardé. Si tu te déconnectes sans le lier à un compte, tes listes seront perdues.',
+                      [
+                        { text: 'Annuler', style: 'cancel' },
+                        {
+                          text: 'Sauvegarder mon compte',
+                          onPress: () => setLinkingGuestModal(true),
+                        },
+                        {
+                          text: 'Quitter quand même',
+                          style: 'destructive',
+                          onPress: () => signOut(auth),
+                        },
+                      ]
+                    );
+                  } else {
+                    signOut(auth);
+                  }
                 }}
               >
                 <View style={[styles.menuIconCircle, { backgroundColor: '#FEE2E2' }]}>
@@ -1611,7 +1717,12 @@ export default function App() {
                 <Text style={[styles.globalMenuItemTitle, { color: '#DC2626' }]}>
                   {t(language, 'logout')}
                 </Text>
-              </TouchableOpacity>
+                </TouchableOpacity>
+                
+                <Text style={{ textAlign: 'center', fontSize: 11, color: '#94A3B8', paddingVertical: 6 }}>
+                  WeShoppy v{appConfig.expo.version}
+                </Text>
+              
             </View>
           </TouchableOpacity>
         </Modal>
@@ -1620,6 +1731,8 @@ export default function App() {
           item={editingItem}
           categories={safeCategories}
           allRecipients={allRecipients}
+          language={language}
+          debugMode={canDebug && debugMode}
           onClose={() => setEditingItem(null)}
           onSave={handleSaveEditedItem}
         />
@@ -1819,6 +1932,13 @@ export default function App() {
               </View>
             </View>
           </View>
+        </Modal>
+
+        <Modal visible={linkingGuestModal} animationType="slide">
+          <AuthScreen
+            isLinkingGuest={true}
+            onCancelLink={() => setLinkingGuestModal(false)}
+          />
         </Modal>
       </SafeAreaView>
     </SafeAreaProvider>

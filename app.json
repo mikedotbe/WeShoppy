@@ -1,15 +1,20 @@
 {
   "expo": {
     "name": "WeShoppy",
-    "slug": "WeShoppy",
-    "version": "1.0.0",
+    "slug": "weshoppy-eu",
+    "version": "0.0.1",
+    "scheme": "weshoppy",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "bundleIdentifier": "eu.weshoppy.app",
+      "usesAppleSignIn": true,
+      "supportsTablet": true,
+      "infoPlist": {}
     },
     "android": {
+      "package": "eu.weshoppy.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -21,7 +26,20 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-localization"
-    ]
+      "expo-localization",
+      "expo-apple-authentication",
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.1027420491627-in2af2f6ks03oc9bmjuq4jmjddlkdmj5"
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "e77963f3-bcc4-4cc8-94a6-c84b2719cf06"
+      }
+    },
+    "owner": "mikedotbes-team"
   }
 }

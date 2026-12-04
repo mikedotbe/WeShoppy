@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "1027420491627",
+    "project_id": "weshoppy-9e13f",
+    "storage_bucket": "weshoppy-9e13f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1027420491627:android:b1e14142dae3014b8d462e",
+        "android_client_info": {
+          "package_name": "eu.weshoppy.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1027420491627-sj83dpvc8ji9k2fbsl754snd3vr4fv60.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD0VZi0-o6SuWDMnMBZX4DJQXsJVkQbBWA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1027420491627-sj83dpvc8ji9k2fbsl754snd3vr4fv60.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

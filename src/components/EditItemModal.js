@@ -9,15 +9,23 @@ import {
   Image,
   ScrollView,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { Ionicons } from '@expo/vector-icons';
-import { getGenericImageUrl } from '../services/productService';
+import {
+  detectCategory,
+  getGenericImageUrl,
+  lookupBarcode,
+} from '../services/productService';
 
 export default function EditItemModal({
   item,
   categories,
   allRecipients,
+  language = 'fr',
+  debugMode = false,
   onClose,
   onSave,
 }) {
@@ -26,6 +34,8 @@ export default function EditItemModal({
   const [recipient, setRecipient] = useState('');
   const [note, setNote] = useState('');
   const [imageUri, setImageUri] = useState(null);
+  const [resetting, setResetting] = useState(false);
+  const [wasReset, setWasReset] = useState(false);
 
   useEffect(() => {
     if (item) {
@@ -34,10 +44,29 @@ export default function EditItemModal({
       setRecipient(item.recipient || '');
       setNote(item.note || '');
       setImageUri(item.image || null);
+      setResetting(false);
+      setWasReset(false);
     }
   }, [item]);
 
   if (!item) return null;
+
+  const hasBarcode = Boolean(item.barcode);
+
+  const resizeToThumbnailBase64 = async (uri) => {
+    const manipulated = await ImageManipulator.manipulateAsync(
+      uri,
+      [{ resize: { width: 240, height: 240 } }],
+      {
+        compress: 0.5,
+        format: ImageManipulator.SaveFormat.JPEG,
+        base64: true,
+      }
+    );
+    return manipulated.base64
+      ? `data:image/jpeg;base64,${manipulated.base64}`
+      : manipulated.uri;
+  };
 
   const pickFromGallery = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -53,16 +82,12 @@ export default function EditItemModal({
       mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 0.4,
-      base64: true,
+      quality: 0.7,
     });
 
-    if (!result.canceled && result.assets?.[0]) {
-      const asset = result.assets[0];
-      const dataUrl = asset.base64
-        ? `data:image/jpeg;base64,${asset.base64}`
-        : asset.uri;
-      setImageUri(dataUrl);
+    if (!result.canceled && result.assets?.[0]?.uri) {
+      const thumbDataUrl = await resizeToThumbnailBase64(result.assets[0].uri);
+      setImageUri(thumbDataUrl);
     }
   };
 
@@ -79,16 +104,46 @@ export default function EditItemModal({
     const result = await ImagePicker.launchCameraAsync({
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 0.4,
-      base64: true,
+      quality: 0.7,
     });
 
-    if (!result.canceled && result.assets?.[0]) {
-      const asset = result.assets[0];
-      const dataUrl = asset.base64
-        ? `data:image/jpeg;base64,${asset.base64}`
-        : asset.uri;
-      setImageUri(dataUrl);
+    if (!result.canceled && result.assets?.[0]?.uri) {
+      const thumbDataUrl = await resizeToThumbnailBase64(result.assets[0].uri);
+      setImageUri(thumbDataUrl);
+    }
+  };
+
+  const handleResetBarcode = async () => {
+    if (!hasBarcode || resetting) return;
+    setResetting(true);
+    try {
+      const found = await lookupBarcode(item.barcode, language);
+      if (!found || !found.name) {
+        Alert.alert(
+          'Réinitialisation impossible',
+          `Impossible de retrouver les données d'origine pour le code-barres ${item.barcode}.`
+        );
+        return;
+      }
+
+      const detectedCat = detectCategory(
+        found.name,
+        categories,
+        found.categoriesTags || []
+      );
+      const restoredImg = found.image || getGenericImageUrl(found.name) || null;
+
+      setName(found.name);
+      setCategory(detectedCat);
+      setImageUri(restoredImg);
+      setWasReset(true);
+    } catch (err) {
+      Alert.alert(
+        'Erreur réseau',
+        "Impossible de contacter la base produits pour réinitialiser l'article."
+      );
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -104,23 +159,55 @@ export default function EditItemModal({
       recipient: recipient.trim(),
       note: note.trim(),
       image: imageUri,
+      resetBarcodePref: wasReset,
     });
   };
 
   const previewImage = imageUri || getGenericImageUrl(name);
-  
-  const handleReset = () => {
-    setName('');
-    setCategory('Autres');
-    setImage(null);
-  };
+
+  const estimatedKb =
+    imageUri && imageUri.startsWith('data:image')
+      ? (imageUri.length / 1024).toFixed(1)
+      : null;
 
   return (
     <Modal visible={!!item} transparent animationType="slide">
       <View style={styles.backdrop}>
         <View style={styles.card}>
           <View style={styles.header}>
-            <Text style={styles.title}>Modifier l'article</Text>
+            <View style={{ flex: 1, paddingRight: 8 }}>
+              <Text style={styles.title}>Modifier l'article</Text>
+              <View style={styles.sourceBadgeRow}>
+                <View
+                  style={[
+                    styles.sourceBadge,
+                    hasBarcode ? styles.sourceBadgeBarcode : styles.sourceBadgeManual,
+                  ]}
+                >
+                  <Ionicons
+                    name={hasBarcode ? 'barcode-outline' : 'create-outline'}
+                    size={13}
+                    color={hasBarcode ? '#065F46' : '#475569'}
+                  />
+                  <Text
+                    style={[
+                      styles.sourceBadgeText,
+                      hasBarcode
+                        ? styles.sourceBadgeTextBarcode
+                        : styles.sourceBadgeTextManual,
+                    ]}
+                  >
+                    {hasBarcode
+                      ? `Code-barres : ${item.barcode}`
+                      : 'Ajout manuel'}
+                  </Text>
+                </View>
+              </View>
+              {debugMode && (
+                <Text style={styles.debugIdText}>ID: {item.id}</Text>
+              )}
+            </View>
+
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
               <Ionicons name="close" size={22} color="#64748B" />
             </TouchableOpacity>
@@ -129,13 +216,19 @@ export default function EditItemModal({
           <ScrollView showsVerticalScrollIndicator={false}>
             {/* Section Photo */}
             <View style={styles.imageSection}>
-              {previewImage ? (
-                <Image source={{ uri: previewImage }} style={styles.previewImg} />
-              ) : (
-                <View style={styles.placeholderImg}>
-                  <Ionicons name="image-outline" size={32} color="#94A3B8" />
-                </View>
-              )}
+              <View style={{ alignItems: 'center' }}>
+                {previewImage ? (
+                  <Image source={{ uri: previewImage }} style={styles.previewImg} />
+                ) : (
+                  <View style={styles.placeholderImg}>
+                    <Ionicons name="image-outline" size={32} color="#94A3B8" />
+                  </View>
+                )}
+
+                {debugMode && estimatedKb && (
+                  <Text style={styles.debugSizeBadge}>{estimatedKb} Ko</Text>
+                )}
+              </View>
 
               <View style={styles.imageButtons}>
                 <TouchableOpacity style={styles.photoBtn} onPress={takePhoto}>
@@ -165,7 +258,10 @@ export default function EditItemModal({
             <TextInput
               style={styles.input}
               value={name}
-              onChangeText={setName}
+              onChangeText={(txt) => {
+                setName(txt);
+                if (wasReset) setWasReset(false);
+              }}
               placeholder="Nom du produit"
               placeholderTextColor="#94A3B8"
             />
@@ -186,7 +282,10 @@ export default function EditItemModal({
                       styles.chip,
                       selected && { backgroundColor: cat.color, borderColor: cat.color },
                     ]}
-                    onPress={() => setCategory(cat.id)}
+                    onPress={() => {
+                      setCategory(cat.id);
+                      if (wasReset) setWasReset(false);
+                    }}
                   >
                     <Ionicons
                       name={cat.icon}
@@ -259,12 +358,31 @@ export default function EditItemModal({
           </ScrollView>
 
           <View style={styles.footer}>
-            <TouchableOpacity style={styles.cancelBtn} onPress={onClose}>
-              <Text style={styles.cancelText}>Annuler</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.saveBtn} onPress={handleConfirm}>
-              <Text style={styles.saveText}>Enregistrer</Text>
-            </TouchableOpacity>
+            {hasBarcode && (
+              <TouchableOpacity
+                style={styles.resetBtn}
+                onPress={handleResetBarcode}
+                disabled={resetting}
+              >
+                {resetting ? (
+                  <ActivityIndicator size="small" color="#DC2626" />
+                ) : (
+                  <>
+                    <Ionicons name="refresh-outline" size={16} color="#DC2626" />
+                    <Text style={styles.resetText}>Reset</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
+
+            <View style={styles.footerRight}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={onClose}>
+                <Text style={styles.cancelText}>Annuler</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.saveBtn} onPress={handleConfirm}>
+                <Text style={styles.saveText}>Enregistrer</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </View>
@@ -288,10 +406,44 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     marginBottom: 14,
   },
   title: { fontSize: 19, fontWeight: 'bold', color: '#0F172A' },
+  sourceBadgeRow: {
+    flexDirection: 'row',
+    marginTop: 5,
+  },
+  sourceBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 10,
+    gap: 5,
+  },
+  sourceBadgeBarcode: {
+    backgroundColor: '#D1FAE5',
+  },
+  sourceBadgeManual: {
+    backgroundColor: '#F1F5F9',
+  },
+  sourceBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  sourceBadgeTextBarcode: {
+    color: '#065F46',
+  },
+  sourceBadgeTextManual: {
+    color: '#475569',
+  },
+  debugIdText: {
+    fontSize: 10,
+    color: '#94A3B8',
+    marginTop: 4,
+    fontFamily: 'monospace',
+  },
   closeBtn: { padding: 4, backgroundColor: '#F1F5F9', borderRadius: 16 },
   imageSection: {
     flexDirection: 'row',
@@ -316,6 +468,16 @@ const styles = StyleSheet.create({
     backgroundColor: '#E2E8F0',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  debugSizeBadge: {
+    marginTop: 5,
+    backgroundColor: '#FEF3C7',
+    color: '#D97706',
+    fontSize: 11,
+    fontWeight: '700',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 8,
   },
   imageButtons: { flex: 1, gap: 6 },
   photoBtn: {
@@ -380,20 +542,41 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 12, fontWeight: '600', color: '#475569' },
   footer: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 10,
     marginTop: 10,
     paddingTop: 10,
     borderTopWidth: 1,
     borderTopColor: '#F1F5F9',
   },
-  cancelBtn: { paddingVertical: 10, paddingHorizontal: 14 },
+  footerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginLeft: 'auto',
+  },
+  resetBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    gap: 5,
+  },
+  resetText: {
+    color: '#DC2626',
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  cancelBtn: { paddingVertical: 10, paddingHorizontal: 12 },
   cancelText: { color: '#64748B', fontWeight: '600', fontSize: 15 },
   saveBtn: {
     backgroundColor: '#10B981',
     paddingVertical: 11,
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     borderRadius: 12,
   },
   saveText: { color: '#FFFFFF', fontWeight: 'bold', fontSize: 15 },
