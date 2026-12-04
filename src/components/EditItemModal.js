@@ -108,6 +108,12 @@ export default function EditItemModal({
   };
 
   const previewImage = imageUri || getGenericImageUrl(name);
+  
+  const handleReset = () => {
+    setName('');
+    setCategory('Autres');
+    setImage(null);
+  };
 
   return (
     <Modal visible={!!item} transparent animationType="slide">

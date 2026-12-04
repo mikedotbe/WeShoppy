@@ -39,6 +39,7 @@ import { auth, db } from './firebaseConfig';
 import {
   CATEGORIES_SCHEMA_VERSION,
   DEFAULT_CATEGORIES,
+  getCategoryLabel,
 } from './src/constants/categories';
 import {
   PERSON_COLORS,
@@ -57,8 +58,15 @@ import {
 import {
   detectCategory,
   fetchGenericProductImage,
+  getGenericImageUrl,
+  lookupBarcode,
 } from './src/services/productService';
 import { extractOpenFoodFactsNetWeight } from './src/services/unitConversionService';
+import {
+  SUPPORTED_LANGUAGES,
+  detectDeviceLanguage,
+  t,
+} from './src/i18n/translations';
 import SwipeableItemRow from './src/components/SwipeableItemRow';
 import EditItemModal from './src/components/EditItemModal';
 import PeopleManagerModal from './src/components/PeopleManagerModal';
@@ -74,6 +82,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
+  const [language, setLanguage] = useState(() => detectDeviceLanguage());
 
   const [lists, setLists] = useState([]);
   const [activeListId, setActiveListId] = useState(null);
@@ -93,7 +102,7 @@ export default function App() {
   const [personalLoyaltyCards, setPersonalLoyaltyCards] = useState({});
 
   const [scannerVisible, setScannerVisible] = useState(false);
-  const [scannerMode, setScannerMode] = useState('product'); // 'product' | 'loyaltyCard'
+  const [scannerMode, setScannerMode] = useState('product');
   const [scanned, setScanned] = useState(false);
   const [loadingProduct, setLoadingProduct] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
@@ -101,7 +110,7 @@ export default function App() {
   const [globalMenuVisible, setGlobalMenuVisible] = useState(false);
   const [walletModalVisible, setWalletModalVisible] = useState(false);
   const [loyaltyModalVisible, setLoyaltyModalVisible] = useState(false);
-  const [walletTarget, setWalletTarget] = useState(null); // { storeId, isSharedList, listId }
+  const [walletTarget, setWalletTarget] = useState(null);
   const [scannedCardDraft, setScannedCardDraft] = useState(null);
 
   const [shareModalVisible, setShareModalVisible] = useState(false);
@@ -119,9 +128,39 @@ export default function App() {
   const [peopleManagerVisible, setPeopleManagerVisible] = useState(false);
 
   useEffect(() => {
-    return onAuthStateChanged(auth, (currentUser) => {
+    return onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
       setAuthLoading(false);
+
+      if (currentUser?.uid && currentUser?.email) {
+        const cleanEmail = currentUser.email.toLowerCase().trim();
+        try {
+          await setDoc(
+            doc(db, 'users', currentUser.uid),
+            { email: cleanEmail, updatedAt: serverTimestamp() },
+            { merge: true }
+          );
+
+          const legacySnap = await getDocs(
+            query(collection(db, 'lists'), where('members', 'array-contains', cleanEmail))
+          );
+          for (const listDoc of legacySnap.docs) {
+            const data = listDoc.data();
+            const nextMemberUids = Array.from(
+              new Set([...(data.memberUids || []), currentUser.uid])
+            );
+            const updates = {
+              memberUids: nextMemberUids,
+              members: deleteField(),
+            };
+            if (data.owner === cleanEmail) {
+              updates.ownerUid = currentUser.uid;
+              updates.owner = deleteField();
+            }
+            await updateDoc(doc(db, 'lists', listDoc.id), updates);
+          }
+        } catch (err) {}
+      }
     });
   }, []);
 
@@ -155,22 +194,29 @@ export default function App() {
 
   useEffect(() => {
     if (!user?.uid) return;
-    return onSnapshot(doc(db, 'users', user.uid), (snap) => {
-      if (snap.exists()) {
-        const data = snap.data();
-        setSavedRecipients(Array.isArray(data.recipients) ? data.recipients : []);
-        setRecipientColors(data.recipientColors || {});
-        setPersonalLoyaltyCards(data.loyaltyCards || {});
-      } else {
-        setSavedRecipients([]);
-        setRecipientColors({});
-        setPersonalLoyaltyCards({});
-      }
-    });
+    return onSnapshot(
+      doc(db, 'users', user.uid),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          setSavedRecipients(Array.isArray(data.recipients) ? data.recipients : []);
+          setRecipientColors(data.recipientColors || {});
+          setPersonalLoyaltyCards(data.loyaltyCards || {});
+          if (data.language && ['fr', 'nl', 'en'].includes(data.language)) {
+            setLanguage(data.language);
+          }
+        } else {
+          setSavedRecipients([]);
+          setRecipientColors({});
+          setPersonalLoyaltyCards({});
+        }
+      },
+      () => {}
+    );
   }, [user]);
 
   useEffect(() => {
-    if (!user?.email) {
+    if (!user?.uid) {
       setLists([]);
       setActiveListId(null);
       return;
@@ -178,28 +224,32 @@ export default function App() {
 
     const q = query(
       collection(db, 'lists'),
-      where('members', 'array-contains', user.email.toLowerCase())
+      where('memberUids', 'array-contains', user.uid)
     );
 
-    return onSnapshot(q, async (snapshot) => {
-      const userLists = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      if (userLists.length === 0) {
-        try {
-          await addDoc(collection(db, 'lists'), {
-            name: 'Courses maison',
-            storeId: null,
-            owner: user.email.toLowerCase(),
-            members: [user.email.toLowerCase()],
-            createdAt: serverTimestamp(),
-          });
-        } catch (err) {}
-      } else {
-        setLists(userLists);
-        setActiveListId((prev) =>
-          prev && userLists.some((l) => l.id === prev) ? prev : userLists[0].id
-        );
-      }
-    });
+    return onSnapshot(
+      q,
+      async (snapshot) => {
+        const userLists = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        if (userLists.length === 0) {
+          try {
+            await addDoc(collection(db, 'lists'), {
+              name: 'Courses maison',
+              storeId: null,
+              ownerUid: user.uid,
+              memberUids: [user.uid],
+              createdAt: serverTimestamp(),
+            });
+          } catch (err) {}
+        } else {
+          setLists(userLists);
+          setActiveListId((prev) =>
+            prev && userLists.some((l) => l.id === prev) ? prev : userLists[0].id
+          );
+        }
+      },
+      () => {}
+    );
   }, [user]);
 
   useEffect(() => {
@@ -208,34 +258,37 @@ export default function App() {
       return;
     }
 
-    return onSnapshot(collection(db, 'lists', activeListId, 'items'), (snapshot) => {
-      const loadedItems = snapshot.docs
-        .map((d) => {
-          const data = d.data();
-          const unit = data.unit || 'p';
-          const qty = roundQuantity(data.quantity || getUnitConfig(unit).min);
-          return {
-            id: d.id,
-            unit,
-            quantity: qty,
-            pickedQuantity: roundQuantity(
-              data.pickedQuantity ?? (data.checked ? qty : 0)
-            ),
-            category: 'Autres',
-            recipient: '',
-            note: '',
-            ...data,
-          };
-        })
-        .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
-      setItems(loadedItems);
-    });
+    return onSnapshot(
+      collection(db, 'lists', activeListId, 'items'),
+      (snapshot) => {
+        const loadedItems = snapshot.docs
+          .map((d) => {
+            const data = d.data();
+            const unit = data.unit || 'p';
+            const qty = roundQuantity(data.quantity || getUnitConfig(unit).min);
+            return {
+              id: d.id,
+              unit,
+              quantity: qty,
+              pickedQuantity: roundQuantity(
+                data.pickedQuantity ?? (data.checked ? qty : 0)
+              ),
+              category: 'Autres',
+              recipient: '',
+              note: '',
+              ...data,
+            };
+          })
+          .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+        setItems(loadedItems);
+      },
+      () => {}
+    );
   }, [activeListId]);
 
   const activeList = lists.find((l) => l.id === activeListId);
-  const isSharedList = (activeList?.members?.length || 1) > 1;
+  const isSharedList = (activeList?.memberUids?.length || 1) > 1;
 
-  // Résout l'enseigne et la carte cible (soit depuis la liste active, soit depuis le porte-cartes)
   const cardModalStoreId = walletTarget ? walletTarget.storeId : activeList?.storeId;
   const cardModalIsShared = walletTarget ? walletTarget.isSharedList : isSharedList;
   const cardModalListId = walletTarget ? walletTarget.listId : activeListId;
@@ -261,11 +314,10 @@ export default function App() {
         : personalLoyaltyCards[activeList.storeId]?.number)
   );
 
-  // Nombre total de cartes uniques enregistrées (pour le badge dans le menu global)
   const totalSavedCardsCount = useMemo(() => {
     let count = Object.values(personalLoyaltyCards || {}).filter((c) => c?.number).length;
     (lists || []).forEach((l) => {
-      if ((l.members?.length || 1) > 1 && l.storeId && l.loyaltyCard?.number) {
+      if ((l.memberUids?.length || 1) > 1 && l.storeId && l.loyaltyCard?.number) {
         if (personalLoyaltyCards?.[l.storeId]?.number !== l.loyaltyCard.number) {
           count += 1;
         }
@@ -367,8 +419,10 @@ export default function App() {
       const groupsMap = new Map();
       const selfItems = pendingItems.filter((i) => !i.recipient || !i.recipient.trim());
       if (selfItems.length > 0) {
-        groupsMap.set('Moi (courses personnelles)', {
-          id: 'Moi (courses personnelles)',
+        const selfLabel = t(language, 'myPersonalShopping');
+        groupsMap.set('__SELF_GROUP__', {
+          id: '__SELF_GROUP__',
+          displayTitle: selfLabel,
           icon: 'home-outline',
           color: selfColor,
           data: selfItems,
@@ -380,7 +434,8 @@ export default function App() {
         if (!person) return;
         if (!groupsMap.has(person)) {
           groupsMap.set(person, {
-            id: `Pour ${person}`,
+            id: `person_${person}`,
+            displayTitle: `${t(language, 'forPerson')} ${person}`,
             icon: 'person-circle-outline',
             color: getColorForPerson(person),
             data: [],
@@ -395,6 +450,7 @@ export default function App() {
       const grouped = safeCategories
         .map((cat) => ({
           ...cat,
+          displayTitle: getCategoryLabel(cat, language),
           data: pendingItems.filter((item) => (item.category || 'Autres') === cat.id),
         }))
         .filter((sec) => sec.data.length > 0);
@@ -405,6 +461,7 @@ export default function App() {
       if (orphanItems.length > 0) {
         grouped.push({
           id: 'Autres',
+          displayTitle: getCategoryLabel('Autres', language),
           icon: 'pricetag-outline',
           color: '#64748B',
           data: orphanItems,
@@ -416,7 +473,8 @@ export default function App() {
 
     if (completedItems.length > 0) {
       resultSections.push({
-        id: 'Articles pris',
+        id: '__PICKED__',
+        displayTitle: t(language, 'pickedSection'),
         icon: 'checkmark-circle',
         color: '#059669',
         data: completedItems,
@@ -424,7 +482,7 @@ export default function App() {
     }
 
     return resultSections;
-  }, [filteredItems, safeCategories, groupMode, recipientColors]);
+  }, [filteredItems, safeCategories, groupMode, recipientColors, language]);
 
   const saveRecipientName = async (name, chosenColor = null) => {
     const clean = name.trim();
@@ -506,49 +564,91 @@ export default function App() {
     );
   };
 
-  const handleSaveEditedItem = async (itemId, updates) => {
-    if (!activeListId) return;
-    try {
-      const targetItem = items.find((i) => i.id === itemId);
-      const nextQty = roundQuantity(updates.quantity || 1);
-      const currentPicked = targetItem?.pickedQuantity ?? 0;
-      const nextPicked = targetItem?.checked
-        ? nextQty
-        : roundQuantity(Math.min(currentPicked, nextQty));
+ const handleSaveEditedItem = async (itemId, updatedPayload) => {
+    const targetId = typeof itemId === 'string' ? itemId : editingItem?.id;
+    if (!targetId || !activeListId) return;
 
-      await updateDoc(doc(db, 'lists', activeListId, 'items', itemId), {
-        name: updates.name,
-        quantity: nextQty,
-        unit: updates.unit || 'p',
-        pickedQuantity: nextPicked,
-        checked: nextPicked >= nextQty,
-        category: updates.category,
-        recipient: updates.recipient,
-        note: updates.note,
-        image: updates.image,
-      });
+    const targetItem = items.find((i) => i.id === targetId) || editingItem;
+    const payload =
+      updatedPayload && typeof updatedPayload === 'object' && !Array.isArray(updatedPayload)
+        ? updatedPayload
+        : itemId && typeof itemId === 'object'
+        ? itemId
+        : {};
 
-      const prefKey = updates.name.trim().toLowerCase().replace(/\//g, '_');
-      await setDoc(doc(db, 'users', user.uid, 'preferences', prefKey), {
-        category: updates.category,
-        updatedAt: serverTimestamp(),
-      });
+    const cleanName = String(payload.name ?? targetItem?.name ?? '').trim();
+    if (!cleanName) return;
 
-      if (updates.recipient) {
-        await saveRecipientName(updates.recipient);
+    const newUnit = payload.unit || targetItem?.unit || 'p';
+    const uCfg = getUnitConfig(newUnit);
+    const parsedQty = parseFloat(
+      String(payload.quantity ?? targetItem?.quantity ?? uCfg.min).replace(',', '.')
+    );
+    const validQty =
+      !isNaN(parsedQty) && parsedQty > 0 ? roundQuantity(parsedQty) : uCfg.min;
+
+    const parsedWeight = parseFloat(
+      String(payload.unitWeight ?? '').replace(',', '.')
+    );
+    const validUnitWeight =
+      !isNaN(parsedWeight) && parsedWeight > 0 ? parsedWeight : null;
+
+    const updates = {
+      name: cleanName,
+      quantity: validQty,
+      unit: newUnit,
+      unitWeight: validUnitWeight,
+      unitWeightType: validUnitWeight
+        ? payload.unitWeightType || targetItem?.unitWeightType || 'g'
+        : null,
+      category: payload.category || targetItem?.category || 'Autres',
+      recipient: payload.recipient ?? targetItem?.recipient ?? '',
+      note: String(payload.note ?? targetItem?.note ?? '').trim(),
+    };
+
+    if (Object.prototype.hasOwnProperty.call(payload, 'image')) {
+      updates.image = payload.image;
+    } else if (
+      targetItem &&
+      !targetItem.barcode &&
+      updates.name.toLowerCase() !== targetItem.name.toLowerCase()
+    ) {
+      const localGeneric = getGenericImageUrl(updates.name);
+      if (localGeneric) {
+        updates.image = localGeneric;
+      } else {
+        const fetchedImg = await fetchGenericProductImage(updates.name, language);
+        updates.image = fetchedImg || null;
       }
-      setEditingItem(null);
-    } catch (err) {
-      Alert.alert(
-        'Erreur',
-        "Impossible de sauvegarder l'article (la photo est peut-être trop lourde)."
-      );
     }
+
+    setEditingItem(null);
+    await updateDoc(doc(db, 'lists', activeListId, 'items', targetId), updates);
+
+    try {
+      const cleanKey = updates.name.toLowerCase().trim().replace(/\//g, '-');
+      if (cleanKey) {
+        await setDoc(doc(db, 'lists', activeListId, 'preferences', cleanKey), {
+          category: updates.category,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      if (targetItem?.barcode) {
+        await setDoc(
+          doc(db, 'lists', activeListId, 'preferences', `barcode_${targetItem.barcode}`),
+          {
+            name: updates.name,
+            category: updates.category,
+            updatedAt: serverTimestamp(),
+          }
+        );
+      }
+    } catch (err) {}
   };
 
   const handleCreateList = async () => {
     const name = newListName.trim();
-    if (!name || !user?.email) return;
+    if (!name || !user?.uid) return;
 
     const alreadyExists = lists.some(
       (l) => (l.name || '').trim().toLowerCase() === name.toLowerCase()
@@ -566,8 +666,8 @@ export default function App() {
     const docRef = await addDoc(collection(db, 'lists'), {
       name,
       storeId: finalStoreId,
-      owner: user.email.toLowerCase(),
-      members: [user.email.toLowerCase()],
+      ownerUid: user.uid,
+      memberUids: [user.uid],
       createdAt: serverTimestamp(),
     });
     setActiveListId(docRef.id);
@@ -659,25 +759,44 @@ export default function App() {
       Alert.alert('Email invalide', 'Entre une adresse email valide.');
       return;
     }
-    await updateDoc(doc(db, 'lists', activeListId), {
-      members: arrayUnion(targetEmail),
-    });
-    Alert.alert('Liste partagée !', `Accessible à ${targetEmail} sur WeShoppy.`);
-    setShareEmail('');
-    setShareModalVisible(false);
+
+    try {
+      const userSnap = await getDocs(
+        query(collection(db, 'users'), where('email', '==', targetEmail))
+      );
+      if (userSnap.empty) {
+        Alert.alert(
+          'Utilisateur introuvable',
+          "Cette personne doit d'abord se connecter une première fois à WeShoppy."
+        );
+        return;
+      }
+
+      const targetUid = userSnap.docs[0].id;
+      await updateDoc(doc(db, 'lists', activeListId), {
+        memberUids: arrayUnion(targetUid),
+      });
+      Alert.alert('Liste partagée !', `Accessible à ${targetEmail} sur WeShoppy.`);
+      setShareEmail('');
+      setShareModalVisible(false);
+    } catch (err) {
+      Alert.alert('Erreur', 'Impossible de partager la liste.');
+    }
   };
 
   const resolveCategoryWithMemory = async (productName, apiTags = []) => {
-    try {
-      const prefKey = productName.trim().toLowerCase().replace(/\//g, '_');
-      const prefSnap = await getDoc(
-        doc(db, 'users', user.uid, 'preferences', prefKey)
-      );
-      if (prefSnap.exists() && prefSnap.data().category) {
-        return prefSnap.data().category;
-      }
-    } catch (err) {}
-    return detectCategory(productName, safeCategories, apiTags);
+    const cleanKey = productName.toLowerCase().trim().replace(/\//g, '-');
+    if (activeListId && cleanKey) {
+      try {
+        const prefSnap = await getDoc(
+          doc(db, 'lists', activeListId, 'preferences', cleanKey)
+        );
+        if (prefSnap.exists()) {
+          return prefSnap.data().category;
+        }
+      } catch (err) {}
+    }
+    return detectCategory(productName, categories, apiTags);
   };
 
   const addManualItem = async () => {
@@ -725,7 +844,7 @@ export default function App() {
         createdAtMs: Date.now(),
       });
 
-      fetchGenericProductImage(finalName).then((foundImage) => {
+      fetchGenericProductImage(finalName, language).then((foundImage) => {
         if (foundImage) {
           updateDoc(docRef, { image: foundImage }).catch(() => {});
         }
@@ -761,19 +880,23 @@ export default function App() {
     const trimmedNote = newItemNoteInput.trim();
 
     try {
-      const response = await fetch(
-        `https://world.openfoodfacts.org/api/v0/product/${data}.json`
-      );
-      const json = await response.json();
-
-      if (json.status === 1 && json.product) {
-        const product = json.product;
-        const productName =
-          product.product_name_fr || product.product_name || `Produit (${data})`;
-        const autoCategory = await resolveCategoryWithMemory(
-          productName,
-          product.categories_tags || []
+      let listBarcodePref = null;
+      try {
+        const barcodePrefSnap = await getDoc(
+          doc(db, 'lists', activeListId, 'preferences', `barcode_${data}`)
         );
+        if (barcodePrefSnap.exists()) {
+          listBarcodePref = barcodePrefSnap.data();
+        }
+      } catch (err) {}
+
+      const found = await lookupBarcode(data, language);
+
+      if (listBarcodePref || (found && found.name)) {
+        const productName = listBarcodePref?.name || found.name;
+        const autoCategory =
+          listBarcodePref?.category ||
+          (await resolveCategoryWithMemory(productName, found?.categoriesTags || []));
 
         const existing = items.find(
           (i) =>
@@ -789,12 +912,14 @@ export default function App() {
             quantity: roundQuantity((existing.quantity || uCfg.min) + uCfg.step),
           });
         } else {
-          const netWeight = extractOpenFoodFactsNetWeight(product);
+          const netWeight = found?.rawProduct
+            ? extractOpenFoodFactsNetWeight(found.rawProduct)
+            : null;
 
           await addDoc(collection(db, 'lists', activeListId, 'items'), {
             name: productName,
-            brand: product.brands || 'Marque inconnue',
-            image: product.image_front_small_url || product.image_url || null,
+            brand: found?.brand || 'Marque inconnue',
+            image: found?.image || null,
             barcode: data,
             quantity: 1,
             unit: 'p',
@@ -905,7 +1030,6 @@ export default function App() {
       <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
         <StatusBar barStyle="light-content" backgroundColor="#0F172A" />
 
-        {/* En-tête : titre en pleine largeur + bouton Menu global unique */}
         <View style={styles.header}>
           <TouchableOpacity
             style={{ flex: 1, paddingRight: 10 }}
@@ -919,9 +1043,10 @@ export default function App() {
               <Ionicons name="pencil" size={16} color="#94A3B8" />
             </View>
             <Text style={styles.headerSubtitle}>
-              {filteredItems.filter((i) => !i.checked).length} restant(s) • {checkedCount} pris
+              {filteredItems.filter((i) => !i.checked).length} {t(language, 'remaining')} •{' '}
+              {checkedCount} {t(language, 'picked')}
               {personFilter
-                ? ` (${personFilter === '__SELF__' ? 'Moi' : personFilter})`
+                ? ` (${personFilter === '__SELF__' ? t(language, 'me') : personFilter})`
                 : ''}
             </Text>
           </TouchableOpacity>
@@ -934,7 +1059,6 @@ export default function App() {
           </TouchableOpacity>
         </View>
 
-        {/* Sélecteur de listes */}
         <View style={styles.listsBar}>
           <FlatList
             horizontal
@@ -964,7 +1088,7 @@ export default function App() {
                   ]}
                 >
                   {item.name}
-                  {item.members?.length > 1 ? ` (${item.members.length})` : ''}
+                  {item.memberUids?.length > 1 ? ` (${item.memberUids.length})` : ''}
                 </Text>
               </TouchableOpacity>
             )}
@@ -978,23 +1102,22 @@ export default function App() {
                 }}
               >
                 <Ionicons name="add" size={18} color="#0F172A" />
-                <Text style={styles.newListChipText}>Liste</Text>
+                <Text style={styles.newListChipText}>{t(language, 'newList')}</Text>
               </TouchableOpacity>
             }
           />
         </View>
 
-        {/* Panneau d'ajout encadré */}
         {addPanelOpen && (
           <View style={styles.inputSection}>
             <View style={styles.inputSectionHeader}>
-              <Text style={styles.inputSectionTitle}>Ajouter un article</Text>
+              <Text style={styles.inputSectionTitle}>{t(language, 'addItemTitle')}</Text>
               <TouchableOpacity
                 style={styles.closeAddPanelBtn}
                 onPress={() => setAddPanelOpen(false)}
               >
                 <Ionicons name="close" size={18} color="#065F46" />
-                <Text style={styles.closeAddPanelText}>Fermer</Text>
+                <Text style={styles.closeAddPanelText}>{t(language, 'close')}</Text>
               </TouchableOpacity>
             </View>
 
@@ -1003,8 +1126,8 @@ export default function App() {
                 style={styles.input}
                 placeholder={
                   selectedRecipient
-                    ? `Ex: 2 kg pommes ou lait (${selectedRecipient})...`
-                    : 'Ex: 2 kg pommes, 500 g beurre, lait...'
+                    ? `${t(language, 'inputPlaceholder')} (${selectedRecipient})`
+                    : t(language, 'inputPlaceholder')
                 }
                 placeholderTextColor="#94A3B8"
                 value={textInput}
@@ -1024,13 +1147,12 @@ export default function App() {
               </TouchableOpacity>
             </View>
 
-            {/* Choix rapide de l'unité */}
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.unitBarContent}
             >
-              <Text style={styles.recipientBarLabel}>Unité :</Text>
+              <Text style={styles.recipientBarLabel}>{t(language, 'unit')}</Text>
               {UNIT_OPTIONS.map((u) => {
                 const isSelected = selectedUnit === u.id;
                 return (
@@ -1059,7 +1181,7 @@ export default function App() {
               <Ionicons name="chatbubble-ellipses-outline" size={16} color="#94A3B8" />
               <TextInput
                 style={styles.noteInputInline}
-                placeholder="Commentaire / précision (optionnel : sans sel, petit pot...)"
+                placeholder={t(language, 'notePlaceholder')}
                 placeholderTextColor="#94A3B8"
                 value={newItemNoteInput}
                 onChangeText={setNewItemNoteInput}
@@ -1072,7 +1194,7 @@ export default function App() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.recipientBarContent}
             >
-              <Text style={styles.recipientBarLabel}>Pour :</Text>
+              <Text style={styles.recipientBarLabel}>{t(language, 'forWho')}</Text>
               <TouchableOpacity
                 style={[
                   styles.personChip,
@@ -1091,7 +1213,7 @@ export default function App() {
                     },
                   ]}
                 >
-                  Moi
+                  {t(language, 'me')}
                 </Text>
               </TouchableOpacity>
               {allRecipients.map((person) => {
@@ -1127,13 +1249,12 @@ export default function App() {
                 onPress={() => setPeopleManagerVisible(true)}
               >
                 <Ionicons name="settings-outline" size={13} color="#4338CA" />
-                <Text style={styles.addPersonChipText}>Gérer</Text>
+                <Text style={styles.addPersonChipText}>{t(language, 'manage')}</Text>
               </TouchableOpacity>
             </ScrollView>
           </View>
         )}
 
-        {/* Filtre exclusif par personne */}
         <View style={styles.filterBarContainer}>
           <ScrollView
             horizontal
@@ -1168,7 +1289,8 @@ export default function App() {
                     },
                   ]}
                 >
-                  Moi ({items.filter((i) => !i.recipient || !i.recipient.trim()).length})
+                  {t(language, 'me')} (
+                  {items.filter((i) => !i.recipient || !i.recipient.trim()).length})
                 </Text>
               </View>
             </TouchableOpacity>
@@ -1209,7 +1331,6 @@ export default function App() {
           </ScrollView>
         </View>
 
-        {/* Bascule Par rayon / Par personne */}
         <View style={styles.sortToggleBar}>
           <TouchableOpacity
             style={[
@@ -1229,7 +1350,7 @@ export default function App() {
                 groupMode === 'category' && styles.sortToggleTextActive,
               ]}
             >
-              Par rayon
+              {t(language, 'byCategory')}
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -1250,12 +1371,11 @@ export default function App() {
                 groupMode === 'person' && styles.sortToggleTextActive,
               ]}
             >
-              Par personne
+              {t(language, 'byPerson')}
             </Text>
           </TouchableOpacity>
         </View>
 
-        {/* Liste des articles */}
         <SectionList
           sections={sections}
           keyExtractor={(item) => item.id}
@@ -1275,19 +1395,19 @@ export default function App() {
               <View style={styles.sectionHeaderLeft}>
                 <Ionicons name={section.icon} size={18} color={section.color} />
                 <Text style={[styles.sectionTitle, { color: section.color }]}>
-                  {section.id}
+                  {section.displayTitle || getCategoryLabel(section.id, language)}
                 </Text>
                 <Text style={styles.sectionCount}>({section.data.length})</Text>
               </View>
 
-              {section.id === 'Articles pris' && (
+              {section.id === '__PICKED__' && (
                 <TouchableOpacity
                   style={styles.sectionClearBtn}
                   activeOpacity={0.7}
                   onPress={handleClearChecked}
                 >
                   <Ionicons name="trash-outline" size={14} color="#DC2626" />
-                  <Text style={styles.sectionClearBtnText}>Vider</Text>
+                  <Text style={styles.sectionClearBtnText}>{t(language, 'clear')}</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -1298,18 +1418,19 @@ export default function App() {
             <View style={styles.emptyState}>
               <Ionicons name="cart-outline" size={64} color="#CBD5E1" />
               <Text style={styles.emptyTitle}>
-                {personFilter ? 'Aucun article pour ce filtre' : 'Cette liste est vide'}
+                {personFilter
+                  ? t(language, 'emptyFilterTitle')
+                  : t(language, 'emptyListTitle')}
               </Text>
               <Text style={styles.emptySub}>
                 {personFilter
-                  ? 'Appuie à nouveau sur le bouton de filtre pour tout réafficher.'
-                  : 'Appuie sur « + Ajouter » en bas à droite pour remplir ta liste !'}
+                  ? t(language, 'emptyFilterSub')
+                  : t(language, 'emptyListSub')}
               </Text>
             </View>
           }
         />
 
-        {/* Bouton flottant Ajouter (positionné au-dessus du bandeau bas) */}
         {!addPanelOpen && (
           <TouchableOpacity
             style={styles.fabAddButton}
@@ -1321,11 +1442,10 @@ export default function App() {
             }}
           >
             <Ionicons name="add" size={22} color="#FFFFFF" />
-            <Text style={styles.fabAddText}>Ajouter</Text>
+            <Text style={styles.fabAddText}>{t(language, 'add')}</Text>
           </TouchableOpacity>
         )}
 
-        {/* Bandeau bas contextuel à la liste active (même thème #0F172A que l'en-tête) */}
         <View style={styles.bottomContextBar}>
           {activeList?.storeId && (
             <TouchableOpacity
@@ -1350,7 +1470,7 @@ export default function App() {
                   currentListHasCard && { color: '#FFFFFF', fontWeight: 'bold' },
                 ]}
               >
-                {currentListHasCard ? 'Carte' : '+ Carte'}
+                {currentListHasCard ? t(language, 'card') : t(language, 'addCard')}
               </Text>
             </TouchableOpacity>
           )}
@@ -1361,20 +1481,19 @@ export default function App() {
           >
             <Ionicons name="person-add-outline" size={20} color="#E2E8F0" />
             <Text style={styles.bottomActionText}>
-              Partager{isSharedList ? ` (${activeList.members.length})` : ''}
+              {t(language, 'share')}
+              {isSharedList ? ` (${activeList.memberUids.length})` : ''}
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={styles.bottomActionBtn}
+            style={styles.bottomIconOnlyBtn}
             onPress={openManageActiveList}
           >
             <Ionicons name="settings-outline" size={20} color="#E2E8F0" />
-           
           </TouchableOpacity>
         </View>
 
-        {/* Menu global (Porte-cartes complet, Gestion des personnes, Déconnexion) */}
         <Modal
           visible={globalMenuVisible}
           transparent
@@ -1388,7 +1507,7 @@ export default function App() {
           >
             <View style={styles.globalMenuCard}>
               <View style={styles.globalMenuHeader}>
-                <Text style={styles.globalMenuTitle}>Menu WeShoppy</Text>
+                <Text style={styles.globalMenuTitle}>{t(language, 'menuTitle')}</Text>
                 <Text style={styles.globalMenuEmail} numberOfLines={1}>
                   {user?.email}
                 </Text>
@@ -1405,9 +1524,11 @@ export default function App() {
                   <Ionicons name="wallet-outline" size={20} color="#059669" />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.globalMenuItemTitle}>Mes cartes de fidélité</Text>
+                  <Text style={styles.globalMenuItemTitle}>
+                    {t(language, 'walletTitle')}
+                  </Text>
                   <Text style={styles.globalMenuItemSub}>
-                    {totalSavedCardsCount} carte(s) enregistrée(s)
+                    {totalSavedCardsCount} {t(language, 'walletSub')}
                   </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
@@ -1424,13 +1545,56 @@ export default function App() {
                   <Ionicons name="people-outline" size={20} color="#4338CA" />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.globalMenuItemTitle}>Gérer les personnes</Text>
+                  <Text style={styles.globalMenuItemTitle}>
+                    {t(language, 'peopleTitle')}
+                  </Text>
                   <Text style={styles.globalMenuItemSub}>
-                    Proches et couleurs associées
+                    {t(language, 'peopleSub')}
                   </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
               </TouchableOpacity>
+
+              <View style={styles.menuDivider} />
+
+              <View style={styles.languageMenuBox}>
+                <Text style={styles.languageMenuLabel}>
+                  {t(language, 'languageLabel')}
+                </Text>
+                <View style={styles.languageChipsRow}>
+                  {SUPPORTED_LANGUAGES.map((item) => {
+                    const isActive = language === item.code;
+                    return (
+                      <TouchableOpacity
+                        key={item.code}
+                        style={[
+                          styles.langChip,
+                          isActive && styles.langChipActive,
+                        ]}
+                        onPress={async () => {
+                          setLanguage(item.code);
+                          if (user?.uid) {
+                            await setDoc(
+                              doc(db, 'users', user.uid),
+                              { language: item.code },
+                              { merge: true }
+                            );
+                          }
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.langChipText,
+                            isActive && styles.langChipTextActive,
+                          ]}
+                        >
+                          {item.code.toUpperCase()}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
 
               <View style={styles.menuDivider} />
 
@@ -1445,7 +1609,7 @@ export default function App() {
                   <Ionicons name="log-out-outline" size={20} color="#DC2626" />
                 </View>
                 <Text style={[styles.globalMenuItemTitle, { color: '#DC2626' }]}>
-                  Se déconnecter
+                  {t(language, 'logout')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1541,7 +1705,6 @@ export default function App() {
           onConfirm={updatePickedProgress}
         />
 
-        {/* Modale Gérer la liste */}
         <Modal visible={manageListModalVisible} transparent animationType="fade">
           <View style={styles.modalBackdrop}>
             <View style={styles.modalCard}>
@@ -1585,13 +1748,12 @@ export default function App() {
           </View>
         </Modal>
 
-        {/* Modale Partager */}
         <Modal visible={shareModalVisible} transparent animationType="fade">
           <View style={styles.modalBackdrop}>
             <View style={styles.modalCard}>
               <Text style={styles.modalTitle}>Partager « {activeList?.name} »</Text>
               <Text style={styles.modalSub}>
-                Membres actuels : {activeList?.members?.join(', ')}
+                Partagée avec {activeList?.memberUids?.length || 1} personne(s)
               </Text>
               <TextInput
                 style={styles.authInput}
@@ -1617,7 +1779,6 @@ export default function App() {
           </View>
         </Modal>
 
-        {/* Modale Nouvelle liste */}
         <Modal visible={newListModalVisible} transparent animationType="fade">
           <View style={styles.modalBackdrop}>
             <View style={styles.modalCard}>
@@ -1916,7 +2077,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-fabAddButton: {
+  fabAddButton: {
     position: 'absolute',
     right: 16,
     bottom: 84,
@@ -1954,6 +2115,14 @@ fabAddButton: {
     borderRadius: 12,
     gap: 6,
   },
+  bottomIconOnlyBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#1E293B',
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+  },
   bottomActionBtnCardActive: {
     backgroundColor: '#10B981',
   },
@@ -1971,7 +2140,7 @@ fabAddButton: {
     paddingRight: 16,
   },
   globalMenuCard: {
-    width: 280,
+    width: 285,
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
     paddingVertical: 10,
@@ -2026,6 +2195,38 @@ fabAddButton: {
     height: 1,
     backgroundColor: '#F1F5F9',
     marginVertical: 4,
+  },
+  languageMenuBox: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  languageMenuLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+    marginBottom: 6,
+  },
+  languageChipsRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  langChip: {
+    flex: 1,
+    paddingVertical: 6,
+    borderRadius: 10,
+    alignItems: 'center',
+    backgroundColor: '#F1F5F9',
+  },
+  langChipActive: {
+    backgroundColor: '#0F172A',
+  },
+  langChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  langChipTextActive: {
+    color: '#FFFFFF',
   },
   emptyState: { alignItems: 'center', marginTop: 60, paddingHorizontal: 30 },
   emptyTitle: { fontSize: 18, fontWeight: 'bold', color: '#475569', marginTop: 12 },
