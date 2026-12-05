@@ -14,17 +14,19 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { Ionicons } from '@expo/vector-icons';
+import { getCategoryLabel } from '../constants/categories';
 import {
   detectCategory,
   getGenericImageUrl,
   lookupBarcode,
 } from '../services/productService';
+import { t } from '../i18n/translations';
 
 export default function EditItemModal({
   item,
   categories,
   allRecipients,
-  language = 'fr',
+  language = 'en',
   debugMode = false,
   onClose,
   onSave,
@@ -72,8 +74,8 @@ export default function EditItemModal({
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
       Alert.alert(
-        'Permission requise',
-        "Autorise l'accès à tes photos pour choisir une image."
+        t(language, 'cameraPermissionTitle'),
+        t(language, 'photoPermissionMsg')
       );
       return;
     }
@@ -95,8 +97,8 @@ export default function EditItemModal({
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') {
       Alert.alert(
-        'Permission requise',
-        "Autorise l'accès à l'appareil photo pour prendre une photo."
+        t(language, 'cameraPermissionTitle'),
+        t(language, 'cameraPhotoPermissionMsg')
       );
       return;
     }
@@ -120,8 +122,8 @@ export default function EditItemModal({
       const found = await lookupBarcode(item.barcode, language);
       if (!found || !found.name) {
         Alert.alert(
-          'Réinitialisation impossible',
-          `Impossible de retrouver les données d'origine pour le code-barres ${item.barcode}.`
+          t(language, 'resetFailedTitle'),
+          t(language, 'resetFailedMsg', { barcode: item.barcode })
         );
         return;
       }
@@ -139,8 +141,8 @@ export default function EditItemModal({
       setWasReset(true);
     } catch (err) {
       Alert.alert(
-        'Erreur réseau',
-        "Impossible de contacter la base produits pour réinitialiser l'article."
+        t(language, 'networkErrorTitle'),
+        t(language, 'resetNetworkErrorMsg')
       );
     } finally {
       setResetting(false);
@@ -150,7 +152,10 @@ export default function EditItemModal({
   const handleConfirm = () => {
     const cleanName = name.trim();
     if (!cleanName) {
-      Alert.alert('Nom requis', "Le nom de l'article ne peut pas être vide.");
+      Alert.alert(
+        t(language, 'nameRequiredTitle'),
+        t(language, 'nameRequiredMsg')
+      );
       return;
     }
     onSave(item.id, {
@@ -176,7 +181,7 @@ export default function EditItemModal({
         <View style={styles.card}>
           <View style={styles.header}>
             <View style={{ flex: 1, paddingRight: 8 }}>
-              <Text style={styles.title}>Modifier l'article</Text>
+              <Text style={styles.title}>{t(language, 'editItemTitle')}</Text>
               <View style={styles.sourceBadgeRow}>
                 <View
                   style={[
@@ -198,8 +203,8 @@ export default function EditItemModal({
                     ]}
                   >
                     {hasBarcode
-                      ? `Code-barres : ${item.barcode}`
-                      : 'Ajout manuel'}
+                      ? t(language, 'barcodeBadge', { barcode: item.barcode })
+                      : t(language, 'manualEntryBadge')}
                   </Text>
                 </View>
               </View>
@@ -214,7 +219,7 @@ export default function EditItemModal({
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false}>
-            {/* Section Photo */}
+            {/* Photo section */}
             <View style={styles.imageSection}>
               <View style={{ alignItems: 'center' }}>
                 {previewImage ? (
@@ -226,19 +231,19 @@ export default function EditItemModal({
                 )}
 
                 {debugMode && estimatedKb && (
-                  <Text style={styles.debugSizeBadge}>{estimatedKb} Ko</Text>
+                  <Text style={styles.debugSizeBadge}>{estimatedKb} KB</Text>
                 )}
               </View>
 
               <View style={styles.imageButtons}>
                 <TouchableOpacity style={styles.photoBtn} onPress={takePhoto}>
                   <Ionicons name="camera-outline" size={18} color="#FFFFFF" />
-                  <Text style={styles.photoBtnText}>Appareil photo</Text>
+                  <Text style={styles.photoBtnText}>{t(language, 'cameraBtn')}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity style={styles.galleryBtn} onPress={pickFromGallery}>
                   <Ionicons name="images-outline" size={18} color="#0F172A" />
-                  <Text style={styles.galleryBtnText}>Galerie</Text>
+                  <Text style={styles.galleryBtnText}>{t(language, 'galleryBtn')}</Text>
                 </TouchableOpacity>
 
                 {imageUri && (
@@ -247,14 +252,14 @@ export default function EditItemModal({
                     onPress={() => setImageUri(null)}
                   >
                     <Ionicons name="trash-outline" size={16} color="#EF4444" />
-                    <Text style={styles.resetImgText}>Retirer la photo</Text>
+                    <Text style={styles.resetImgText}>{t(language, 'removePhotoBtn')}</Text>
                   </TouchableOpacity>
                 )}
               </View>
             </View>
 
-            {/* Nom de l'article */}
-            <Text style={styles.label}>Nom de l'article</Text>
+            {/* Item name */}
+            <Text style={styles.label}>{t(language, 'itemNameLabel')}</Text>
             <TextInput
               style={styles.input}
               value={name}
@@ -262,12 +267,12 @@ export default function EditItemModal({
                 setName(txt);
                 if (wasReset) setWasReset(false);
               }}
-              placeholder="Nom du produit"
+              placeholder={t(language, 'productNamePlaceholder')}
               placeholderTextColor="#94A3B8"
             />
 
-            {/* Rayon */}
-            <Text style={styles.label}>Rayon</Text>
+            {/* Aisle / Category */}
+            <Text style={styles.label}>{t(language, 'aisleLabel')}</Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -298,15 +303,15 @@ export default function EditItemModal({
                         selected && { color: '#FFFFFF', fontWeight: 'bold' },
                       ]}
                     >
-                      {cat.id}
+                      {getCategoryLabel(cat, language)}
                     </Text>
                   </TouchableOpacity>
                 );
               })}
             </ScrollView>
 
-            {/* Destinataire */}
-            <Text style={styles.label}>Destinataire</Text>
+            {/* Recipient */}
+            <Text style={styles.label}>{t(language, 'recipientLabel')}</Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -322,7 +327,7 @@ export default function EditItemModal({
                     recipient === '' && { color: '#FFFFFF', fontWeight: 'bold' },
                   ]}
                 >
-                  Moi
+                  {t(language, 'me')}
                 </Text>
               </TouchableOpacity>
               {allRecipients.map((person) => (
@@ -346,13 +351,13 @@ export default function EditItemModal({
               ))}
             </ScrollView>
 
-            {/* Commentaire */}
-            <Text style={styles.label}>Commentaire / précision</Text>
+            {/* Note / detail */}
+            <Text style={styles.label}>{t(language, 'noteLabel')}</Text>
             <TextInput
               style={styles.input}
               value={note}
               onChangeText={setNote}
-              placeholder="Ex: sans sel, demi-écrémé, petit pot..."
+              placeholder={t(language, 'editNotePlaceholder')}
               placeholderTextColor="#94A3B8"
             />
           </ScrollView>
@@ -369,7 +374,7 @@ export default function EditItemModal({
                 ) : (
                   <>
                     <Ionicons name="refresh-outline" size={16} color="#DC2626" />
-                    <Text style={styles.resetText}>Reset</Text>
+                    <Text style={styles.resetText}>{t(language, 'resetBtn')}</Text>
                   </>
                 )}
               </TouchableOpacity>
@@ -377,10 +382,10 @@ export default function EditItemModal({
 
             <View style={styles.footerRight}>
               <TouchableOpacity style={styles.cancelBtn} onPress={onClose}>
-                <Text style={styles.cancelText}>Annuler</Text>
+                <Text style={styles.cancelText}>{t(language, 'cancel')}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.saveBtn} onPress={handleConfirm}>
-                <Text style={styles.saveText}>Enregistrer</Text>
+                <Text style={styles.saveText}>{t(language, 'save')}</Text>
               </TouchableOpacity>
             </View>
           </View>

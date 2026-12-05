@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { CameraView } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
+import { t } from '../i18n/translations';
 
 export default function ScannerModal({
   visible,
@@ -18,6 +19,7 @@ export default function ScannerModal({
   selectedRecipient,
   scanMode = 'product', // 'product' | 'loyaltyCard'
   storeName = '',
+  language = 'en',
   onBarCodeScanned,
   onClose,
 }) {
@@ -46,14 +48,18 @@ export default function ScannerModal({
       {mountError ? (
         <View style={styles.errorBox}>
           <Ionicons name="alert-circle-outline" size={48} color="#EF4444" />
-          <Text style={styles.errorText}>Erreur caméra : {mountError}</Text>
+          <Text style={styles.errorText}>
+            {t(language, 'cameraErrorPrefix')} {mountError}
+          </Text>
         </View>
       ) : (
         <CameraView
           style={styles.camera}
           facing="back"
           enableTorch={torchOn}
-          onMountError={(e) => setMountError(e?.message || 'Caméra indisponible')}
+          onMountError={(e) =>
+            setMountError(e?.message || t(language, 'cameraUnavailable'))
+          }
           barcodeScannerSettings={{
             barcodeTypes: [
               'ean13',
@@ -77,7 +83,7 @@ export default function ScannerModal({
         />
       )}
 
-      {/* Fenêtre Modal transparente : Android la dessine obligatoirement au-dessus du SurfaceView vidéo */}
+      {/* Transparent Modal overlay so Android renders controls above video SurfaceView */}
       <Modal
         visible={visible}
         transparent
@@ -86,7 +92,7 @@ export default function ScannerModal({
         onRequestClose={onClose}
       >
         <View style={styles.overlay} pointerEvents="box-none">
-          {/* Barre supérieure */}
+          {/* Top bar */}
           <View style={styles.topBar}>
             <TouchableOpacity style={styles.iconBtn} onPress={onClose}>
               <Ionicons name="close" size={26} color="#FFFFFF" />
@@ -95,8 +101,12 @@ export default function ScannerModal({
             <View style={styles.recipientBadge}>
               <Text style={styles.recipientBadgeText}>
                 {isCardMode
-                  ? `Carte : ${storeName || 'Fidélité'}`
-                  : `Pour : ${selectedRecipient || 'Moi'}`}
+                  ? t(language, 'cardScanBadge', {
+                      store: storeName || t(language, 'loyaltyDefaultName'),
+                    })
+                  : t(language, 'forScanBadge', {
+                      recipient: selectedRecipient || t(language, 'me'),
+                    })}
               </Text>
             </View>
 
@@ -112,7 +122,7 @@ export default function ScannerModal({
             </TouchableOpacity>
           </View>
 
-          {/* Cadre de visée central */}
+          {/* Center viewfinder */}
           <View style={styles.centerZone} pointerEvents="none">
             <View style={styles.viewfinder}>
               <View style={[styles.corner, styles.topLeft]} />
@@ -125,21 +135,27 @@ export default function ScannerModal({
             {loadingProduct ? (
               <View style={styles.statusPill}>
                 <ActivityIndicator size="small" color="#10B981" />
-                <Text style={styles.statusText}>Recherche du produit...</Text>
+                <Text style={styles.statusText}>
+                  {t(language, 'searchingProduct')}
+                </Text>
               </View>
             ) : (
               <Text style={styles.hintText}>
                 {isCardMode
-                  ? `Aligne le code-barres de la carte ${storeName || ''}`.trim()
-                  : 'Aligne le code-barres sur le trait vert'}
+                  ? t(language, 'alignCardBarcodeHint', {
+                      store: storeName || '',
+                    }).trim()
+                  : t(language, 'alignProductBarcodeHint')}
               </Text>
             )}
           </View>
 
-          {/* Bouton fermer en bas */}
+          {/* Bottom close button */}
           <View style={styles.bottomBar}>
             <TouchableOpacity style={styles.cancelBottomBtn} onPress={onClose}>
-              <Text style={styles.cancelBottomText}>Fermer le scanner</Text>
+              <Text style={styles.cancelBottomText}>
+                {t(language, 'closeScannerBtn')}
+              </Text>
             </TouchableOpacity>
           </View>
         </View>

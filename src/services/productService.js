@@ -6,10 +6,10 @@ const OFF_ENDPOINTS = [
   'https://world.openproductsfacts.org',
 ];
 
-// Catalogue étendu multilingue (FR / NL / EN) vérifié sur TheMealDB
+// Extended multilingual ingredient catalog (EN / FR / NL) verified against TheMealDB
 const GENERIC_INGREDIENTS = [
   // =========================================================================
-  // BOUCHERIE & CHARCUTERIE
+  // BUTCHERY & DELI MEATS
   // =========================================================================
   {
     ingredient: 'Black Pudding',
@@ -77,7 +77,7 @@ const GENERIC_INGREDIENTS = [
   },
 
   // =========================================================================
-  // POISSONNERIE & FRUITS DE MER
+  // FISH & SEAFOOD
   // =========================================================================
   {
     ingredient: 'Salmon',
@@ -125,7 +125,7 @@ const GENERIC_INGREDIENTS = [
   },
 
   // =========================================================================
-  // FRUITS & LÉGUMES
+  // FRUITS & VEGETABLES
   // =========================================================================
   {
     ingredient: 'Apples',
@@ -333,7 +333,7 @@ const GENERIC_INGREDIENTS = [
   },
 
   // =========================================================================
-  // PRODUITS LAITIERS & ŒUFS
+  // DAIRY & EGGS
   // =========================================================================
   {
     ingredient: 'Milk',
@@ -393,7 +393,7 @@ const GENERIC_INGREDIENTS = [
   },
 
   // =========================================================================
-  // BOULANGERIE, PÂTISSERIE & SUCRÉ
+  // BAKERY, PASTRY & SWEETS
   // =========================================================================
   {
     ingredient: 'Bread',
@@ -445,7 +445,7 @@ const GENERIC_INGREDIENTS = [
   },
 
   // =========================================================================
-  // ÉPICERIE SALÉE, CONSERVES & CONDIMENTS
+  // PANTRY, CANNED GOODS & CONDIMENTS
   // =========================================================================
   {
     ingredient: 'Rice',
@@ -541,7 +541,7 @@ const GENERIC_INGREDIENTS = [
   },
 
   // =========================================================================
-  // BOISSONS & CAVE
+  // BEVERAGES & CELLAR
   // =========================================================================
   {
     ingredient: 'Water',
@@ -587,8 +587,8 @@ function normalizeText(str) {
     .trim();
 }
 
-// Index pré-calculé trié du mot-clé le plus long au plus court
-// Garantit que "boudin noir" ou "vin blanc" matchent avant "boudin" ou "vin"
+// Precomputed index sorted from longest keyword to shortest
+// Ensures "boudin noir" or "white wine" matches before "boudin" or "wine"
 const SORTED_KEYWORD_INDEX = GENERIC_INGREDIENTS.flatMap((entry) =>
   entry.keywords.map((kw) => ({
     normKw: normalizeText(kw),
@@ -602,13 +602,13 @@ export function getGenericImageUrl(productName) {
   const clean = normalizeText(productName);
   if (!clean) return null;
 
-  // 1. Correspondance exacte
+  // 1. Exact match
   const exact = SORTED_KEYWORD_INDEX.find((item) => item.normKw === clean);
   if (exact) {
     return `${MEALDB_BASE}/${encodeURIComponent(exact.ingredient)}-Small.png`;
   }
 
-  // 2. Correspondance par mot ou expression entière (ex: "boudin noir compote", "filet de truite")
+  // 2. Whole word or multi-word phrase match (e.g., "black pudding compote", "trout fillet")
   const words = clean.split(' ');
   const partial = SORTED_KEYWORD_INDEX.find((item) => {
     if (item.normKw.includes(' ')) {
@@ -634,7 +634,17 @@ export function detectCategory(productName, categories = [], apiTags = []) {
 
   if (Array.isArray(categories)) {
     for (const cat of categories) {
-      const keywords = Array.isArray(cat.keywords) ? cat.keywords : [];
+      const multilingualWords = cat.words
+        ? [
+            ...(Array.isArray(cat.words.en) ? cat.words.en : []),
+            ...(Array.isArray(cat.words.fr) ? cat.words.fr : []),
+            ...(Array.isArray(cat.words.nl) ? cat.words.nl : []),
+          ]
+        : [];
+      const legacyKeywords = Array.isArray(cat.keywords) ? cat.keywords : [];
+      const offTags = Array.isArray(cat.offTags) ? cat.offTags : [];
+      const keywords = [...multilingualWords, ...legacyKeywords, ...offTags];
+
       for (const kw of keywords) {
         const normKw = normalizeText(kw);
         if (!normKw) continue;
@@ -653,9 +663,15 @@ export function detectCategory(productName, categories = [], apiTags = []) {
   return 'Autres';
 }
 
-export async function lookupBarcode(barcode, lang = 'fr') {
+export async function lookupBarcode(barcode, lang = 'en') {
   const cleanCode = String(barcode || '').trim();
   if (!cleanCode) return null;
+
+  const unknownBrandFallback = {
+    en: 'Unknown brand',
+    fr: 'Marque inconnue',
+    nl: 'Onbekend merk',
+  };
 
   for (const baseUrl of OFF_ENDPOINTS) {
     const controller = new AbortController();
@@ -664,7 +680,7 @@ export async function lookupBarcode(barcode, lang = 'fr') {
     try {
       const url = `${baseUrl}/api/v2/product/${encodeURIComponent(
         cleanCode
-      )}.json?fields=product_name,product_name_fr,product_name_nl,product_name_en,brands,image_front_small_url,image_small_url,image_url,categories_tags,quantity,product_quantity,product_quantity_unit`;
+      )}.json?fields=product_name,product_name_en,product_name_fr,product_name_nl,brands,image_front_small_url,image_small_url,image_url,categories_tags,quantity,product_quantity,product_quantity_unit`;
 
       const res = await fetch(url, {
         headers: {
@@ -682,9 +698,9 @@ export async function lookupBarcode(barcode, lang = 'fr') {
       const p = json.product;
       const name =
         p[`product_name_${lang}`] ||
+        p.product_name_en ||
         p.product_name_fr ||
         p.product_name_nl ||
-        p.product_name_en ||
         p.product_name ||
         '';
 
@@ -692,7 +708,10 @@ export async function lookupBarcode(barcode, lang = 'fr') {
 
       return {
         name: name.trim(),
-        brand: (p.brands || '').split(',')[0].trim() || 'Marque inconnue',
+        brand:
+          (p.brands || '').split(',')[0].trim() ||
+          unknownBrandFallback[lang] ||
+          unknownBrandFallback.en,
         image: p.image_front_small_url || p.image_small_url || p.image_url || null,
         categoriesTags: Array.isArray(p.categories_tags) ? p.categories_tags : [],
         rawProduct: p,

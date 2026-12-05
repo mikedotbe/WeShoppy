@@ -13,7 +13,6 @@ import {
   StatusBar,
   ScrollView,
 } from 'react-native';
-import appConfig from './app.json';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useCameraPermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
@@ -36,6 +35,7 @@ import {
   writeBatch,
   getDocs,
 } from 'firebase/firestore';
+import appConfig from './app.json';
 import { auth, db } from './firebaseConfig';
 import {
   CATEGORIES_SCHEMA_VERSION,
@@ -243,7 +243,7 @@ export default function App() {
         if (userLists.length === 0) {
           try {
             await addDoc(collection(db, 'lists'), {
-              name: 'Courses maison',
+              name: 'Home groceries',
               storeId: null,
               ownerUid: user.uid,
               memberUids: [user.uid],
@@ -553,12 +553,12 @@ export default function App() {
 
   const handleDeletePerson = (personName) => {
     Alert.alert(
-      'Supprimer la personne',
-      `Retirer « ${personName} » de ta liste de personnes enregistrées ?`,
+      t(language, 'deletePersonTitle'),
+      t(language, 'deletePersonConfirm', { name: personName }),
       [
-        { text: 'Annuler', style: 'cancel' },
+        { text: t(language, 'cancel'), style: 'cancel' },
         {
-          text: 'Supprimer',
+          text: t(language, 'delete'),
           style: 'destructive',
           onPress: async () => {
             await updateDoc(doc(db, 'users', user.uid), {
@@ -672,8 +672,8 @@ export default function App() {
     );
     if (alreadyExists) {
       Alert.alert(
-        'Nom déjà utilisé',
-        `Une liste nommée « ${name} » existe déjà. Choisis un autre nom.`
+        t(language, 'nameAlreadyUsedTitle'),
+        t(language, 'listNameExistsMsg', { name })
       );
       return;
     }
@@ -704,8 +704,8 @@ export default function App() {
     );
     if (alreadyExists) {
       Alert.alert(
-        'Nom déjà utilisé',
-        `Une autre liste porte déjà le nom « ${trimmed} ». Choisis un autre nom.`
+        t(language, 'nameAlreadyUsedTitle'),
+        t(language, 'otherListNameExistsMsg', { name: trimmed })
       );
       return;
     }
@@ -720,16 +720,19 @@ export default function App() {
   const handleDeleteList = () => {
     if (!activeListId || !activeList) return;
     if (lists.length <= 1) {
-      Alert.alert('Action impossible', 'Tu dois conserver au moins une liste.');
+      Alert.alert(
+        t(language, 'actionImpossibleTitle'),
+        t(language, 'keepAtLeastOneListMsg')
+      );
       return;
     }
     Alert.alert(
-      'Supprimer la liste',
-      `Supprimer définitivement « ${activeList.name} » et tous ses articles ?`,
+      t(language, 'deleteListTitle'),
+      t(language, 'deleteListConfirm', { name: activeList.name }),
       [
-        { text: 'Annuler', style: 'cancel' },
+        { text: t(language, 'cancel'), style: 'cancel' },
         {
-          text: 'Supprimer',
+          text: t(language, 'delete'),
           style: 'destructive',
           onPress: async () => {
             const itemsSnap = await getDocs(
@@ -749,12 +752,12 @@ export default function App() {
   const handleClearChecked = () => {
     if (!activeListId || checkedCount === 0) return;
     Alert.alert(
-      'Vider les articles pris',
-      `Supprimer les ${checkedCount} article(s) pris affichés ?`,
+      t(language, 'clearPickedTitle'),
+      t(language, 'clearPickedConfirm', { count: checkedCount }),
       [
-        { text: 'Annuler', style: 'cancel' },
+        { text: t(language, 'cancel'), style: 'cancel' },
         {
-          text: 'Vider',
+          text: t(language, 'clear'),
           style: 'destructive',
           onPress: async () => {
             const batch = writeBatch(db);
@@ -773,7 +776,10 @@ export default function App() {
   const handleShareList = async () => {
     const targetEmail = shareEmail.trim().toLowerCase();
     if (!targetEmail || !targetEmail.includes('@') || !activeListId) {
-      Alert.alert('Email invalide', 'Entre une adresse email valide.');
+      Alert.alert(
+        t(language, 'invalidEmailTitle'),
+        t(language, 'invalidEmailMsg')
+      );
       return;
     }
 
@@ -783,8 +789,8 @@ export default function App() {
       );
       if (userSnap.empty) {
         Alert.alert(
-          'Utilisateur introuvable',
-          "Cette personne doit d'abord se connecter une première fois à WeShoppy."
+          t(language, 'userNotFoundTitle'),
+          t(language, 'userNotFoundMsg')
         );
         return;
       }
@@ -793,11 +799,14 @@ export default function App() {
       await updateDoc(doc(db, 'lists', activeListId), {
         memberUids: arrayUnion(targetUid),
       });
-      Alert.alert('Liste partagée !', `Accessible à ${targetEmail} sur WeShoppy.`);
+      Alert.alert(
+        t(language, 'listSharedTitle'),
+        t(language, 'listSharedMsg', { email: targetEmail })
+      );
       setShareEmail('');
       setShareModalVisible(false);
     } catch (err) {
-      Alert.alert('Erreur', 'Impossible de partager la liste.');
+      Alert.alert(t(language, 'errorTitle'), t(language, 'shareErrorMsg'));
     }
   };
 
@@ -847,9 +856,10 @@ export default function App() {
       });
     } else {
       const autoCategory = await resolveCategoryWithMemory(finalName);
+      const authorName = user.email ? user.email.split('@')[0] : t(language, 'me');
       const docRef = await addDoc(collection(db, 'lists', activeListId, 'items'), {
         name: finalName,
-        brand: user.email ? `Ajouté par ${user.email.split('@')[0]}` : 'Ajouté par Invité',
+        brand: t(language, 'addedBy', { name: authorName }),
         image: null,
         quantity: initialQty,
         unit: finalUnit,
@@ -873,7 +883,10 @@ export default function App() {
     if (!permission?.granted) {
       const result = await requestPermission();
       if (!result.granted) {
-        Alert.alert('Permission requise', 'Autorise la caméra pour scanner.');
+        Alert.alert(
+          t(language, 'cameraPermissionTitle'),
+          t(language, 'cameraPermissionMsg')
+        );
         return;
       }
     }
@@ -935,7 +948,7 @@ export default function App() {
 
           await addDoc(collection(db, 'lists', activeListId, 'items'), {
             name: productName,
-            brand: found?.brand || 'Marque inconnue',
+            brand: found?.brand || t(language, 'unknownBrand'),
             image: found?.image || null,
             barcode: data,
             quantity: 1,
@@ -953,14 +966,18 @@ export default function App() {
         setNewItemNoteInput('');
         setScannerVisible(false);
       } else {
-        Alert.alert('Produit inconnu', `Code-barres ${data} non référencé.`, [
-          { text: 'OK', onPress: () => setScannerVisible(false) },
-        ]);
+        Alert.alert(
+          t(language, 'unknownProductTitle'),
+          t(language, 'unknownProductMsg', { barcode: data }),
+          [{ text: t(language, 'ok'), onPress: () => setScannerVisible(false) }]
+        );
       }
     } catch (error) {
-      Alert.alert('Erreur réseau', 'Impossible de lire le produit.', [
-        { text: 'OK', onPress: () => setScannerVisible(false) },
-      ]);
+      Alert.alert(
+        t(language, 'networkErrorTitle'),
+        t(language, 'productReadErrorMsg'),
+        [{ text: t(language, 'ok'), onPress: () => setScannerVisible(false) }]
+      );
     } finally {
       setLoadingProduct(false);
     }
@@ -1036,7 +1053,7 @@ export default function App() {
     );
   }
 
-  if (!user) return <AuthScreen />;
+  if (!user) return <AuthScreen language={language} />;
 
   const activeProgressItem = pickProgressItem
     ? items.find((i) => i.id === pickProgressItem.id) || pickProgressItem
@@ -1400,6 +1417,7 @@ export default function App() {
             <SwipeableItemRow
               item={item}
               recipientColor={getColorForPerson((item.recipient || '').trim())}
+              language={language}
               onCheckPress={handleCheckPress}
               onPartialPress={(it) => setPickProgressItem(it)}
               onEditPress={setEditingItem}
@@ -1526,7 +1544,7 @@ export default function App() {
               <View style={styles.globalMenuHeader}>
                 <Text style={styles.globalMenuTitle}>{t(language, 'menuTitle')}</Text>
                 <Text style={styles.globalMenuEmail} numberOfLines={1}>
-                  {user?.isAnonymous ? 'Mode Invité (non sauvegardé)' : user?.email}
+                  {user?.isAnonymous ? t(language, 'guestModeStatus') : user?.email}
                 </Text>
               </View>
 
@@ -1544,10 +1562,10 @@ export default function App() {
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.globalMenuItemTitle, { color: '#16A34A' }]}>
-                        Sauvegarder mon compte
+                        {t(language, 'saveAccountTitle')}
                       </Text>
                       <Text style={styles.globalMenuItemSub}>
-                        Lier à Google, Apple ou Email
+                        {t(language, 'saveAccountSub')}
                       </Text>
                     </View>
                   </TouchableOpacity>
@@ -1669,9 +1687,13 @@ export default function App() {
                       />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.globalMenuItemTitle}>Mode Debug</Text>
+                      <Text style={styles.globalMenuItemTitle}>
+                        {t(language, 'debugModeTitle')}
+                      </Text>
                       <Text style={styles.globalMenuItemSub}>
-                        {debugMode ? 'Activé (infos techniques visibles)' : 'Désactivé'}
+                        {debugMode
+                          ? t(language, 'debugModeOn')
+                          : t(language, 'debugModeOff')}
                       </Text>
                     </View>
                     <Ionicons
@@ -1691,16 +1713,16 @@ export default function App() {
                   setGlobalMenuVisible(false);
                   if (user?.isAnonymous) {
                     Alert.alert(
-                      'Attention : mode invité',
-                      'Tu utilises un compte invité non sauvegardé. Si tu te déconnectes sans le lier à un compte, tes listes seront perdues.',
+                      t(language, 'guestLogoutWarningTitle'),
+                      t(language, 'guestLogoutWarningMsg'),
                       [
-                        { text: 'Annuler', style: 'cancel' },
+                        { text: t(language, 'cancel'), style: 'cancel' },
                         {
-                          text: 'Sauvegarder mon compte',
+                          text: t(language, 'saveAccountTitle'),
                           onPress: () => setLinkingGuestModal(true),
                         },
                         {
-                          text: 'Quitter quand même',
+                          text: t(language, 'leaveAnywayBtn'),
                           style: 'destructive',
                           onPress: () => signOut(auth),
                         },
@@ -1717,12 +1739,11 @@ export default function App() {
                 <Text style={[styles.globalMenuItemTitle, { color: '#DC2626' }]}>
                   {t(language, 'logout')}
                 </Text>
-                </TouchableOpacity>
-                
-                <Text style={{ textAlign: 'center', fontSize: 11, color: '#94A3B8', paddingVertical: 6 }}>
-                  WeShoppy v{appConfig.expo.version}
-                </Text>
-              
+              </TouchableOpacity>
+
+              <Text style={styles.versionFooterText}>
+                WeShoppy v{appConfig.expo.version}
+              </Text>
             </View>
           </TouchableOpacity>
         </Modal>
@@ -1742,6 +1763,7 @@ export default function App() {
           savedRecipients={savedRecipients}
           recipientColors={recipientColors}
           items={items}
+          language={language}
           onClose={() => setPeopleManagerVisible(false)}
           onAddPerson={async (name, color) => {
             await saveRecipientName(name, color);
@@ -1760,6 +1782,7 @@ export default function App() {
           selectedRecipient={selectedRecipient}
           scanMode={scannerMode}
           storeName={cardModalStore?.name || ''}
+          language={language}
           onBarCodeScanned={handleBarCodeScanned}
           onClose={() => setScannerVisible(false)}
         />
@@ -1768,6 +1791,7 @@ export default function App() {
           visible={walletModalVisible}
           personalCards={personalLoyaltyCards}
           lists={lists}
+          language={language}
           onSelectCard={(entry) => {
             setWalletModalVisible(false);
             setWalletTarget({
@@ -1798,6 +1822,7 @@ export default function App() {
           activeCard={activeLoyaltyCard}
           personalCard={activePersonalCard}
           scannedDraft={scannedCardDraft}
+          language={language}
           onClearScannedDraft={() => setScannedCardDraft(null)}
           onRequestScanCard={() => {
             setLoyaltyModalVisible(false);
@@ -1814,6 +1839,7 @@ export default function App() {
 
         <PickQuantityModal
           item={activeProgressItem}
+          language={language}
           onClose={() => setPickProgressItem(null)}
           onConfirm={updatePickedProgress}
         />
@@ -1821,10 +1847,12 @@ export default function App() {
         <Modal visible={manageListModalVisible} transparent animationType="fade">
           <View style={styles.modalBackdrop}>
             <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>Gérer la liste</Text>
+              <Text style={styles.modalTitle}>
+                {t(language, 'manageListTitle')}
+              </Text>
               <TextInput
                 style={styles.authInput}
-                placeholder="Nom de la liste"
+                placeholder={t(language, 'listNamePlaceholder')}
                 placeholderTextColor="#94A3B8"
                 value={renameListInput}
                 onChangeText={(txt) => {
@@ -1838,6 +1866,7 @@ export default function App() {
                 selectedStoreId={editListStore}
                 onSelectStore={setEditListStore}
                 currentListName={renameListInput}
+                language={language}
                 onAutoFillName={setRenameListInput}
               />
 
@@ -1846,16 +1875,18 @@ export default function App() {
                   style={styles.cancelBtn}
                   onPress={() => setManageListModalVisible(false)}
                 >
-                  <Text style={styles.cancelBtnText}>Annuler</Text>
+                  <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.confirmBtn} onPress={handleRenameList}>
-                  <Text style={styles.confirmBtnText}>Enregistrer</Text>
+                  <Text style={styles.confirmBtnText}>{t(language, 'save')}</Text>
                 </TouchableOpacity>
               </View>
 
               <TouchableOpacity style={styles.deleteListFullBtn} onPress={handleDeleteList}>
                 <Ionicons name="trash-outline" size={17} color="#EF4444" />
-                <Text style={styles.deleteListBtnText}>Supprimer cette liste</Text>
+                <Text style={styles.deleteListBtnText}>
+                  {t(language, 'deleteThisList')}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1864,13 +1895,17 @@ export default function App() {
         <Modal visible={shareModalVisible} transparent animationType="fade">
           <View style={styles.modalBackdrop}>
             <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>Partager « {activeList?.name} »</Text>
+              <Text style={styles.modalTitle}>
+                {t(language, 'shareListTitle', { name: activeList?.name || '' })}
+              </Text>
               <Text style={styles.modalSub}>
-                Partagée avec {activeList?.memberUids?.length || 1} personne(s)
+                {t(language, 'sharedWithCount', {
+                  count: activeList?.memberUids?.length || 1,
+                })}
               </Text>
               <TextInput
                 style={styles.authInput}
-                placeholder="Email du proche (ex: marie@gmail.com)"
+                placeholder={t(language, 'shareEmailPlaceholder')}
                 placeholderTextColor="#94A3B8"
                 autoCapitalize="none"
                 keyboardType="email-address"
@@ -1882,10 +1917,10 @@ export default function App() {
                   style={styles.cancelBtn}
                   onPress={() => setShareModalVisible(false)}
                 >
-                  <Text style={styles.cancelBtnText}>Annuler</Text>
+                  <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.confirmBtn} onPress={handleShareList}>
-                  <Text style={styles.confirmBtnText}>Partager</Text>
+                  <Text style={styles.confirmBtnText}>{t(language, 'share')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -1895,10 +1930,10 @@ export default function App() {
         <Modal visible={newListModalVisible} transparent animationType="fade">
           <View style={styles.modalBackdrop}>
             <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>Nouvelle liste</Text>
+              <Text style={styles.modalTitle}>{t(language, 'newListTitle')}</Text>
               <TextInput
                 style={styles.authInput}
-                placeholder="Nom (ex: Courses Hubo, Carrefour, LEGO...)"
+                placeholder={t(language, 'newListPlaceholder')}
                 placeholderTextColor="#94A3B8"
                 value={newListName}
                 onChangeText={(txt) => {
@@ -1912,6 +1947,7 @@ export default function App() {
                 selectedStoreId={newListStore}
                 onSelectStore={setNewListStore}
                 currentListName={newListName}
+                language={language}
                 onAutoFillName={setNewListName}
               />
 
@@ -1924,10 +1960,10 @@ export default function App() {
                     setNewListModalVisible(false);
                   }}
                 >
-                  <Text style={styles.cancelBtnText}>Annuler</Text>
+                  <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.confirmBtn} onPress={handleCreateList}>
-                  <Text style={styles.confirmBtnText}>Créer</Text>
+                  <Text style={styles.confirmBtnText}>{t(language, 'create')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -1937,6 +1973,7 @@ export default function App() {
         <Modal visible={linkingGuestModal} animationType="slide">
           <AuthScreen
             isLinkingGuest={true}
+            language={language}
             onCancelLink={() => setLinkingGuestModal(false)}
           />
         </Modal>
@@ -2347,6 +2384,13 @@ const styles = StyleSheet.create({
   },
   langChipTextActive: {
     color: '#FFFFFF',
+  },
+  versionFooterText: {
+    textAlign: 'center',
+    fontSize: 11,
+    color: '#94A3B8',
+    paddingTop: 6,
+    paddingBottom: 2,
   },
   emptyState: { alignItems: 'center', marginTop: 60, paddingHorizontal: 30 },
   emptyTitle: { fontSize: 18, fontWeight: 'bold', color: '#475569', marginTop: 12 },

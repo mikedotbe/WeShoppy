@@ -10,24 +10,26 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { KNOWN_STORES, getStoreById } from '../constants/stores';
 import StoreLogo from './StoreLogo';
+import { t } from '../i18n/translations';
 
 export default function StoreDropdownPicker({
   selectedStoreId,
   onSelectStore,
   currentListName = '',
+  language = 'en',
   onAutoFillName,
 }) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Tri alphabétique A -> Z (en français, insensible aux accents/majuscules)
+  // Alphabetical sort A -> Z (locale-aware, case/accent-insensitive)
   const sortedStores = useMemo(() => {
     return [...KNOWN_STORES].sort((a, b) =>
-      a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' })
+      a.name.localeCompare(b.name, language, { sensitivity: 'base' })
     );
-  }, []);
+  }, [language]);
 
-  // Recherche partielle multi-mots et insensible aux accents (ex: "heijn" -> "Albert Heijn")
+  // Multi-word partial & accent-insensitive search (e.g., "heijn" -> "Albert Heijn")
   const filteredStores = useMemo(() => {
     const normalize = (str) =>
       (str || '')
@@ -61,9 +63,9 @@ export default function StoreDropdownPicker({
 
   return (
     <View style={styles.wrapper}>
-      <Text style={styles.label}>Enseigne / Magasin (optionnel)</Text>
+      <Text style={styles.label}>{t(language, 'storeOptionalLabel')}</Text>
 
-      {/* Bouton principal de la liste déroulante */}
+      {/* Main dropdown trigger button */}
       <TouchableOpacity
         style={[
           styles.triggerBtn,
@@ -82,7 +84,7 @@ export default function StoreDropdownPicker({
             <>
               <Ionicons name="storefront-outline" size={20} color="#64748B" />
               <Text style={styles.triggerTextPlaceholder}>
-                Choisir une enseigne (A → Z)...
+                {t(language, 'chooseStoreTrigger')}
               </Text>
             </>
           )}
@@ -106,14 +108,14 @@ export default function StoreDropdownPicker({
         </View>
       </TouchableOpacity>
 
-      {/* Menu déroulant vertical trié A -> Z */}
+      {/* Vertical dropdown menu sorted A -> Z */}
       {dropdownOpen && (
         <View style={styles.dropdownBox}>
           <View style={styles.searchRow}>
             <Ionicons name="search-outline" size={16} color="#94A3B8" />
             <TextInput
               style={styles.searchInput}
-              placeholder="Filtrer (ex: Heijn, Hubo, LEGO...)"
+              placeholder={t(language, 'filterStoresPlaceholder')}
               placeholderTextColor="#94A3B8"
               value={searchQuery}
               onChangeText={setSearchQuery}
@@ -130,7 +132,7 @@ export default function StoreDropdownPicker({
             nestedScrollEnabled
             keyboardShouldPersistTaps="handled"
           >
-            {/* Option Aucune enseigne */}
+            {/* No store option */}
             <TouchableOpacity
               style={[
                 styles.optionRow,
@@ -140,7 +142,9 @@ export default function StoreDropdownPicker({
             >
               <View style={styles.optionLeft}>
                 <Ionicons name="ban-outline" size={18} color="#64748B" />
-                <Text style={styles.optionTextMuted}>Aucune enseigne</Text>
+                <Text style={styles.optionTextMuted}>
+                  {t(language, 'noStoreOption')}
+                </Text>
               </View>
               {!selectedStoreId && (
                 <Ionicons name="checkmark" size={18} color="#10B981" />
@@ -178,7 +182,7 @@ export default function StoreDropdownPicker({
 
             {filteredStores.length === 0 && (
               <Text style={styles.emptySearchText}>
-                Aucune enseigne trouvée pour « {searchQuery} »
+                {t(language, 'noStoreFoundFor', { query: searchQuery })}
               </Text>
             )}
           </ScrollView>

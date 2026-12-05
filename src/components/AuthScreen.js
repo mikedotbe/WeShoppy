@@ -14,6 +14,20 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path } from 'react-native-svg';
+import * as AppleAuthentication from 'expo-apple-authentication';
+import * as Crypto from 'expo-crypto';
+import {
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signInAnonymously,
+  signInWithCredential,
+  linkWithCredential,
+  EmailAuthProvider,
+  GoogleAuthProvider,
+  OAuthProvider,
+} from 'firebase/auth';
+import { auth } from '../../firebaseConfig';
+import { detectDeviceLanguage, t } from '../i18n/translations';
 
 function GoogleLogo({ size = 20 }) {
   return (
@@ -37,30 +51,22 @@ function GoogleLogo({ size = 20 }) {
     </Svg>
   );
 }
-import * as AppleAuthentication from 'expo-apple-authentication';
-import * as Crypto from 'expo-crypto';
-import {
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  signInAnonymously,
-  signInWithCredential,
-  linkWithCredential,
-  EmailAuthProvider,
-  GoogleAuthProvider,
-  OAuthProvider,
-} from 'firebase/auth';
-import { auth } from '../../firebaseConfig';
 
-// Import sécurisé pour éviter un crash si lancé occasionnellement dans Expo Go
+// Safe import to prevent crash if occasionally launched inside Expo Go
 let GoogleSignin = null;
 try {
   GoogleSignin = require('@react-native-google-signin/google-signin').GoogleSignin;
 } catch (e) {}
 
-// COLLE ICI TON WEB CLIENT ID (trouvé dans google-services.json sous client_type: 3)
-const GOOGLE_WEB_CLIENT_ID = 'COLLE_TON_WEB_CLIENT_ID_ICI.apps.googleusercontent.com';
+// PASTE YOUR WEB CLIENT ID HERE (found in google-services.json under client_type: 3)
+const GOOGLE_WEB_CLIENT_ID = '1027420491627-sj83dpvc8ji9k2fbsl754snd3vr4fv60.apps.googleusercontent.com';
 
-export default function AuthScreen({ isLinkingGuest = false, onCancelLink = null }) {
+export default function AuthScreen({
+  isLinkingGuest = false,
+  language = null,
+  onCancelLink = null,
+}) {
+  const activeLang = language || detectDeviceLanguage();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isRegistering, setIsRegistering] = useState(false);
@@ -84,8 +90,8 @@ export default function AuthScreen({ isLinkingGuest = false, onCancelLink = null
     if (isLinkingGuest && auth.currentUser?.isAnonymous) {
       await linkWithCredential(auth.currentUser, credential);
       Alert.alert(
-        'Compte sauvegardé !',
-        'Tes listes, articles et cartes de fidélité sont désormais liés à ton compte.'
+        t(activeLang, 'accountSavedTitle'),
+        t(activeLang, 'accountSavedListsMsg')
       );
       if (onCancelLink) onCancelLink();
     } else {
@@ -93,11 +99,14 @@ export default function AuthScreen({ isLinkingGuest = false, onCancelLink = null
     }
   };
 
-  // 1. Connexion / Inscription par Email
+  // 1. Email Sign-In / Sign-Up
   const handleEmailAuth = async () => {
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !password) {
-      Alert.alert('Champs requis', 'Entre ton adresse email et un mot de passe.');
+      Alert.alert(
+        t(activeLang, 'requiredFieldsTitle'),
+        t(activeLang, 'requiredFieldsMsg')
+      );
       return;
     }
 
@@ -107,8 +116,8 @@ export default function AuthScreen({ isLinkingGuest = false, onCancelLink = null
         const cred = EmailAuthProvider.credential(cleanEmail, password);
         await linkWithCredential(auth.currentUser, cred);
         Alert.alert(
-          'Compte sauvegardé !',
-          'Ton compte invité est maintenant lié à cet email.'
+          t(activeLang, 'accountSavedTitle'),
+          t(activeLang, 'accountSavedEmailMsg')
         );
         if (onCancelLink) onCancelLink();
       } else if (isRegistering) {
@@ -119,24 +128,24 @@ export default function AuthScreen({ isLinkingGuest = false, onCancelLink = null
     } catch (error) {
       let message = error.message;
       if (error.code === 'auth/invalid-credential' || error.code === 'auth/wrong-password') {
-        message = 'Email ou mot de passe incorrect.';
+        message = t(activeLang, 'invalidCredentialsMsg');
       } else if (error.code === 'auth/weak-password') {
-        message = 'Le mot de passe doit contenir au moins 6 caractères.';
+        message = t(activeLang, 'weakPasswordMsg');
       } else if (error.code === 'auth/email-already-in-use') {
-        message = 'Cet email possède déjà un compte.';
+        message = t(activeLang, 'emailAlreadyInUseMsg');
       }
-      Alert.alert('Connexion impossible', message);
+      Alert.alert(t(activeLang, 'loginFailedTitle'), message);
     } finally {
       setLoading(false);
     }
   };
 
-  // 2. Connexion Google (Gmail)
+  // 2. Google Sign-In
   const handleGoogleSignIn = async () => {
     if (!GoogleSignin) {
       Alert.alert(
-        'Build natif requis',
-        'La connexion Google fonctionne uniquement dans le package Android/iOS (hors Expo Go).'
+        t(activeLang, 'nativeBuildRequiredTitle'),
+        t(activeLang, 'nativeBuildRequiredMsg')
       );
       return;
     }
@@ -146,7 +155,7 @@ export default function AuthScreen({ isLinkingGuest = false, onCancelLink = null
       await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
       const response = await GoogleSignin.signIn();
       const idToken = response?.data?.idToken || response?.idToken;
-      if (!idToken) throw new Error('Jeton Google introuvable.');
+      if (!idToken) throw new Error(t(activeLang, 'googleTokenNotFound'));
 
       const credential = GoogleAuthProvider.credential(idToken);
       await handleCredentialSuccessOrLink(credential);
@@ -154,16 +163,16 @@ export default function AuthScreen({ isLinkingGuest = false, onCancelLink = null
       if (error.code !== 'SIGN_IN_CANCELLED' && error.code !== '12501') {
         const message =
           error.code === 'auth/credential-already-in-use'
-            ? 'Ce compte Google est déjà associé à un autre profil WeShoppy.'
-            : error.message || 'Impossible de se connecter avec Google.';
-        Alert.alert('Connexion Google impossible', message);
+            ? t(activeLang, 'googleAccountInUseMsg')
+            : error.message || t(activeLang, 'googleLoginFailedMsg');
+        Alert.alert(t(activeLang, 'googleLoginFailedTitle'), message);
       }
     } finally {
       setLoading(false);
     }
   };
 
-  // 3. Connexion Apple (uniquement sur iPhone / iPad)
+  // 3. Apple Sign-In (iOS only)
   const handleAppleSignIn = async () => {
     setLoading(true);
     try {
@@ -182,7 +191,7 @@ export default function AuthScreen({ isLinkingGuest = false, onCancelLink = null
       });
 
       const { identityToken } = appleCredential;
-      if (!identityToken) throw new Error('Jeton Apple introuvable.');
+      if (!identityToken) throw new Error(t(activeLang, 'appleTokenNotFound'));
 
       const provider = new OAuthProvider('apple.com');
       const credential = provider.credential({
@@ -195,22 +204,25 @@ export default function AuthScreen({ isLinkingGuest = false, onCancelLink = null
       if (error.code !== 'ERR_REQUEST_CANCELED') {
         const message =
           error.code === 'auth/credential-already-in-use'
-            ? 'Ce compte Apple est déjà associé à un autre profil WeShoppy.'
-            : error.message || 'Impossible de se connecter avec Apple.';
-        Alert.alert('Connexion Apple impossible', message);
+            ? t(activeLang, 'appleAccountInUseMsg')
+            : error.message || t(activeLang, 'appleLoginFailedMsg');
+        Alert.alert(t(activeLang, 'appleLoginFailedTitle'), message);
       }
     } finally {
       setLoading(false);
     }
   };
 
-  // 4. Mode Invité (Anonyme)
+  // 4. Guest Mode (Anonymous)
   const handleGuestSignIn = async () => {
     setLoading(true);
     try {
       await signInAnonymously(auth);
     } catch (error) {
-      Alert.alert('Connexion impossible', 'Impossible de démarrer en mode invité.');
+      Alert.alert(
+        t(activeLang, 'loginFailedTitle'),
+        t(activeLang, 'guestLoginFailedMsg')
+      );
     } finally {
       setLoading(false);
     }
@@ -229,27 +241,29 @@ export default function AuthScreen({ isLinkingGuest = false, onCancelLink = null
         <View style={styles.card}>
           <Ionicons name="cart" size={54} color="#10B981" style={{ alignSelf: 'center' }} />
           <Text style={styles.title}>
-            {isLinkingGuest ? 'Sauvegarder mon compte' : 'WeShoppy'}
+            {isLinkingGuest ? t(activeLang, 'authLinkTitle') : 'WeShoppy'}
           </Text>
           <Text style={styles.subtitle}>
             {isLinkingGuest
-              ? 'Lie ton compte invité à Google, Apple ou un email pour ne jamais perdre tes listes'
+              ? t(activeLang, 'authLinkSubtitle')
               : isRegistering
-              ? 'Crée ton compte pour synchroniser tes listes'
-              : 'Connecte-toi pour accéder à tes listes partagées'}
+              ? t(activeLang, 'authRegisterSubtitle')
+              : t(activeLang, 'authLoginSubtitle')}
           </Text>
 
-          {/* Bouton Google */}
+          {/* Google Button */}
           <TouchableOpacity
             style={styles.googleBtn}
             onPress={handleGoogleSignIn}
             disabled={loading}
           >
             <GoogleLogo size={20} />
-            <Text style={styles.googleBtnText}>Continuer avec Google</Text>
+            <Text style={styles.googleBtnText}>
+              {t(activeLang, 'continueWithGoogle')}
+            </Text>
           </TouchableOpacity>
 
-          {/* Bouton Apple (iOS uniquement) */}
+          {/* Apple Button (iOS only) */}
           {Platform.OS === 'ios' && appleAvailable && (
             <AppleAuthentication.AppleAuthenticationButton
               buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
@@ -262,13 +276,13 @@ export default function AuthScreen({ isLinkingGuest = false, onCancelLink = null
 
           <View style={styles.dividerRow}>
             <View style={styles.dividerLine} />
-            <Text style={styles.dividerText}>ou par email</Text>
+            <Text style={styles.dividerText}>{t(activeLang, 'orByEmail')}</Text>
             <View style={styles.dividerLine} />
           </View>
 
           <TextInput
             style={styles.input}
-            placeholder="Adresse email"
+            placeholder={t(activeLang, 'emailPlaceholder')}
             placeholderTextColor="#94A3B8"
             autoCapitalize="none"
             keyboardType="email-address"
@@ -277,7 +291,7 @@ export default function AuthScreen({ isLinkingGuest = false, onCancelLink = null
           />
           <TextInput
             style={styles.input}
-            placeholder="Mot de passe (6 caractères min.)"
+            placeholder={t(activeLang, 'passwordPlaceholder')}
             placeholderTextColor="#94A3B8"
             secureTextEntry
             value={password}
@@ -290,10 +304,10 @@ export default function AuthScreen({ isLinkingGuest = false, onCancelLink = null
             ) : (
               <Text style={styles.btnText}>
                 {isLinkingGuest
-                  ? 'Lier avec cet email'
+                  ? t(activeLang, 'linkWithEmailBtn')
                   : isRegistering
-                  ? 'Créer mon compte'
-                  : 'Se connecter'}
+                  ? t(activeLang, 'createAccountBtn')
+                  : t(activeLang, 'loginBtn')}
               </Text>
             )}
           </TouchableOpacity>
@@ -305,13 +319,13 @@ export default function AuthScreen({ isLinkingGuest = false, onCancelLink = null
             >
               <Text style={styles.switchText}>
                 {isRegistering
-                  ? 'Déjà un compte ? Se connecter'
-                  : 'Pas encore de compte ? Créer un compte'}
+                  ? t(activeLang, 'alreadyHaveAccount')
+                  : t(activeLang, 'noAccountYet')}
               </Text>
             </TouchableOpacity>
           )}
 
-          {/* Bouton Mode Invité (ou Annuler si en cours de liaison) */}
+          {/* Guest Mode Button (or Cancel when linking) */}
           {!isLinkingGuest ? (
             <TouchableOpacity
               style={styles.guestBtn}
@@ -319,12 +333,14 @@ export default function AuthScreen({ isLinkingGuest = false, onCancelLink = null
               disabled={loading}
             >
               <Ionicons name="person-outline" size={16} color="#475569" />
-              <Text style={styles.guestBtnText}>Continuer en mode invité</Text>
+              <Text style={styles.guestBtnText}>
+                {t(activeLang, 'continueAsGuest')}
+              </Text>
             </TouchableOpacity>
           ) : (
             onCancelLink && (
               <TouchableOpacity onPress={onCancelLink} style={styles.switchBtn}>
-                <Text style={styles.switchText}>Annuler</Text>
+                <Text style={styles.switchText}>{t(activeLang, 'cancel')}</Text>
               </TouchableOpacity>
             )
           )}

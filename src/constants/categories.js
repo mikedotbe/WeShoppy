@@ -356,11 +356,11 @@ export const GENERIC_IMAGES = [
   },
 ];
 
-export function getCategoryLabel(category, lang = 'fr') {
+export function getCategoryLabel(category, lang = 'en') {
   if (!category) return '';
   if (typeof category === 'string') {
     const found = DEFAULT_CATEGORIES.find((c) => c.id === category);
-    return found?.labels?.[lang] || category;
+    return found?.labels?.[lang] || found?.labels?.en || category;
   }
-  return category.labels?.[lang] || category.id;
+  return category.labels?.[lang] || category.labels?.en || category.id;
 }

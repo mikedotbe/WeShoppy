@@ -11,11 +11,14 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { getGenericImageUrl } from '../services/productService';
 import { getContrastTextColor } from '../constants/colors';
+import { getCategoryLabel } from '../constants/categories';
 import { getUnitConfig, roundQuantity } from '../constants/units';
+import { t } from '../i18n/translations';
 
 export default function SwipeableItemRow({
   item,
   recipientColor,
+  language = 'en',
   onCheckPress,
   onPartialPress,
   onEditPress,
@@ -91,7 +94,7 @@ export default function SwipeableItemRow({
           }}
         >
           <Ionicons name="trash-outline" size={20} color="#FFFFFF" />
-          <Text style={styles.swipeDeleteText}>Suppr.</Text>
+          <Text style={styles.swipeDeleteText}>{t(language, 'deleteShort')}</Text>
         </TouchableOpacity>
       </Animated.View>
 
@@ -114,7 +117,7 @@ export default function SwipeableItemRow({
               numberOfLines={1}
               ellipsizeMode="tail"
             >
-              {hasRecipient ? item.recipient : 'Moi'}
+              {hasRecipient ? item.recipient : t(language, 'me')}
             </Text>
           </TouchableOpacity>
 
@@ -181,7 +184,7 @@ export default function SwipeableItemRow({
 
             <View style={styles.metaRow}>
               <Text style={styles.itemCategoryLink} numberOfLines={1}>
-                {item.category || 'Autres'}
+                {getCategoryLabel(item.category || 'Autres', language)}
               </Text>
               <Ionicons name="pencil-outline" size={11} color="#94A3B8" />
             </View>

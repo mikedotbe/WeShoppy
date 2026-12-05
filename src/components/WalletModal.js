@@ -10,24 +10,35 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { KNOWN_STORES, getStoreById } from '../constants/stores';
+import { getContrastTextColor } from '../constants/colors';
 import StoreLogo from './StoreLogo';
+import { t } from '../i18n/translations';
+
+function formatCardNumberDisplay(numStr) {
+  const clean = String(numStr || '').trim();
+  if (/^\d{8,}$/.test(clean)) {
+    return clean.replace(/(.{4})/g, '$1 ').trim();
+  }
+  return clean;
+}
 
 export default function WalletModal({
   visible,
-  personalCards = {}, // { [storeId]: { number, format, updatedAt } }
-  lists = [], // listes de l'utilisateur (pour extraire les cartes des listes partagées)
-  onSelectCard, // ({ storeId, card, isSharedList, listId, listName }) => void
-  onAddNewCardForStore, // (storeId) => void
+  personalCards = {},
+  lists = [],
+  language = 'en',
+  onSelectCard,
+  onAddNewCardForStore,
   onClose,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [addingStoreMode, setAddingStoreMode] = useState(false);
 
-  // Compile toutes les cartes : personnelles + listes partagées
+  // Compile all cards: personal + shared lists
   const allSavedCards = useMemo(() => {
     const entries = [];
 
-    // 1. Cartes personnelles (users/{uid}.loyaltyCards)
+    // 1. Personal cards (users/{uid}.loyaltyCards)
     Object.entries(personalCards || {}).forEach(([storeId, card]) => {
       if (!card?.number) return;
       const store = getStoreById(storeId);
@@ -36,19 +47,20 @@ export default function WalletModal({
         storeId,
         storeName: store?.name || storeId,
         storeColor: store?.color || '#0F172A',
+        secondaryColor: store?.secondaryColor || '#1E293B',
+        loyaltyProgram: store?.loyaltyProgram || '',
         card,
         isSharedList: false,
         listId: null,
-        listName: 'Carte personnelle',
+        listName: t(language, 'personalCardBadge'),
       });
     });
 
-    // 2. Cartes des listes partagées (members.length > 1)
+    // 2. Shared list cards (memberUids.length > 1)
     (lists || []).forEach((list) => {
-      const isShared = (list.members?.length || 1) > 1;
+      const isShared = (list.memberUids?.length || 1) > 1;
       if (!isShared || !list.storeId || !list.loyaltyCard?.number) return;
 
-      // Évite le doublon visuel si le numéro est strictement identique à la carte perso
       const sameAsPersonal =
         personalCards?.[list.storeId]?.number === list.loyaltyCard.number;
 
@@ -58,19 +70,21 @@ export default function WalletModal({
         storeId: list.storeId,
         storeName: store?.name || list.name,
         storeColor: store?.color || '#0F172A',
+        secondaryColor: store?.secondaryColor || '#1E293B',
+        loyaltyProgram: store?.loyaltyProgram || '',
         card: list.loyaltyCard,
         isSharedList: true,
         listId: list.id,
         listName: sameAsPersonal
-          ? `Liste partagée « ${list.name} » (identique)`
-          : `Liste partagée « ${list.name} »`,
+          ? t(language, 'sharedListCardSameInfo', { name: list.name })
+          : t(language, 'sharedListCardInfo', { name: list.name }),
       });
     });
 
     return entries.sort((a, b) =>
-      a.storeName.localeCompare(b.storeName, 'fr', { sensitivity: 'base' })
+      a.storeName.localeCompare(b.storeName, language, { sensitivity: 'base' })
     );
-  }, [personalCards, lists]);
+  }, [personalCards, lists, language]);
 
   const filteredCards = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -83,15 +97,15 @@ export default function WalletModal({
     );
   }, [allSavedCards, searchQuery]);
 
-  // Enseignes disponibles pour l'ajout d'une nouvelle carte
+  // Available stores for adding a new card
   const sortedStores = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return [...KNOWN_STORES]
       .filter((s) => !q || s.name.toLowerCase().includes(q))
       .sort((a, b) =>
-        a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' })
+        a.name.localeCompare(b.name, language, { sensitivity: 'base' })
       );
-  }, [searchQuery]);
+  }, [searchQuery, language]);
 
   const handleClose = () => {
     setSearchQuery('');
@@ -102,14 +116,14 @@ export default function WalletModal({
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={handleClose}>
       <View style={styles.container}>
-        {/* En-tête */}
+        {/* Header */}
         <View style={styles.header}>
           <View style={styles.headerLeft}>
             <Ionicons name="wallet-outline" size={24} color="#10B981" />
             <View>
-              <Text style={styles.headerTitle}>Mes cartes de fidélité</Text>
+              <Text style={styles.headerTitle}>{t(language, 'walletTitle')}</Text>
               <Text style={styles.headerSub}>
-                {allSavedCards.length} carte(s) enregistrée(s)
+                {allSavedCards.length} {t(language, 'walletSub')}
               </Text>
             </View>
           </View>
@@ -118,7 +132,7 @@ export default function WalletModal({
           </TouchableOpacity>
         </View>
 
-        {/* Barre de recherche + bouton Ajouter */}
+        {/* Search bar + Add toggle */}
         <View style={styles.topControls}>
           <View style={styles.searchBox}>
             <Ionicons name="search-outline" size={18} color="#94A3B8" />
@@ -126,8 +140,8 @@ export default function WalletModal({
               style={styles.searchInput}
               placeholder={
                 addingStoreMode
-                  ? 'Rechercher une enseigne (A → Z)...'
-                  : 'Filtrer mes cartes...'
+                  ? t(language, 'searchStorePlaceholder')
+                  : t(language, 'filterCardsPlaceholder')
               }
               placeholderTextColor="#94A3B8"
               value={searchQuery}
@@ -156,16 +170,16 @@ export default function WalletModal({
               color="#FFFFFF"
             />
             <Text style={styles.addToggleText}>
-              {addingStoreMode ? 'Retour' : 'Nouvelle carte'}
+              {addingStoreMode ? t(language, 'back') : t(language, 'newCardBtn')}
             </Text>
           </TouchableOpacity>
         </View>
 
-        {/* Contenu principal : Liste des cartes OU choix d'enseigne */}
+        {/* Main Content: Saved Cards OR Store Picker */}
         {addingStoreMode ? (
           <ScrollView contentContainerStyle={styles.listContent}>
             <Text style={styles.sectionHint}>
-              Choisis le magasin pour scanner ou saisir ta carte :
+              {t(language, 'chooseStoreHint')}
             </Text>
             {sortedStores.map((store) => {
               const alreadyHasPersonal = Boolean(personalCards?.[store.id]?.number);
@@ -186,7 +200,9 @@ export default function WalletModal({
                   {alreadyHasPersonal ? (
                     <View style={styles.savedBadge}>
                       <Ionicons name="checkmark-circle" size={14} color="#059669" />
-                      <Text style={styles.savedBadgeText}>Enregistrée</Text>
+                      <Text style={styles.savedBadgeText}>
+                        {t(language, 'savedBadge')}
+                      </Text>
                     </View>
                   ) : (
                     <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
@@ -202,56 +218,90 @@ export default function WalletModal({
                 <Ionicons name="card-outline" size={60} color="#CBD5E1" />
                 <Text style={styles.emptyTitle}>
                   {searchQuery
-                    ? 'Aucune carte correspondante'
-                    : 'Aucune carte enregistrée'}
+                    ? t(language, 'noMatchingCardTitle')
+                    : t(language, 'noSavedCardTitle')}
                 </Text>
                 <Text style={styles.emptySub}>
-                  Appuie sur « + Nouvelle carte » ci-dessus pour scanner ta première
-                  carte de fidélité.
+                  {t(language, 'noSavedCardSub')}
                 </Text>
               </View>
             ) : (
-              filteredCards.map((entry) => (
-                <TouchableOpacity
-                  key={entry.key}
-                  style={[
-                    styles.cardTile,
-                    { borderLeftColor: entry.storeColor },
-                  ]}
-                  activeOpacity={0.78}
-                  onPress={() => onSelectCard(entry)}
-                >
-                  <View style={styles.cardTileLeft}>
-                    <StoreLogo storeId={entry.storeId} size={38} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.cardStoreName}>{entry.storeName}</Text>
-                      <Text style={styles.cardNumberPreview} numberOfLines={1}>
-                        {String(entry.card.number)}
+              filteredCards.map((entry) => {
+                const textColor = getContrastTextColor(entry.storeColor);
+                return (
+                  <TouchableOpacity
+                    key={entry.key}
+                    style={[
+                      styles.walletCard,
+                      { backgroundColor: entry.storeColor },
+                    ]}
+                    activeOpacity={0.85}
+                    onPress={() => onSelectCard(entry)}
+                  >
+                    <View
+                      style={[
+                        styles.walletAccentStripe,
+                        { backgroundColor: entry.secondaryColor },
+                      ]}
+                    />
+                    <View style={styles.walletCardTop}>
+                      <View style={styles.walletCardBrand}>
+                        <StoreLogo storeId={entry.storeId} size={34} />
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={[styles.cardStoreName, { color: textColor }]}
+                            numberOfLines={1}
+                          >
+                            {entry.storeName}
+                          </Text>
+                          {!!entry.loyaltyProgram && (
+                            <Text
+                              style={[
+                                styles.cardProgramText,
+                                { color: textColor, opacity: 0.85 },
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {entry.loyaltyProgram}
+                            </Text>
+                          )}
+                        </View>
+                      </View>
+
+                      <View style={styles.barcodeActionPill}>
+                        <Ionicons name="barcode-outline" size={18} color="#0F172A" />
+                        <Text style={styles.barcodeActionText}>
+                          {t(language, 'show')}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.walletCardBottom}>
+                      <Text
+                        style={[styles.cardNumberPreview, { color: textColor }]}
+                        numberOfLines={1}
+                      >
+                        {formatCardNumberDisplay(entry.card.number)}
                       </Text>
                       <View style={styles.cardMetaRow}>
                         <Ionicons
                           name={entry.isSharedList ? 'people' : 'lock-closed'}
                           size={11}
-                          color={entry.isSharedList ? '#4338CA' : '#64748B'}
+                          color={textColor}
                         />
                         <Text
                           style={[
                             styles.cardScopeText,
-                            entry.isSharedList && { color: '#4338CA' },
+                            { color: textColor, opacity: 0.9 },
                           ]}
                         >
                           {entry.listName}
                         </Text>
                       </View>
                     </View>
-                  </View>
-
-                  <View style={styles.barcodeActionPill}>
-                    <Ionicons name="barcode-outline" size={20} color="#0F172A" />
-                    <Text style={styles.barcodeActionText}>Afficher</Text>
-                  </View>
-                </TouchableOpacity>
-              ))
+                  </TouchableOpacity>
+                );
+              })
             )}
           </ScrollView>
         )}
@@ -344,62 +394,78 @@ const styles = StyleSheet.create({
     color: '#64748B',
     marginBottom: 10,
   },
-  cardTile: {
+  walletCard: {
+    borderRadius: 18,
+    padding: 15,
+    marginBottom: 12,
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  walletAccentStripe: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: 7,
+  },
+  walletCardTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 14,
-    marginBottom: 10,
-    borderLeftWidth: 5,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
-    elevation: 2,
+    marginBottom: 12,
   },
-  cardTileLeft: {
+  walletCardBrand: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
     flex: 1,
     paddingRight: 8,
   },
   cardStoreName: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: 'bold',
-    color: '#0F172A',
+  },
+  cardProgramText: {
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  walletCardBottom: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
   cardNumberPreview: {
     fontSize: 13,
-    fontWeight: '600',
-    color: '#475569',
-    letterSpacing: 0.8,
-    marginTop: 2,
+    fontWeight: '700',
+    letterSpacing: 1,
   },
   cardMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    marginTop: 4,
   },
   cardScopeText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#64748B',
   },
   barcodeActionPill: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: 12,
-    gap: 2,
+    gap: 5,
   },
   barcodeActionText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     color: '#0F172A',
   },

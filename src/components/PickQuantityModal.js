@@ -20,10 +20,16 @@ import {
   convertCompatibleUnits,
   estimateUnitConversion,
 } from '../services/unitConversionService';
+import { t } from '../i18n/translations';
 
 const QUICK_GRAMS_ML = [100, 200, 250, 500];
 
-export default function PickQuantityModal({ item, onClose, onConfirm }) {
+export default function PickQuantityModal({
+  item,
+  language = 'en',
+  onClose,
+  onConfirm,
+}) {
   const [unit, setUnit] = useState('p');
   const [targetQty, setTargetQty] = useState(1);
   const [qtyText, setQtyText] = useState('1');
@@ -72,20 +78,20 @@ export default function PickQuantityModal({ item, onClose, onConfirm }) {
     setUnit(newUnitId);
     setSuggestion(null);
 
-    // 1. Conversion mathématique exacte instantanée (kg <-> g, L <-> cl <-> ml)
+    // 1. Instant exact mathematical conversion (kg <-> g, L <-> cl <-> ml)
     const exactCompatible = convertCompatibleUnits(prevQty, prevUnit, newUnitId);
     if (exactCompatible !== null) {
       applyNewTarget(exactCompatible);
       return;
     }
 
-    // 2. Valeur de départ propre immédiate (0 ms) pour ne jamais bloquer l'interface
+    // 2. Immediate clean default value (0 ms) so UI never blocks
     let fallbackDefault = newCfg.min;
     if (newUnitId === 'g' || newUnitId === 'ml') fallbackDefault = 250;
     else if (newUnitId === 'cl') fallbackDefault = 50;
     applyNewTarget(fallbackDefault);
 
-    // 3. En parallèle : calcul via le poids scanné OpenFoodFacts -> recherche BE -> IA
+    // 3. In parallel: estimate via OpenFoodFacts scanned net weight -> lookup -> AI
     const knownWeight =
       item.unitWeight && item.unitWeightType
         ? { amount: item.unitWeight, unit: item.unitWeightType }
@@ -102,7 +108,6 @@ export default function PickQuantityModal({ item, onClose, onConfirm }) {
     setLoadingSuggestion(false);
 
     if (result && result.convertedQty > 0) {
-      // Si l'article vient d'un scan exact, on applique directement la valeur exacte
       if (knownWeight) {
         applyNewTarget(result.convertedQty);
       } else {
@@ -144,8 +149,8 @@ export default function PickQuantityModal({ item, onClose, onConfirm }) {
         <View style={styles.card}>
           <Text style={styles.title}>{item.name}</Text>
 
-          {/* 1. Choix de l'unité */}
-          <Text style={styles.sectionLabel}>Unité</Text>
+          {/* 1. Unit selection */}
+          <Text style={styles.sectionLabel}>{t(language, 'unitSectionLabel')}</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -172,12 +177,12 @@ export default function PickQuantityModal({ item, onClose, onConfirm }) {
             })}
           </ScrollView>
 
-          {/* Pilule de suggestion OpenFoodFacts / IA (non bloquante) */}
+          {/* Non-blocking OpenFoodFacts / AI packaging suggestion pill */}
           {loadingSuggestion && (
             <View style={styles.suggestionLoadingRow}>
               <ActivityIndicator size="small" color="#4338CA" />
               <Text style={styles.suggestionLoadingText}>
-                Estimation du conditionnement...
+                {t(language, 'estimatingPackaging')}
               </Text>
             </View>
           )}
@@ -193,7 +198,7 @@ export default function PickQuantityModal({ item, onClose, onConfirm }) {
             >
               <Ionicons name="sparkles" size={15} color="#4338CA" />
               <Text style={styles.suggestionText} numberOfLines={1}>
-                Appliquer{' '}
+                {t(language, 'applySuggestion')}{' '}
                 <Text style={{ fontWeight: 'bold' }}>
                   {suggestion.convertedQty} {suggestion.toUnit}
                 </Text>
@@ -205,8 +210,8 @@ export default function PickQuantityModal({ item, onClose, onConfirm }) {
             </TouchableOpacity>
           )}
 
-          {/* 2. Quantité demandée */}
-          <Text style={styles.sectionLabel}>Quantité demandée</Text>
+          {/* 2. Requested quantity */}
+          <Text style={styles.sectionLabel}>{t(language, 'requestedQtyLabel')}</Text>
           <View style={styles.targetQtyRow}>
             <TouchableOpacity
               style={styles.stepBtn}
@@ -234,7 +239,7 @@ export default function PickQuantityModal({ item, onClose, onConfirm }) {
             </TouchableOpacity>
           </View>
 
-          {/* Pastilles raccourcis rapides quand g ou ml est choisi */}
+          {/* Quick preset pills when g or ml is selected */}
           {(unit === 'g' || unit === 'ml') && (
             <View style={styles.quickPresetsRow}>
               {QUICK_GRAMS_ML.map((preset) => (
@@ -259,8 +264,8 @@ export default function PickQuantityModal({ item, onClose, onConfirm }) {
             </View>
           )}
 
-          {/* 3. Quantité déjà prise dans le chariot (Slider) */}
-          <Text style={styles.sectionLabel}>Quantité prise dans le chariot</Text>
+          {/* 3. Picked quantity in cart (Slider) */}
+          <Text style={styles.sectionLabel}>{t(language, 'pickedQtyLabel')}</Text>
           <View style={styles.counterBox}>
             <Text
               style={[
@@ -277,10 +282,13 @@ export default function PickQuantityModal({ item, onClose, onConfirm }) {
             </Text>
             <Text style={styles.counterStatus}>
               {isNone
-                ? 'Rien pris pour le moment'
+                ? t(language, 'nothingPickedYet')
                 : isAll
-                ? 'Tout est pris !'
-                : `Il en restera ${remaining}${unitSuffix} à prendre`}
+                ? t(language, 'allPickedStatus')
+                : t(language, 'remainingToPick', {
+                    remaining,
+                    unit: unitSuffix,
+                  })}
             </Text>
           </View>
 
@@ -305,13 +313,15 @@ export default function PickQuantityModal({ item, onClose, onConfirm }) {
             </View>
           </View>
 
-          {/* Raccourcis rapides 1 clic */}
+          {/* One-tap quick shortcuts */}
           <View style={styles.quickRow}>
             <TouchableOpacity
               style={styles.quickBtnSecondary}
               onPress={() => onConfirm(item, 0, targetQty, unit)}
             >
-              <Text style={styles.quickBtnSecondaryText}>Rien (0)</Text>
+              <Text style={styles.quickBtnSecondaryText}>
+                {t(language, 'noneQuickBtn')}
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -319,21 +329,24 @@ export default function PickQuantityModal({ item, onClose, onConfirm }) {
               onPress={() => onConfirm(item, targetQty, targetQty, unit)}
             >
               <Text style={styles.quickBtnAllText}>
-                Tout ({targetQty}/{targetQty}
-                {unitSuffix})
+                {t(language, 'allQuickBtn', {
+                  picked: targetQty,
+                  total: targetQty,
+                  unit: unitSuffix,
+                })}
               </Text>
             </TouchableOpacity>
           </View>
 
           <View style={styles.footerBtns}>
             <TouchableOpacity style={styles.cancelBtn} onPress={onClose}>
-              <Text style={styles.cancelBtnText}>Annuler</Text>
+              <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.confirmBtn}
               onPress={() => onConfirm(item, pickedQty, targetQty, unit)}
             >
-              <Text style={styles.confirmBtnText}>Valider</Text>
+              <Text style={styles.confirmBtnText}>{t(language, 'confirm')}</Text>
             </TouchableOpacity>
           </View>
         </View>

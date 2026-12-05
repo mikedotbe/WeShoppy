@@ -15,12 +15,14 @@ import {
   getColorLabel,
   getContrastTextColor,
 } from '../constants/colors';
+import { t } from '../i18n/translations';
 
 export default function PeopleManagerModal({
   visible,
   savedRecipients,
   recipientColors,
   items,
+  language = 'en',
   onClose,
   onAddPerson,
   onRenamePerson,
@@ -33,7 +35,7 @@ export default function PeopleManagerModal({
   const [editingOldName, setEditingOldName] = useState(null);
   const [editingNewName, setEditingNewName] = useState('');
 
-  // État de la liste déroulante de couleur : null | '__NEW__' | '__SELF__' | nomPersonne
+  // Color dropdown state: null | '__NEW__' | 'self' | personName
   const [colorDropdownTarget, setColorDropdownTarget] = useState(null);
 
   const handleAdd = async () => {
@@ -71,8 +73,8 @@ export default function PeopleManagerModal({
       <SafeAreaView style={styles.container}>
         <View style={styles.header}>
           <View>
-            <Text style={styles.title}>Gestion des personnes</Text>
-            <Text style={styles.sub}>Noms et couleurs enregistrés dans Firebase</Text>
+            <Text style={styles.title}>{t(language, 'peopleManagerTitle')}</Text>
+            <Text style={styles.sub}>{t(language, 'peopleManagerSub')}</Text>
           </View>
           <TouchableOpacity
             style={styles.closeBtn}
@@ -85,11 +87,11 @@ export default function PeopleManagerModal({
           </TouchableOpacity>
         </View>
 
-        {/* Formulaire d'ajout avec liste déroulante de couleur */}
+        {/* Add person form with color dropdown */}
         <View style={styles.addSection}>
           <TextInput
             style={styles.input}
-            placeholder="Nouveau nom (ex: Mme Dupont)..."
+            placeholder={t(language, 'newPersonPlaceholder')}
             placeholderTextColor="#94A3B8"
             value={newPersonInput}
             onChangeText={setNewPersonInput}
@@ -103,7 +105,7 @@ export default function PeopleManagerModal({
             >
               <View style={[styles.swatchBox, { backgroundColor: newPersonColor }]} />
               <Text style={styles.dropdownText} numberOfLines={1}>
-                {getColorLabel(newPersonColor)}
+                {getColorLabel(newPersonColor, language)}
               </Text>
               <Ionicons name="chevron-down" size={16} color="#64748B" />
             </TouchableOpacity>
@@ -123,7 +125,7 @@ export default function PeopleManagerModal({
                   { color: getContrastTextColor(newPersonColor) },
                 ]}
               >
-                Ajouter
+                {t(language, 'add')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -134,7 +136,7 @@ export default function PeopleManagerModal({
           keyExtractor={(person) => person}
           contentContainerStyle={{ padding: 16 }}
           ListHeaderComponent={
-            /* Carte fixe pour "Moi" permettant de choisir sa couleur */
+            /* Fixed card for "Me" to pick personal color */
             <View style={styles.card}>
               <View style={styles.cardTopRow}>
                 <TouchableOpacity
@@ -152,9 +154,9 @@ export default function PeopleManagerModal({
                     />
                   </View>
                   <View>
-                    <Text style={styles.personName}>Moi (mes articles)</Text>
+                    <Text style={styles.personName}>{t(language, 'myItems')}</Text>
                     <Text style={styles.personMeta}>
-                      {selfCount} article(s) dans la liste active
+                      {t(language, 'itemsCountInList', { count: selfCount })}
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -166,7 +168,7 @@ export default function PeopleManagerModal({
               >
                 <View style={[styles.swatchBox, { backgroundColor: selfColor }]} />
                 <Text style={styles.dropdownText}>
-                  Couleur : {getColorLabel(selfColor)}
+                  {t(language, 'colorLabel', { color: getColorLabel(selfColor, language) })}
                 </Text>
                 <Ionicons name="chevron-down" size={16} color="#64748B" />
               </TouchableOpacity>
@@ -214,7 +216,7 @@ export default function PeopleManagerModal({
                         <View>
                           <Text style={styles.personName}>{person}</Text>
                           <Text style={styles.personMeta}>
-                            {count} article(s) dans la liste active
+                            {t(language, 'itemsCountInList', { count })}
                           </Text>
                         </View>
                       </TouchableOpacity>
@@ -238,14 +240,14 @@ export default function PeopleManagerModal({
                       </View>
                     </View>
 
-                    {/* Liste déroulante compacte de couleur */}
+                    {/* Compact color dropdown */}
                     <TouchableOpacity
                       style={styles.cardDropdownTrigger}
                       onPress={() => setColorDropdownTarget(person)}
                     >
                       <View style={[styles.swatchBox, { backgroundColor: personColor }]} />
                       <Text style={styles.dropdownText}>
-                        Couleur : {getColorLabel(personColor)}
+                        {t(language, 'colorLabel', { color: getColorLabel(personColor, language) })}
                       </Text>
                       <Ionicons name="chevron-down" size={16} color="#64748B" />
                     </TouchableOpacity>
@@ -256,7 +258,7 @@ export default function PeopleManagerModal({
           }}
         />
 
-        {/* Menu déroulant modal des couleurs */}
+        {/* Color picker modal */}
         <Modal visible={!!colorDropdownTarget} transparent animationType="fade">
           <TouchableOpacity
             style={styles.dropdownBackdrop}
@@ -264,7 +266,9 @@ export default function PeopleManagerModal({
             onPress={() => setColorDropdownTarget(null)}
           >
             <View style={styles.dropdownMenuCard}>
-              <Text style={styles.dropdownMenuTitle}>Choisir une couleur</Text>
+              <Text style={styles.dropdownMenuTitle}>
+                {t(language, 'chooseColorTitle')}
+              </Text>
               <FlatList
                 data={PERSON_COLOR_OPTIONS}
                 keyExtractor={(item) => item.hex}
@@ -286,7 +290,9 @@ export default function PeopleManagerModal({
                         Aa
                       </Text>
                     </View>
-                    <Text style={styles.dropdownOptionLabel}>{item.label}</Text>
+                    <Text style={styles.dropdownOptionLabel}>
+                      {item.labels?.[language] || item.labels?.en}
+                    </Text>
                   </TouchableOpacity>
                 )}
               />

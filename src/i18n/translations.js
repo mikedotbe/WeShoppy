@@ -1,126 +1,35 @@
 import { getLocales } from 'expo-localization';
+import en from './en';
+import fr from './fr';
+import nl from './nl';
 
 export const SUPPORTED_LANGUAGES = [
+  { code: 'en', label: 'English' },
   { code: 'fr', label: 'Français' },
   { code: 'nl', label: 'Nederlands' },
-  { code: 'en', label: 'English' },
 ];
+
+export const TRANSLATIONS = {
+  en,
+  fr,
+  nl,
+};
 
 export function detectDeviceLanguage() {
   try {
     const locales = getLocales();
     const langCode = locales?.[0]?.languageCode?.toLowerCase();
+    if (langCode === 'fr') return 'fr';
     if (langCode === 'nl') return 'nl';
-    if (langCode === 'en') return 'en';
   } catch (err) {}
-  return 'fr';
+  return 'en';
 }
 
-export const TRANSLATIONS = {
-  fr: {
-    remaining: 'restant(s)',
-    picked: 'pris',
-    me: 'Moi',
-    myPersonalShopping: 'Moi (courses personnelles)',
-    forPerson: 'Pour',
-    byCategory: 'Par rayon',
-    byPerson: 'Par personne',
-    pickedSection: 'Articles pris',
-    clear: 'Vider',
-    add: 'Ajouter',
-    addItemTitle: 'Ajouter un article',
-    close: 'Fermer',
-    unit: 'Unité :',
-    forWho: 'Pour :',
-    manage: 'Gérer',
-    notePlaceholder: 'Commentaire / précision (optionnel : sans sel, petit pot...)',
-    inputPlaceholder: 'Ex: 2 kg pommes, 500 g beurre, lait...',
-    card: 'Carte',
-    addCard: '+ Carte',
-    share: 'Partager',
-    newList: 'Liste',
-    emptyListTitle: 'Cette liste est vide',
-    emptyFilterTitle: 'Aucun article pour ce filtre',
-    emptyListSub: 'Appuie sur « + Ajouter » en bas à droite pour remplir ta liste !',
-    emptyFilterSub: 'Appuie à nouveau sur le bouton de filtre pour tout réafficher.',
-    menuTitle: 'Menu WeShoppy',
-    walletTitle: 'Mes cartes de fidélité',
-    walletSub: 'carte(s) enregistrée(s)',
-    peopleTitle: 'Gérer les personnes',
-    peopleSub: 'Proches et couleurs associées',
-    languageLabel: 'Langue de l’interface',
-    logout: 'Se déconnecter',
-  },
-  nl: {
-    remaining: 'resterend',
-    picked: 'gepakt',
-    me: 'Ik',
-    myPersonalShopping: 'Ik (persoonlijke boodschappen)',
-    forPerson: 'Voor',
-    byCategory: 'Per afdeling',
-    byPerson: 'Per persoon',
-    pickedSection: 'Gepakte artikelen',
-    clear: 'Wissen',
-    add: 'Toevoegen',
-    addItemTitle: 'Artikel toevoegen',
-    close: 'Sluiten',
-    unit: 'Eenheid:',
-    forWho: 'Voor:',
-    manage: 'Beheren',
-    notePlaceholder: 'Opmerking / detail (optioneel: zonder zout...)',
-    inputPlaceholder: 'Bijv: 2 kg appels, 500 g boter, melk...',
-    card: 'Kaart',
-    addCard: '+ Kaart',
-    share: 'Delen',
-    newList: 'Lijst',
-    emptyListTitle: 'Deze lijst is leeg',
-    emptyFilterTitle: 'Geen artikelen voor dit filter',
-    emptyListSub: 'Tik rechtsonder op « + Toevoegen » om je lijst te vullen!',
-    emptyFilterSub: 'Tik nogmaals op de filterknop om alles te tonen.',
-    menuTitle: 'WeShoppy Menu',
-    walletTitle: 'Mijn klantenkaarten',
-    walletSub: 'opgeslagen kaart(en)',
-    peopleTitle: 'Personen beheren',
-    peopleSub: 'Naasten en gekoppelde kleuren',
-    languageLabel: 'Taal van de app',
-    logout: 'Uitloggen',
-  },
-  en: {
-    remaining: 'left',
-    picked: 'picked',
-    me: 'Me',
-    myPersonalShopping: 'Me (personal shopping)',
-    forPerson: 'For',
-    byCategory: 'By aisle',
-    byPerson: 'By person',
-    pickedSection: 'Picked items',
-    clear: 'Clear',
-    add: 'Add',
-    addItemTitle: 'Add an item',
-    close: 'Close',
-    unit: 'Unit:',
-    forWho: 'For:',
-    manage: 'Manage',
-    notePlaceholder: 'Note / detail (optional: unsalted, small jar...)',
-    inputPlaceholder: 'Ex: 2 kg apples, 500 g butter, milk...',
-    card: 'Card',
-    addCard: '+ Card',
-    share: 'Share',
-    newList: 'List',
-    emptyListTitle: 'This list is empty',
-    emptyFilterTitle: 'No items for this filter',
-    emptyListSub: 'Tap « + Add » at the bottom right to fill your list!',
-    emptyFilterSub: 'Tap the filter chip again to show all items.',
-    menuTitle: 'WeShoppy Menu',
-    walletTitle: 'My loyalty cards',
-    walletSub: 'saved card(s)',
-    peopleTitle: 'Manage people',
-    peopleSub: 'Contacts and assigned colors',
-    languageLabel: 'App language',
-    logout: 'Log out',
-  },
-};
-
-export function t(lang = 'fr', key) {
-  return TRANSLATIONS[lang]?.[key] || TRANSLATIONS.fr[key] || key;
+export function t(lang = 'en', key, params = {}) {
+  const raw = TRANSLATIONS[lang]?.[key] || TRANSLATIONS.en[key] || key;
+  return Object.entries(params).reduce(
+    (acc, [paramKey, paramValue]) =>
+      acc.replace(new RegExp(`\\{${paramKey}\\}`, 'g'), String(paramValue ?? '')),
+    raw
+  );
 }

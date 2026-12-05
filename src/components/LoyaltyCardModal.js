@@ -13,14 +13,16 @@ import * as Brightness from 'expo-brightness';
 import QRCode from 'react-native-qrcode-svg';
 import Barcode from '@kichiyaki/react-native-barcode-generator';
 import { getStoreById } from '../constants/stores';
+import { getContrastTextColor } from '../constants/colors';
 import StoreLogo from './StoreLogo';
+import { t } from '../i18n/translations';
 
-// Décode le type renvoyé par expo-camera (chaîne OU code numérique Android ML Kit)
+// Decode barcode format returned by expo-camera (string OR Android ML Kit integer code)
 function normalizeBarcodeFormat(rawType, rawData = '') {
   const numStr = String(rawData ?? '').trim();
 
   if (rawType !== undefined && rawType !== null) {
-    // 1. Cas où Android ML Kit renvoie un entier (BarcodeFormat)
+    // 1. Android ML Kit integer BarcodeFormat mapping
     const numericMap = {
       1: 'CODE128',
       2: 'CODE39',
@@ -36,46 +38,54 @@ function normalizeBarcodeFormat(rawType, rawData = '') {
       return numericMap[rawType];
     }
 
-    // 2. Cas où expo-camera renvoie une chaîne (ex: "ean13", "org.gs1.EAN-13", "upc_a", "512")
-    const t = String(rawType).toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (numericMap[Number(t)]) return numericMap[Number(t)];
-    if (t.includes('qr')) return 'QR';
-    if (t.includes('ean13')) return 'EAN13';
-    if (t.includes('ean8')) return 'EAN8';
-    if (t.includes('upca') || t === 'upc') return 'UPC';
-    if (t.includes('upce')) return 'UPCE';
-    if (t.includes('code39')) return 'CODE39';
-    if (t.includes('code128')) return 'CODE128';
-    if (t.includes('itf')) return 'ITF14';
-    if (t.includes('codabar')) return 'codabar';
+    // 2. String representation (e.g., "ean13", "org.gs1.EAN-13", "upc_a", "512")
+    const normalized = String(rawType).toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (numericMap[Number(normalized)]) return numericMap[Number(normalized)];
+    if (normalized.includes('qr')) return 'QR';
+    if (normalized.includes('ean13')) return 'EAN13';
+    if (normalized.includes('ean8')) return 'EAN8';
+    if (normalized.includes('upca') || normalized === 'upc') return 'UPC';
+    if (normalized.includes('upce')) return 'UPCE';
+    if (normalized.includes('code39')) return 'CODE39';
+    if (normalized.includes('code128')) return 'CODE128';
+    if (normalized.includes('itf')) return 'ITF14';
+    if (normalized.includes('codabar')) return 'codabar';
   }
 
-  // 3. Déduction de secours selon la structure du numéro
+  // 3. Fallback deduction based on number length
   if (/^\d{13}$/.test(numStr)) return 'EAN13';
-  if (/^\d{12}$/.test(numStr)) return 'EAN13'; // En Europe, 12 chiffres scannés = EAN-13 avec 0 tronqué
+  if (/^\d{12}$/.test(numStr)) return 'EAN13'; // In Europe, 12 digits = EAN-13 with stripped leading 0
   if (/^\d{8}$/.test(numStr)) return 'EAN8';
 
   return 'CODE128';
 }
 
-// Restaure le 0 initial lorsqu'Android lit un EAN-13 commençant par 0 comme un UPC-A (12 chiffres)
+// Restore leading zero when Android reads a 0-prefixed EAN-13 as a 12-digit UPC-A
 function restoreLeadingZeroIfNeeded(rawNumber, rawType) {
   const str = String(rawNumber ?? '').trim();
   if (!str) return '';
 
-  const t = String(rawType ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const normalized = String(rawType ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const isUpcA =
     rawType === 512 ||
-    t === '512' ||
-    t.includes('upca') ||
-    t === 'upc';
+    normalized === '512' ||
+    normalized.includes('upca') ||
+    normalized === 'upc';
 
-  // Un UPC-A à 12 chiffres en Europe est un EAN-13 dont le premier chiffre est 0
-  if ((isUpcA || t.includes('ean13')) && /^\d{12}$/.test(str)) {
+  if ((isUpcA || normalized.includes('ean13')) && /^\d{12}$/.test(str)) {
     return `0${str}`;
   }
 
   return str;
+}
+
+// Group digits visually into blocks of 4 for readability (e.g., "2045 8819 3401 772")
+function formatCardNumberDisplay(numStr) {
+  const clean = String(numStr || '').trim();
+  if (/^\d{8,}$/.test(clean)) {
+    return clean.replace(/(.{4})/g, '$1 ').trim();
+  }
+  return clean;
 }
 
 export default function LoyaltyCardModal({
@@ -85,6 +95,7 @@ export default function LoyaltyCardModal({
   activeCard,
   personalCard,
   scannedDraft,
+  language = 'en',
   onClearScannedDraft,
   onRequestScanCard,
   onSaveCard,
@@ -139,7 +150,6 @@ export default function LoyaltyCardModal({
         scannedDraft.format,
         restoredNum
       );
-      // Si on a restauré le 0 sur un UPC-A, le vrai format européen est EAN13
       const finalFmt =
         detectedFmt === 'UPC' && restoredNum.length === 13
           ? 'EAN13'
@@ -165,7 +175,10 @@ export default function LoyaltyCardModal({
   const handleSave = () => {
     const cleanNum = String(manualNumber ?? '').trim();
     if (!cleanNum) {
-      Alert.alert('Numéro manquant', 'Scanne la carte ou saisis son numéro.');
+      Alert.alert(
+        t(language, 'missingCardNumberTitle'),
+        t(language, 'missingCardNumberMsg')
+      );
       return;
     }
     onSaveCard({
@@ -178,14 +191,17 @@ export default function LoyaltyCardModal({
 
   const handleDelete = () => {
     Alert.alert(
-      'Supprimer la carte',
-      `Retirer la carte ${store.name} ${
-        isSharedList ? 'de cette liste partagée' : 'de ton compte'
-      } ?`,
+      t(language, 'deleteCardTitle'),
+      t(language, 'deleteCardConfirm', {
+        store: store.name,
+        scope: isSharedList
+          ? t(language, 'scopeSharedList')
+          : t(language, 'scopeAccount'),
+      }),
       [
-        { text: 'Annuler', style: 'cancel' },
+        { text: t(language, 'cancel'), style: 'cancel' },
         {
-          text: 'Supprimer',
+          text: t(language, 'delete'),
           style: 'destructive',
           onPress: () => {
             onDeleteCard();
@@ -205,58 +221,109 @@ export default function LoyaltyCardModal({
     safeCardNumber
   );
 
+  const cardTextColor = getContrastTextColor(store.color);
+  const accentColor = store.secondaryColor || '#1E293B';
+
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <View style={styles.cardContainer}>
-          {/* Bandeau enseigne */}
-          <View style={[styles.headerBanner, { backgroundColor: store.color }]}>
-            <View style={styles.headerLeft}>
-              <StoreLogo storeId={store.id} size={34} />
-              <View>
-                <Text style={styles.storeTitle}>{store.name}</Text>
-                <View style={styles.scopeBadge}>
-                  <Ionicons
-                    name={isSharedList ? 'people' : 'lock-closed'}
-                    size={11}
-                    color="#FFFFFF"
-                  />
-                  <Text style={styles.scopeText}>
-                    {isSharedList ? 'Carte partagée avec la liste' : 'Carte personnelle'}
-                  </Text>
-                </View>
-              </View>
+        <View style={styles.modalShell}>
+          {/* Top bar */}
+          <View style={styles.topModalBar}>
+            <View style={styles.scopeBadge}>
+              <Ionicons
+                name={isSharedList ? 'people' : 'lock-closed'}
+                size={12}
+                color="#E2E8F0"
+              />
+              <Text style={styles.scopeText}>
+                {isSharedList
+                  ? t(language, 'sharedCardBadge')
+                  : t(language, 'personalCardBadge')}
+              </Text>
             </View>
             <TouchableOpacity style={styles.closeIconBtn} onPress={onClose}>
-              <Ionicons name="close" size={22} color="#FFFFFF" />
+              <Ionicons name="close" size={20} color="#FFFFFF" />
             </TouchableOpacity>
           </View>
 
-          {/* Corps : Affichage code-barres OU édition/scan */}
+          {/* Body: Physical-style Loyalty Card OR Edit/Scan form */}
           {!editMode && safeCardNumber ? (
             <View style={styles.barcodeDisplayBox}>
               <Text style={styles.brightnessHint}>
-                <Ionicons name="sunny-outline" size={13} color="#059669" /> Luminosité
-                maximale activée pour la caisse
+                <Ionicons name="sunny-outline" size={13} color="#10B981" />{' '}
+                {t(language, 'brightnessHint')}
               </Text>
 
-              <View style={styles.codeWhiteBox}>
-                {displayFormat === 'QR' ? (
-                  <QRCode value={safeCardNumber} size={190} />
-                ) : (
-                  <Barcode
-                    value={safeCardNumber}
-                    format={renderFailed ? 'CODE128' : displayFormat}
-                    width={2}
-                    height={95}
-                    maxWidth={250}
-                    lineColor="#000000"
-                    background="#FFFFFF"
-                    onError={() => setRenderFailed(true)}
-                  />
-                )}
-                <Text style={styles.cardNumberText}>{safeCardNumber}</Text>
-                <Text style={styles.formatTag}>Format : {displayFormat}</Text>
+              {/* Realistic Physical Card */}
+              <View
+                style={[
+                  styles.physicalCard,
+                  { backgroundColor: store.color },
+                ]}
+              >
+                {/* Decorative brand accent stripe */}
+                <View
+                  style={[
+                    styles.cardAccentStripe,
+                    { backgroundColor: accentColor },
+                  ]}
+                />
+
+                {/* Card Header: Logo + Store Name + Program Name */}
+                <View style={styles.physicalCardHeader}>
+                  <View style={styles.physicalCardBrand}>
+                    <StoreLogo storeId={store.id} size={34} />
+                    <Text
+                      style={[styles.physicalStoreName, { color: cardTextColor }]}
+                      numberOfLines={1}
+                    >
+                      {store.name}
+                    </Text>
+                  </View>
+                  {store.loyaltyProgram && (
+                    <Text
+                      style={[styles.programLabel, { color: cardTextColor }]}
+                      numberOfLines={1}
+                    >
+                      {store.loyaltyProgram}
+                    </Text>
+                  )}
+                </View>
+
+                {/* Crisp White Barcode Well */}
+                <View style={styles.codeWhiteBox}>
+                  {displayFormat === 'QR' ? (
+                    <QRCode value={safeCardNumber} size={175} />
+                  ) : (
+                    <Barcode
+                      value={safeCardNumber}
+                      format={renderFailed ? 'CODE128' : displayFormat}
+                      width={2}
+                      height={88}
+                      maxWidth={240}
+                      lineColor="#000000"
+                      background="#FFFFFF"
+                      onError={() => setRenderFailed(true)}
+                    />
+                  )}
+                </View>
+
+                {/* Formatted Card Number & Format */}
+                <Text
+                  style={[styles.cardNumberText, { color: cardTextColor }]}
+                  selectable
+                >
+                  {formatCardNumberDisplay(safeCardNumber)}
+                </Text>
+                <Text
+                  style={[
+                    styles.formatTag,
+                    { color: cardTextColor, opacity: 0.75 },
+                  ]}
+                >
+                  {t(language, 'formatLabel', { format: displayFormat })}
+                </Text>
               </View>
 
               <View style={styles.displayActions}>
@@ -265,7 +332,7 @@ export default function LoyaltyCardModal({
                   onPress={() => setEditMode(true)}
                 >
                   <Ionicons name="create-outline" size={16} color="#0F172A" />
-                  <Text style={styles.secondaryActionText}>Modifier</Text>
+                  <Text style={styles.secondaryActionText}>{t(language, 'edit')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.secondaryActionBtn, { backgroundColor: '#FEE2E2' }]}
@@ -273,20 +340,30 @@ export default function LoyaltyCardModal({
                 >
                   <Ionicons name="trash-outline" size={16} color="#DC2626" />
                   <Text style={[styles.secondaryActionText, { color: '#DC2626' }]}>
-                    Retirer
+                    {t(language, 'remove')}
                   </Text>
                 </TouchableOpacity>
               </View>
             </View>
           ) : (
             <View style={styles.editBox}>
+              <View style={styles.editStoreHeader}>
+                <StoreLogo storeId={store.id} size={32} />
+                <View>
+                  <Text style={styles.editStoreTitle}>{store.name}</Text>
+                  {store.loyaltyProgram && (
+                    <Text style={styles.editStoreSub}>{store.loyaltyProgram}</Text>
+                  )}
+                </View>
+              </View>
+
               <TouchableOpacity
                 style={styles.scanBigBtn}
                 onPress={onRequestScanCard}
               >
                 <Ionicons name="barcode-outline" size={24} color="#FFFFFF" />
                 <Text style={styles.scanBigBtnText}>
-                  Scanner le code-barres de la carte
+                  {t(language, 'scanCardBarcodeBtn')}
                 </Text>
               </TouchableOpacity>
 
@@ -306,17 +383,19 @@ export default function LoyaltyCardModal({
                 >
                   <Ionicons name="copy-outline" size={16} color="#4338CA" />
                   <Text style={styles.importPersonalText}>
-                    Utiliser ma carte perso ({String(personalCard.number)})
+                    {t(language, 'usePersonalCardBtn', {
+                      number: String(personalCard.number),
+                    })}
                   </Text>
                 </TouchableOpacity>
               )}
 
               <Text style={styles.inputLabel}>
-                Ou saisir le numéro manuellement :
+                {t(language, 'manualCardNumberLabel')}
               </Text>
               <TextInput
                 style={styles.numberInput}
-                placeholder="Ex: 0260012345678"
+                placeholder={t(language, 'cardNumberPlaceholder')}
                 placeholderTextColor="#94A3B8"
                 value={manualNumber}
                 onChangeText={setManualNumber}
@@ -324,7 +403,8 @@ export default function LoyaltyCardModal({
               />
 
               <Text style={styles.inputLabel}>
-                Format mémorisé : <Text style={{ color: '#0F172A' }}>{selectedFormat}</Text>
+                {t(language, 'savedFormatLabel')}{' '}
+                <Text style={{ color: '#0F172A' }}>{selectedFormat}</Text>
               </Text>
               <View style={styles.formatRow}>
                 {['EAN13', 'CODE128', 'EAN8', 'QR'].map((fmt) => (
@@ -357,11 +437,11 @@ export default function LoyaltyCardModal({
                       setEditMode(false);
                     }}
                   >
-                    <Text style={styles.cancelBtnText}>Annuler</Text>
+                    <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
                   </TouchableOpacity>
                 ) : null}
                 <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
-                  <Text style={styles.saveBtnText}>Enregistrer la carte</Text>
+                  <Text style={styles.saveBtnText}>{t(language, 'saveCardBtn')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -375,80 +455,110 @@ export default function LoyaltyCardModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
     justifyContent: 'center',
-    padding: 20,
+    padding: 18,
   },
-  cardContainer: {
+  modalShell: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 22,
+    borderRadius: 24,
     overflow: 'hidden',
   },
-  headerBanner: {
+  topModalBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    backgroundColor: '#0F172A',
     paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  storeTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
+    paddingVertical: 12,
   },
   scopeBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    marginTop: 2,
+    gap: 6,
   },
   scopeText: {
-    fontSize: 11,
-    color: 'rgba(255,255,255,0.9)',
+    fontSize: 12,
+    color: '#E2E8F0',
     fontWeight: '600',
   },
   closeIconBtn: {
-    backgroundColor: 'rgba(0,0,0,0.25)',
+    backgroundColor: '#1E293B',
     padding: 6,
     borderRadius: 14,
   },
   barcodeDisplayBox: {
-    padding: 18,
+    padding: 16,
     alignItems: 'center',
   },
   brightnessHint: {
     fontSize: 12,
     color: '#059669',
     fontWeight: '600',
-    marginBottom: 14,
+    marginBottom: 12,
+  },
+  physicalCard: {
+    width: '100%',
+    borderRadius: 20,
+    padding: 16,
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+  cardAccentStripe: {
+    position: 'absolute',
+    top: 58,
+    left: 0,
+    right: 0,
+    height: 6,
+    opacity: 0.9,
+  },
+  physicalCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 18,
+  },
+  physicalCardBrand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+    paddingRight: 8,
+  },
+  physicalStoreName: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    flexShrink: 1,
+  },
+  programLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    opacity: 0.92,
   },
   codeWhiteBox: {
     backgroundColor: '#FFFFFF',
-    paddingVertical: 20,
-    paddingHorizontal: 16,
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
+    paddingVertical: 16,
+    paddingHorizontal: 14,
+    borderRadius: 14,
     alignItems: 'center',
     width: '100%',
   },
   cardNumberText: {
-    marginTop: 12,
+    marginTop: 14,
     fontSize: 17,
     fontWeight: 'bold',
-    letterSpacing: 1.5,
-    color: '#0F172A',
+    letterSpacing: 1.4,
+    textAlign: 'center',
   },
   formatTag: {
-    marginTop: 4,
+    marginTop: 3,
     fontSize: 11,
-    color: '#94A3B8',
     fontWeight: '600',
+    textAlign: 'center',
   },
   displayActions: {
     flexDirection: 'row',
@@ -462,7 +572,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#F1F5F9',
-    paddingVertical: 10,
+    paddingVertical: 11,
     borderRadius: 12,
     gap: 6,
   },
@@ -473,6 +583,22 @@ const styles = StyleSheet.create({
   },
   editBox: {
     padding: 18,
+  },
+  editStoreHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 14,
+  },
+  editStoreTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#0F172A',
+  },
+  editStoreSub: {
+    fontSize: 12,
+    color: '#64748B',
+    fontWeight: '600',
   },
   scanBigBtn: {
     backgroundColor: '#0F172A',

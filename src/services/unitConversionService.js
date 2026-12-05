@@ -1,8 +1,8 @@
 import { roundQuantity } from '../constants/units';
 
-const GEMINI_API_KEY = ''; // Optionnel : colle ta clé Google AI Studio ici pour le secours IA
+const GEMINI_API_KEY = ''; // Optional: paste your Google AI Studio API key here for AI fallback
 
-// Cache mémoire pour que les conversions répétées soient instantanées (0 ms)
+// In-memory cache so repeated conversions resolve instantly (0 ms)
 const estimationCache = new Map();
 
 const WEIGHT_TO_G = { kg: 1000, g: 1 };
@@ -16,11 +16,11 @@ export function isVolumeUnit(u) {
   return u === 'L' || u === 'cl' || u === 'ml';
 }
 
-// 1. Conversion mathématique exacte (0 ms) entre unités compatibles
+// 1. Exact mathematical conversion (0 ms) between compatible units
 export function convertCompatibleUnits(qty, fromUnit, toUnit) {
   if (fromUnit === toUnit) return roundQuantity(qty);
 
-  // Conversion 1 pour 1 entre pièce (p) et boîte (bte)
+  // 1-to-1 conversion between piece (p) and box (bte)
   if (
     (fromUnit === 'p' && toUnit === 'bte') ||
     (fromUnit === 'bte' && toUnit === 'p')
@@ -41,7 +41,7 @@ export function convertCompatibleUnits(qty, fromUnit, toUnit) {
   return null;
 }
 
-// Extrait le poids/volume unitaire d'un objet produit OpenFoodFacts (ex: 250 g, 1.5 L, 6 x 33 cl)
+// Extract unit net weight/volume from an OpenFoodFacts product object (e.g., 250 g, 1.5 L, 6 x 33 cl)
 export function extractOpenFoodFactsNetWeight(product) {
   if (!product) return null;
 
@@ -56,7 +56,7 @@ export function extractOpenFoodFactsNetWeight(product) {
     if (qUnitRaw === 'l') return { amount: qVal, unit: 'L' };
   }
 
-  // Fallback sur la chaîne texte "quantity" (ex: "250 g", "6 x 1,5 L")
+  // Fallback on the raw "quantity" string (e.g., "250 g", "6 x 1.5 L")
   const rawStr = (product.quantity || '').trim();
   const multiMatch = rawStr.match(/(\d+)\s*[x×*]\s*(\d+(?:[.,]\d+)?)\s*(kg|g|gr|l|cl|ml)\b/i);
   if (multiMatch) {
@@ -90,7 +90,7 @@ function normalizeUnitToken(raw) {
   return null;
 }
 
-// Fetch avec timeout court pour ne jamais ralentir l'utilisateur en rayon
+// Fetch with short timeout so the user is never slowed down in the store aisle
 async function fetchWithTimeout(url, options = {}, timeoutMs = 1800) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -102,7 +102,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 1800) {
   }
 }
 
-// 2. Recherche rapide sur OpenFoodFacts Belgique pour déduire le conditionnement standard
+// 2. Fast lookup on OpenFoodFacts Belgium to infer standard retail packaging size
 async function queryOpenFoodFactsStandardSize(productName) {
   try {
     const url =
@@ -121,7 +121,7 @@ async function queryOpenFoodFactsStandardSize(productName) {
 
     if (extracted.length === 0) return null;
 
-    // On retient le conditionnement le plus fréquent parmi les 6 premiers résultats belges
+    // Keep the most frequent packaging size among the top 6 Belgian results
     const freqMap = new Map();
     extracted.forEach((entry) => {
       const key = `${entry.amount}_${entry.unit}`;
@@ -139,15 +139,15 @@ async function queryOpenFoodFactsStandardSize(productName) {
   }
 }
 
-// 3. Secours IA Gemini Flash (ultra-rapide, uniquement si OpenFoodFacts n'a rien trouvé)
+// 3. Gemini Flash AI fallback (ultra-fast, triggered only if OpenFoodFacts returns nothing)
 async function queryGeminiStandardSize(productName, targetUnit) {
   if (!GEMINI_API_KEY) return null;
 
   try {
     const prompt =
-      `Produit alimentaire en Belgique : "${productName}". ` +
-      `Quel est le poids ou volume net standard d'une seule unité commerciale (1 pièce/pack) en "${targetUnit}" ? ` +
-      `Réponds UNIQUEMENT en JSON strict sous la forme {"amount": nombre, "unit": "${targetUnit}"} sans texte autour.`;
+      `Grocery product sold in Belgium: "${productName}". ` +
+      `What is the standard net weight or volume of a single retail unit (1 piece/pack) in "${targetUnit}"? ` +
+      `Reply ONLY with strict JSON in the format {"amount": number, "unit": "${targetUnit}"} and no surrounding text.`;
 
     const res = await fetchWithTimeout(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`,
@@ -168,20 +168,20 @@ async function queryGeminiStandardSize(productName, targetUnit) {
     if (!res.ok) return null;
     const data = await res.json();
     const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    const jsonMatch = rawStrMatch(rawText);
+    const jsonMatch = parseJsonResponse(rawText);
     if (!jsonMatch || !(jsonMatch.amount > 0)) return null;
 
     return {
       amount: roundQuantity(jsonMatch.amount),
       unit: jsonMatch.unit || targetUnit,
-      source: 'IA',
+      source: 'AI',
     };
   } catch (err) {
     return null;
   }
 }
 
-function rawStrMatch(text) {
+function parseJsonResponse(text) {
   try {
     const clean = text.replace(/```json|```/g, '').trim();
     return JSON.parse(clean);
@@ -190,15 +190,15 @@ function rawStrMatch(text) {
   }
 }
 
-// Fonction principale appelée par PickQuantityModal
+// Main entry point called by PickQuantityModal
 export async function estimateUnitConversion({
   productName,
   currentQty,
   fromUnit,
   toUnit,
-  knownUnitWeight = null, // { amount, unit } enregistré lors d'un scan code-barres
+  knownUnitWeight = null, // { amount, unit } saved from a barcode scan
 }) {
-  // Cas A : Unités compatibles (kg <-> g, L <-> cl <-> ml) => calcul exact instantané
+  // Case A: Compatible units (kg <-> g, L <-> cl <-> ml) => instant exact calculation
   const direct = convertCompatibleUnits(currentQty, fromUnit, toUnit);
   if (direct !== null) {
     return {
@@ -208,15 +208,15 @@ export async function estimateUnitConversion({
     };
   }
 
-  // Cas B : On convertit depuis p/pk/bte vers g/kg/ml/cl/L (ou l'inverse)
+  // Case B: Converting between p/pk/bte and g/kg/ml/cl/L (or vice versa)
   const targetIsMeasure = isWeightUnit(toUnit) || isVolumeUnit(toUnit);
   const fromIsMeasure = isWeightUnit(fromUnit) || isVolumeUnit(fromUnit);
   if (!targetIsMeasure && !fromIsMeasure) return null;
 
-  // 1) Si le produit a été scanné, on a déjà son poids/volume net exact en base !
+  // 1) If the item was scanned, we already have its exact net weight/volume stored
   let baseUnitInfo = knownUnitWeight;
 
-  // 2) Sinon, on cherche dans le cache mémoire, puis OpenFoodFacts BE, puis IA
+  // 2) Otherwise check in-memory cache, then OpenFoodFacts BE, then AI
   if (!baseUnitInfo && productName) {
     const cacheKey = productName.trim().toLowerCase();
     if (estimationCache.has(cacheKey)) {
@@ -234,7 +234,7 @@ export async function estimateUnitConversion({
 
   if (!baseUnitInfo) return null;
 
-  // Conversion du poids unitaire connu vers l'unité demandée
+  // Convert known unit weight/volume to target unit
   if (targetIsMeasure) {
     const singleInTarget = convertCompatibleUnits(
       baseUnitInfo.amount,
@@ -250,7 +250,7 @@ export async function estimateUnitConversion({
     };
   }
 
-  // Conversion inverse (ex: 500 g de beurre -> 2 p)
+  // Reverse conversion (e.g., 500 g butter -> 2 p)
   if (fromIsMeasure) {
     const singleInFrom = convertCompatibleUnits(
       baseUnitInfo.amount,
