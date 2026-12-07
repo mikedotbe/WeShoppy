@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, Image, StyleSheet } from 'react-native';
 import { getStoreById, getStoreLogoUrl } from '../constants/stores';
+import { getContrastTextColor } from '../constants/colors';
 
 export default function StoreLogo({ storeId, size = 24 }) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -38,7 +39,15 @@ export default function StoreLogo({ storeId, size = 24 }) {
           onError={() => setImgFailed(true)}
         />
       ) : (
-        <Text style={[styles.fallbackText, { fontSize: Math.max(9, size * 0.4) }]}>
+        <Text
+          style={[
+            styles.fallbackText,
+            {
+              fontSize: Math.max(9, size * 0.4),
+              color: getContrastTextColor(store.color),
+            },
+          ]}
+        >
           {store.shortLabel}
         </Text>
       )}
@@ -55,7 +64,6 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(15, 23, 42, 0.12)',
   },
   fallbackText: {
-    color: '#FFFFFF',
     fontWeight: 'bold',
   },
 });

@@ -76,7 +76,7 @@ import PickQuantityModal from './src/components/PickQuantityModal';
 import StoreLogo from './src/components/StoreLogo';
 import StoreDropdownPicker from './src/components/StoreDropdownPicker';
 import LoyaltyCardModal from './src/components/LoyaltyCardModal';
-import WalletModal from './src/components/WalletModal';
+import WalletScreen from './src/components/WalletScreen';
 import AuthScreen from './src/components/AuthScreen';
 
 export default function App() {
@@ -112,7 +112,7 @@ export default function App() {
   const [permission, requestPermission] = useCameraPermissions();
 
   const [globalMenuVisible, setGlobalMenuVisible] = useState(false);
-  const [walletModalVisible, setWalletModalVisible] = useState(false);
+  const [walletScreenVisible, setWalletScreenVisible] = useState(false);
   const [loyaltyModalVisible, setLoyaltyModalVisible] = useState(false);
   const [walletTarget, setWalletTarget] = useState(null);
   const [scannedCardDraft, setScannedCardDraft] = useState(null);
@@ -1061,739 +1061,15 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
-        <StatusBar barStyle="light-content" backgroundColor="#0F172A" />
+      <StatusBar barStyle="light-content" backgroundColor="#0F172A" />
 
-        <View style={styles.header}>
-          <TouchableOpacity
-            style={{ flex: 1, paddingRight: 10 }}
-            onPress={openManageActiveList}
-          >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <StoreLogo storeId={activeList?.storeId} size={28} />
-              <Text style={styles.headerTitle} numberOfLines={1}>
-                {activeList?.name || 'WeShoppy'}
-              </Text>
-              <Ionicons name="pencil" size={16} color="#94A3B8" />
-            </View>
-            <Text style={styles.headerSubtitle}>
-              {filteredItems.filter((i) => !i.checked).length} {t(language, 'remaining')} •{' '}
-              {checkedCount} {t(language, 'picked')}
-              {personFilter
-                ? ` (${personFilter === '__SELF__' ? t(language, 'me') : personFilter})`
-                : ''}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.iconHeaderBtn}
-            onPress={() => setGlobalMenuVisible(true)}
-          >
-            <Ionicons name="menu-outline" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.listsBar}>
-          <FlatList
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            data={lists}
-            keyExtractor={(l) => l.id}
-            renderItem={({ item }) => (
-              <TouchableOpacity
-                style={[
-                  styles.listChip,
-                  { flexDirection: 'row', alignItems: 'center', gap: 6 },
-                  item.id === activeListId && styles.listChipActive,
-                ]}
-                onPress={() => setActiveListId(item.id)}
-                onLongPress={() => {
-                  setActiveListId(item.id);
-                  setRenameListInput(item.name);
-                  setEditListStore(item.storeId || null);
-                  setManageListModalVisible(true);
-                }}
-              >
-                <StoreLogo storeId={item.storeId} size={18} />
-                <Text
-                  style={[
-                    styles.listChipText,
-                    item.id === activeListId && styles.listChipTextActive,
-                  ]}
-                >
-                  {item.name}
-                  {item.memberUids?.length > 1 ? ` (${item.memberUids.length})` : ''}
-                </Text>
-              </TouchableOpacity>
-            )}
-            ListFooterComponent={
-              <TouchableOpacity
-                style={styles.newListChip}
-                onPress={() => {
-                  setNewListName('');
-                  setNewListStore(null);
-                  setNewListModalVisible(true);
-                }}
-              >
-                <Ionicons name="add" size={18} color="#0F172A" />
-                <Text style={styles.newListChipText}>{t(language, 'newList')}</Text>
-              </TouchableOpacity>
-            }
-          />
-        </View>
-
-        {addPanelOpen && (
-          <View style={styles.inputSection}>
-            <View style={styles.inputSectionHeader}>
-              <Text style={styles.inputSectionTitle}>{t(language, 'addItemTitle')}</Text>
-              <TouchableOpacity
-                style={styles.closeAddPanelBtn}
-                onPress={() => setAddPanelOpen(false)}
-              >
-                <Ionicons name="close" size={18} color="#065F46" />
-                <Text style={styles.closeAddPanelText}>{t(language, 'close')}</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.inputRow}>
-              <TextInput
-                style={styles.input}
-                placeholder={
-                  selectedRecipient
-                    ? `${t(language, 'inputPlaceholder')} (${selectedRecipient})`
-                    : t(language, 'inputPlaceholder')
-                }
-                placeholderTextColor="#94A3B8"
-                value={textInput}
-                onChangeText={setTextInput}
-                onSubmitEditing={addManualItem}
-                autoFocus
-              />
-              <TouchableOpacity style={styles.addBtn} onPress={addManualItem}>
-                <Ionicons name="add" size={26} color="#FFFFFF" />
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.scanInlineBtn}
-                onPress={() => handleOpenScanner('product')}
-              >
-                <Ionicons name="barcode-outline" size={22} color="#FFFFFF" />
-                <Text style={styles.scanInlineBtnText}>Scan</Text>
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.unitBarContent}
-            >
-              <Text style={styles.recipientBarLabel}>{t(language, 'unit')}</Text>
-              {UNIT_OPTIONS.map((u) => {
-                const isSelected = selectedUnit === u.id;
-                return (
-                  <TouchableOpacity
-                    key={u.id}
-                    style={[
-                      styles.unitChip,
-                      isSelected && styles.unitChipActive,
-                    ]}
-                    onPress={() => setSelectedUnit(u.id)}
-                  >
-                    <Text
-                      style={[
-                        styles.unitChipText,
-                        isSelected && styles.unitChipTextActive,
-                      ]}
-                    >
-                      {u.id}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-
-            <View style={styles.noteInputRow}>
-              <Ionicons name="chatbubble-ellipses-outline" size={16} color="#94A3B8" />
-              <TextInput
-                style={styles.noteInputInline}
-                placeholder={t(language, 'notePlaceholder')}
-                placeholderTextColor="#94A3B8"
-                value={newItemNoteInput}
-                onChangeText={setNewItemNoteInput}
-                onSubmitEditing={addManualItem}
-              />
-            </View>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.recipientBarContent}
-            >
-              <Text style={styles.recipientBarLabel}>{t(language, 'forWho')}</Text>
-              <TouchableOpacity
-                style={[
-                  styles.personChip,
-                  selectedRecipient === ''
-                    ? { backgroundColor: selfColor }
-                    : { borderWidth: 1.5, borderColor: selfColor },
-                ]}
-                onPress={() => setSelectedRecipient('')}
-              >
-                <Text
-                  style={[
-                    styles.personChipText,
-                    selectedRecipient === '' && {
-                      color: getContrastTextColor(selfColor),
-                      fontWeight: 'bold',
-                    },
-                  ]}
-                >
-                  {t(language, 'me')}
-                </Text>
-              </TouchableOpacity>
-              {allRecipients.map((person) => {
-                const pColor = getColorForPerson(person);
-                const isSelected = selectedRecipient === person;
-                return (
-                  <TouchableOpacity
-                    key={person}
-                    style={[
-                      styles.personChip,
-                      isSelected
-                        ? { backgroundColor: pColor }
-                        : { borderWidth: 1.5, borderColor: pColor },
-                    ]}
-                    onPress={() => setSelectedRecipient(person)}
-                  >
-                    <Text
-                      style={[
-                        styles.personChipText,
-                        isSelected && {
-                          color: getContrastTextColor(pColor),
-                          fontWeight: 'bold',
-                        },
-                      ]}
-                    >
-                      {person}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-              <TouchableOpacity
-                style={styles.addPersonChip}
-                onPress={() => setPeopleManagerVisible(true)}
-              >
-                <Ionicons name="settings-outline" size={13} color="#4338CA" />
-                <Text style={styles.addPersonChipText}>{t(language, 'manage')}</Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
-        )}
-
-        <View style={styles.filterBarContainer}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterBarContent}
-          >
-            <Ionicons
-              name="filter-outline"
-              size={15}
-              color="#64748B"
-              style={{ marginRight: 4 }}
-            />
-            <TouchableOpacity
-              style={[
-                styles.filterChip,
-                personFilter === '__SELF__'
-                  ? { backgroundColor: selfColor, borderColor: selfColor }
-                  : { borderColor: selfColor, borderWidth: 1.5 },
-              ]}
-              onPress={() => togglePersonFilter('__SELF__')}
-            >
-              <View style={styles.filterChipInner}>
-                {personFilter !== '__SELF__' && (
-                  <View style={[styles.filterDot, { backgroundColor: selfColor }]} />
-                )}
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    personFilter === '__SELF__' && {
-                      color: getContrastTextColor(selfColor),
-                      fontWeight: '700',
-                    },
-                  ]}
-                >
-                  {t(language, 'me')} (
-                  {items.filter((i) => !i.recipient || !i.recipient.trim()).length})
-                </Text>
-              </View>
-            </TouchableOpacity>
-            {allRecipients.map((person) => {
-              const count = items.filter((i) => (i.recipient || '').trim() === person).length;
-              const isSelected = personFilter === person;
-              const pColor = getColorForPerson(person);
-              return (
-                <TouchableOpacity
-                  key={person}
-                  style={[
-                    styles.filterChip,
-                    isSelected
-                      ? { backgroundColor: pColor, borderColor: pColor }
-                      : { borderColor: pColor, borderWidth: 1.5 },
-                  ]}
-                  onPress={() => togglePersonFilter(person)}
-                >
-                  <View style={styles.filterChipInner}>
-                    {!isSelected && (
-                      <View style={[styles.filterDot, { backgroundColor: pColor }]} />
-                    )}
-                    <Text
-                      style={[
-                        styles.filterChipText,
-                        isSelected && {
-                          color: getContrastTextColor(pColor),
-                          fontWeight: '700',
-                        },
-                      ]}
-                    >
-                      {person} ({count})
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        <View style={styles.sortToggleBar}>
-          <TouchableOpacity
-            style={[
-              styles.sortToggleBtn,
-              groupMode === 'category' && styles.sortToggleBtnActive,
-            ]}
-            onPress={() => setGroupMode('category')}
-          >
-            <Ionicons
-              name="grid-outline"
-              size={15}
-              color={groupMode === 'category' ? '#FFFFFF' : '#475569'}
-            />
-            <Text
-              style={[
-                styles.sortToggleText,
-                groupMode === 'category' && styles.sortToggleTextActive,
-              ]}
-            >
-              {t(language, 'byCategory')}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[
-              styles.sortToggleBtn,
-              groupMode === 'person' && styles.sortToggleBtnActiveIndigo,
-            ]}
-            onPress={() => setGroupMode('person')}
-          >
-            <Ionicons
-              name="people-outline"
-              size={15}
-              color={groupMode === 'person' ? '#FFFFFF' : '#475569'}
-            />
-            <Text
-              style={[
-                styles.sortToggleText,
-                groupMode === 'person' && styles.sortToggleTextActive,
-              ]}
-            >
-              {t(language, 'byPerson')}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        <SectionList
-          sections={sections}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <SwipeableItemRow
-              item={item}
-              recipientColor={getColorForPerson((item.recipient || '').trim())}
-              language={language}
-              onCheckPress={handleCheckPress}
-              onPartialPress={(it) => setPickProgressItem(it)}
-              onEditPress={setEditingItem}
-              onChangeQty={changeQuantity}
-              onDelete={deleteItem}
-            />
-          )}
-          renderSectionHeader={({ section }) => (
-            <View style={styles.sectionHeader}>
-              <View style={styles.sectionHeaderLeft}>
-                <Ionicons name={section.icon} size={18} color={section.color} />
-                <Text style={[styles.sectionTitle, { color: section.color }]}>
-                  {section.displayTitle || getCategoryLabel(section.id, language)}
-                </Text>
-                <Text style={styles.sectionCount}>({section.data.length})</Text>
-              </View>
-
-              {section.id === '__PICKED__' && (
-                <TouchableOpacity
-                  style={styles.sectionClearBtn}
-                  activeOpacity={0.7}
-                  onPress={handleClearChecked}
-                >
-                  <Ionicons name="trash-outline" size={14} color="#DC2626" />
-                  <Text style={styles.sectionClearBtnText}>{t(language, 'clear')}</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          )}
-          contentContainerStyle={styles.listContent}
-          stickySectionHeadersEnabled={false}
-          ListEmptyComponent={
-            <View style={styles.emptyState}>
-              <Ionicons name="cart-outline" size={64} color="#CBD5E1" />
-              <Text style={styles.emptyTitle}>
-                {personFilter
-                  ? t(language, 'emptyFilterTitle')
-                  : t(language, 'emptyListTitle')}
-              </Text>
-              <Text style={styles.emptySub}>
-                {personFilter
-                  ? t(language, 'emptyFilterSub')
-                  : t(language, 'emptyListSub')}
-              </Text>
-            </View>
-          }
-        />
-
-        {!addPanelOpen && (
-          <TouchableOpacity
-            style={styles.fabAddButton}
-            activeOpacity={0.85}
-            onPress={() => {
-              if (personFilter === '__SELF__') setSelectedRecipient('');
-              else if (personFilter) setSelectedRecipient(personFilter);
-              setAddPanelOpen(true);
-            }}
-          >
-            <Ionicons name="add" size={22} color="#FFFFFF" />
-            <Text style={styles.fabAddText}>{t(language, 'add')}</Text>
-          </TouchableOpacity>
-        )}
-
-        <View style={styles.bottomContextBar}>
-          {activeList?.storeId && (
-            <TouchableOpacity
-              style={[
-                styles.bottomActionBtn,
-                currentListHasCard && styles.bottomActionBtnCardActive,
-              ]}
-              onPress={() => {
-                setWalletTarget(null);
-                setScannedCardDraft(null);
-                setLoyaltyModalVisible(true);
-              }}
-            >
-              <Ionicons
-                name="barcode-outline"
-                size={20}
-                color={currentListHasCard ? '#FFFFFF' : '#34D399'}
-              />
-              <Text
-                style={[
-                  styles.bottomActionText,
-                  currentListHasCard && { color: '#FFFFFF', fontWeight: 'bold' },
-                ]}
-              >
-                {currentListHasCard ? t(language, 'card') : t(language, 'addCard')}
-              </Text>
-            </TouchableOpacity>
-          )}
-
-          <TouchableOpacity
-            style={styles.bottomActionBtn}
-            onPress={() => setShareModalVisible(true)}
-          >
-            <Ionicons name="person-add-outline" size={20} color="#E2E8F0" />
-            <Text style={styles.bottomActionText}>
-              {t(language, 'share')}
-              {isSharedList ? ` (${activeList.memberUids.length})` : ''}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.bottomIconOnlyBtn}
-            onPress={openManageActiveList}
-          >
-            <Ionicons name="settings-outline" size={20} color="#E2E8F0" />
-          </TouchableOpacity>
-        </View>
-
-        <Modal
-          visible={globalMenuVisible}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setGlobalMenuVisible(false)}
-        >
-          <TouchableOpacity
-            style={styles.menuBackdrop}
-            activeOpacity={1}
-            onPress={() => setGlobalMenuVisible(false)}
-          >
-            <View style={styles.globalMenuCard}>
-              <View style={styles.globalMenuHeader}>
-                <Text style={styles.globalMenuTitle}>{t(language, 'menuTitle')}</Text>
-                <Text style={styles.globalMenuEmail} numberOfLines={1}>
-                  {user?.isAnonymous ? t(language, 'guestModeStatus') : user?.email}
-                </Text>
-              </View>
-
-              {user?.isAnonymous && (
-                <>
-                  <TouchableOpacity
-                    style={styles.globalMenuItem}
-                    onPress={() => {
-                      setGlobalMenuVisible(false);
-                      setLinkingGuestModal(true);
-                    }}
-                  >
-                    <View style={[styles.menuIconCircle, { backgroundColor: '#DCFCE7' }]}>
-                      <Ionicons name="shield-checkmark-outline" size={20} color="#16A34A" />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.globalMenuItemTitle, { color: '#16A34A' }]}>
-                        {t(language, 'saveAccountTitle')}
-                      </Text>
-                      <Text style={styles.globalMenuItemSub}>
-                        {t(language, 'saveAccountSub')}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                  <View style={styles.menuDivider} />
-                </>
-              )}
-
-              <TouchableOpacity
-                style={styles.globalMenuItem}
-                onPress={() => {
-                  setGlobalMenuVisible(false);
-                  setWalletModalVisible(true);
-                }}
-              >
-                <View style={[styles.menuIconCircle, { backgroundColor: '#ECFDF5' }]}>
-                  <Ionicons name="wallet-outline" size={20} color="#059669" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.globalMenuItemTitle}>
-                    {t(language, 'walletTitle')}
-                  </Text>
-                  <Text style={styles.globalMenuItemSub}>
-                    {totalSavedCardsCount} {t(language, 'walletSub')}
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.globalMenuItem}
-                onPress={() => {
-                  setGlobalMenuVisible(false);
-                  setPeopleManagerVisible(true);
-                }}
-              >
-                <View style={[styles.menuIconCircle, { backgroundColor: '#EEF2FF' }]}>
-                  <Ionicons name="people-outline" size={20} color="#4338CA" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.globalMenuItemTitle}>
-                    {t(language, 'peopleTitle')}
-                  </Text>
-                  <Text style={styles.globalMenuItemSub}>
-                    {t(language, 'peopleSub')}
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
-              </TouchableOpacity>
-
-              <View style={styles.menuDivider} />
-
-              <View style={styles.languageMenuBox}>
-                <Text style={styles.languageMenuLabel}>
-                  {t(language, 'languageLabel')}
-                </Text>
-                <View style={styles.languageChipsRow}>
-                  {SUPPORTED_LANGUAGES.map((item) => {
-                    const isActive = language === item.code;
-                    return (
-                      <TouchableOpacity
-                        key={item.code}
-                        style={[
-                          styles.langChip,
-                          isActive && styles.langChipActive,
-                        ]}
-                        onPress={async () => {
-                          setLanguage(item.code);
-                          if (user?.uid) {
-                            await setDoc(
-                              doc(db, 'users', user.uid),
-                              { language: item.code },
-                              { merge: true }
-                            );
-                          }
-                        }}
-                      >
-                        <Text
-                          style={[
-                            styles.langChipText,
-                            isActive && styles.langChipTextActive,
-                          ]}
-                        >
-                          {item.code.toUpperCase()}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-
-              <View style={styles.menuDivider} />
-
-              {canDebug && (
-                <>
-                  <TouchableOpacity
-                    style={styles.globalMenuItem}
-                    onPress={async () => {
-                      const nextDebug = !debugMode;
-                      setDebugMode(nextDebug);
-                      if (user?.uid) {
-                        await setDoc(
-                          doc(db, 'users', user.uid),
-                          { debugMode: nextDebug },
-                          { merge: true }
-                        );
-                      }
-                    }}
-                  >
-                    <View
-                      style={[
-                        styles.menuIconCircle,
-                        { backgroundColor: debugMode ? '#FEF3C7' : '#F1F5F9' },
-                      ]}
-                    >
-                      <Ionicons
-                        name="bug-outline"
-                        size={20}
-                        color={debugMode ? '#D97706' : '#64748B'}
-                      />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.globalMenuItemTitle}>
-                        {t(language, 'debugModeTitle')}
-                      </Text>
-                      <Text style={styles.globalMenuItemSub}>
-                        {debugMode
-                          ? t(language, 'debugModeOn')
-                          : t(language, 'debugModeOff')}
-                      </Text>
-                    </View>
-                    <Ionicons
-                      name={debugMode ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={20}
-                      color={debugMode ? '#10B981' : '#CBD5E1'}
-                    />
-                  </TouchableOpacity>
-
-                  <View style={styles.menuDivider} />
-                </>
-              )}
-
-              <TouchableOpacity
-                style={styles.globalMenuItem}
-                onPress={() => {
-                  setGlobalMenuVisible(false);
-                  if (user?.isAnonymous) {
-                    Alert.alert(
-                      t(language, 'guestLogoutWarningTitle'),
-                      t(language, 'guestLogoutWarningMsg'),
-                      [
-                        { text: t(language, 'cancel'), style: 'cancel' },
-                        {
-                          text: t(language, 'saveAccountTitle'),
-                          onPress: () => setLinkingGuestModal(true),
-                        },
-                        {
-                          text: t(language, 'leaveAnywayBtn'),
-                          style: 'destructive',
-                          onPress: () => signOut(auth),
-                        },
-                      ]
-                    );
-                  } else {
-                    signOut(auth);
-                  }
-                }}
-              >
-                <View style={[styles.menuIconCircle, { backgroundColor: '#FEE2E2' }]}>
-                  <Ionicons name="log-out-outline" size={20} color="#DC2626" />
-                </View>
-                <Text style={[styles.globalMenuItemTitle, { color: '#DC2626' }]}>
-                  {t(language, 'logout')}
-                </Text>
-              </TouchableOpacity>
-
-              <Text style={styles.versionFooterText}>
-                WeShoppy v{appConfig.expo.version}
-              </Text>
-            </View>
-          </TouchableOpacity>
-        </Modal>
-
-        <EditItemModal
-          item={editingItem}
-          categories={safeCategories}
-          allRecipients={allRecipients}
-          language={language}
-          debugMode={canDebug && debugMode}
-          onClose={() => setEditingItem(null)}
-          onSave={handleSaveEditedItem}
-        />
-
-        <PeopleManagerModal
-          visible={peopleManagerVisible}
-          savedRecipients={savedRecipients}
-          recipientColors={recipientColors}
-          items={items}
-          language={language}
-          onClose={() => setPeopleManagerVisible(false)}
-          onAddPerson={async (name, color) => {
-            await saveRecipientName(name, color);
-            setSelectedRecipient(name);
-          }}
-          onRenamePerson={handleRenamePerson}
-          onChangePersonColor={handleChangePersonColor}
-          onDeletePerson={handleDeletePerson}
-          onSelectPerson={setSelectedRecipient}
-        />
-
-        <ScannerModal
-          visible={scannerVisible}
-          scanned={scanned}
-          loadingProduct={loadingProduct}
-          selectedRecipient={selectedRecipient}
-          scanMode={scannerMode}
-          storeName={cardModalStore?.name || ''}
-          language={language}
-          onBarCodeScanned={handleBarCodeScanned}
-          onClose={() => setScannerVisible(false)}
-        />
-
-        <WalletModal
-          visible={walletModalVisible}
+      {walletScreenVisible ? (
+        <WalletScreen
           personalCards={personalLoyaltyCards}
           lists={lists}
           language={language}
+          blockBackHandler={scannerVisible || loyaltyModalVisible}
           onSelectCard={(entry) => {
-            setWalletModalVisible(false);
             setWalletTarget({
               storeId: entry.storeId,
               isSharedList: entry.isSharedList,
@@ -1803,7 +1079,6 @@ export default function App() {
             setLoyaltyModalVisible(true);
           }}
           onAddNewCardForStore={(storeId) => {
-            setWalletModalVisible(false);
             setWalletTarget({
               storeId,
               isSharedList: false,
@@ -1812,172 +1087,907 @@ export default function App() {
             setScannedCardDraft(null);
             setLoyaltyModalVisible(true);
           }}
-          onClose={() => setWalletModalVisible(false)}
-        />
-
-        <LoyaltyCardModal
-          visible={loyaltyModalVisible}
-          storeId={cardModalStoreId}
-          isSharedList={cardModalIsShared}
-          activeCard={activeLoyaltyCard}
-          personalCard={activePersonalCard}
-          scannedDraft={scannedCardDraft}
-          language={language}
-          onClearScannedDraft={() => setScannedCardDraft(null)}
-          onRequestScanCard={() => {
-            setLoyaltyModalVisible(false);
-            handleOpenScanner('loyaltyCard');
-          }}
-          onSaveCard={handleSaveLoyaltyCard}
-          onDeleteCard={handleDeleteLoyaltyCard}
           onClose={() => {
-            setScannedCardDraft(null);
             setWalletTarget(null);
             setLoyaltyModalVisible(false);
+            setWalletScreenVisible(false);
           }}
         />
-
-        <PickQuantityModal
-          item={activeProgressItem}
-          language={language}
-          onClose={() => setPickProgressItem(null)}
-          onConfirm={updatePickedProgress}
-        />
-
-        <Modal visible={manageListModalVisible} transparent animationType="fade">
-          <View style={styles.modalBackdrop}>
-            <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>
-                {t(language, 'manageListTitle')}
-              </Text>
-              <TextInput
-                style={styles.authInput}
-                placeholder={t(language, 'listNamePlaceholder')}
-                placeholderTextColor="#94A3B8"
-                value={renameListInput}
-                onChangeText={(txt) => {
-                  setRenameListInput(txt);
-                  const detected = detectStoreFromListName(txt);
-                  if (detected) setEditListStore(detected);
-                }}
-              />
-
-              <StoreDropdownPicker
-                selectedStoreId={editListStore}
-                onSelectStore={setEditListStore}
-                currentListName={renameListInput}
-                language={language}
-                onAutoFillName={setRenameListInput}
-              />
-
-              <View style={styles.modalBtnsRight}>
-                <TouchableOpacity
-                  style={styles.cancelBtn}
-                  onPress={() => setManageListModalVisible(false)}
-                >
-                  <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.confirmBtn} onPress={handleRenameList}>
-                  <Text style={styles.confirmBtnText}>{t(language, 'save')}</Text>
-                </TouchableOpacity>
-              </View>
-
-              <TouchableOpacity style={styles.deleteListFullBtn} onPress={handleDeleteList}>
-                <Ionicons name="trash-outline" size={17} color="#EF4444" />
-                <Text style={styles.deleteListBtnText}>
-                  {t(language, 'deleteThisList')}
+      ) : (
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
+          <View style={styles.header}>
+            <TouchableOpacity
+              style={{ flex: 1, paddingRight: 10 }}
+              onPress={openManageActiveList}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <StoreLogo storeId={activeList?.storeId} size={28} />
+                <Text style={styles.headerTitle} numberOfLines={1}>
+                  {activeList?.name || 'WeShoppy'}
                 </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </Modal>
-
-        <Modal visible={shareModalVisible} transparent animationType="fade">
-          <View style={styles.modalBackdrop}>
-            <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>
-                {t(language, 'shareListTitle', { name: activeList?.name || '' })}
-              </Text>
-              <Text style={styles.modalSub}>
-                {t(language, 'sharedWithCount', {
-                  count: activeList?.memberUids?.length || 1,
-                })}
-              </Text>
-              <TextInput
-                style={styles.authInput}
-                placeholder={t(language, 'shareEmailPlaceholder')}
-                placeholderTextColor="#94A3B8"
-                autoCapitalize="none"
-                keyboardType="email-address"
-                value={shareEmail}
-                onChangeText={setShareEmail}
-              />
-              <View style={styles.modalBtnsRight}>
-                <TouchableOpacity
-                  style={styles.cancelBtn}
-                  onPress={() => setShareModalVisible(false)}
-                >
-                  <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.confirmBtn} onPress={handleShareList}>
-                  <Text style={styles.confirmBtnText}>{t(language, 'share')}</Text>
-                </TouchableOpacity>
+                <Ionicons name="pencil" size={16} color="#94A3B8" />
               </View>
-            </View>
+              <Text style={styles.headerSubtitle}>
+                {filteredItems.filter((i) => !i.checked).length} {t(language, 'remaining')} •{' '}
+                {checkedCount} {t(language, 'picked')}
+                {personFilter
+                  ? ` (${personFilter === '__SELF__' ? t(language, 'me') : personFilter})`
+                  : ''}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.iconHeaderBtn}
+              onPress={() => setGlobalMenuVisible(true)}
+            >
+              <Ionicons name="menu-outline" size={24} color="#FFFFFF" />
+            </TouchableOpacity>
           </View>
-        </Modal>
 
-        <Modal visible={newListModalVisible} transparent animationType="fade">
-          <View style={styles.modalBackdrop}>
-            <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>{t(language, 'newListTitle')}</Text>
-              <TextInput
-                style={styles.authInput}
-                placeholder={t(language, 'newListPlaceholder')}
-                placeholderTextColor="#94A3B8"
-                value={newListName}
-                onChangeText={(txt) => {
-                  setNewListName(txt);
-                  const detected = detectStoreFromListName(txt);
-                  if (detected) setNewListStore(detected);
-                }}
-              />
-
-              <StoreDropdownPicker
-                selectedStoreId={newListStore}
-                onSelectStore={setNewListStore}
-                currentListName={newListName}
-                language={language}
-                onAutoFillName={setNewListName}
-              />
-
-              <View style={styles.modalBtnsRight}>
+          <View style={styles.listsBar}>
+            <FlatList
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              data={lists}
+              keyExtractor={(l) => l.id}
+              renderItem={({ item }) => (
                 <TouchableOpacity
-                  style={styles.cancelBtn}
+                  style={[
+                    styles.listChip,
+                    { flexDirection: 'row', alignItems: 'center', gap: 6 },
+                    item.id === activeListId && styles.listChipActive,
+                  ]}
+                  onPress={() => setActiveListId(item.id)}
+                  onLongPress={() => {
+                    setActiveListId(item.id);
+                    setRenameListInput(item.name);
+                    setEditListStore(item.storeId || null);
+                    setManageListModalVisible(true);
+                  }}
+                >
+                  <StoreLogo storeId={item.storeId} size={18} />
+                  <Text
+                    style={[
+                      styles.listChipText,
+                      item.id === activeListId && styles.listChipTextActive,
+                    ]}
+                  >
+                    {item.name}
+                    {item.memberUids?.length > 1 ? ` (${item.memberUids.length})` : ''}
+                  </Text>
+                </TouchableOpacity>
+              )}
+              ListFooterComponent={
+                <TouchableOpacity
+                  style={styles.newListChip}
                   onPress={() => {
                     setNewListName('');
                     setNewListStore(null);
-                    setNewListModalVisible(false);
+                    setNewListModalVisible(true);
                   }}
                 >
-                  <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
+                  <Ionicons name="add" size={18} color="#0F172A" />
+                  <Text style={styles.newListChipText}>{t(language, 'newList')}</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.confirmBtn} onPress={handleCreateList}>
-                  <Text style={styles.confirmBtnText}>{t(language, 'create')}</Text>
+              }
+            />
+          </View>
+
+          {addPanelOpen && (
+            <View style={styles.inputSection}>
+              <View style={styles.inputSectionHeader}>
+                <Text style={styles.inputSectionTitle}>{t(language, 'addItemTitle')}</Text>
+                <TouchableOpacity
+                  style={styles.closeAddPanelBtn}
+                  onPress={() => setAddPanelOpen(false)}
+                >
+                  <Ionicons name="close" size={18} color="#065F46" />
+                  <Text style={styles.closeAddPanelText}>{t(language, 'close')}</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.inputRow}>
+                <TextInput
+                  style={styles.input}
+                  placeholder={
+                    selectedRecipient
+                      ? `${t(language, 'inputPlaceholder')} (${selectedRecipient})`
+                      : t(language, 'inputPlaceholder')
+                  }
+                  placeholderTextColor="#94A3B8"
+                  value={textInput}
+                  onChangeText={setTextInput}
+                  onSubmitEditing={addManualItem}
+                  autoFocus
+                />
+                <TouchableOpacity style={styles.addBtn} onPress={addManualItem}>
+                  <Ionicons name="add" size={26} color="#FFFFFF" />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.scanInlineBtn}
+                  onPress={() => handleOpenScanner('product')}
+                >
+                  <Ionicons name="barcode-outline" size={22} color="#FFFFFF" />
+                  <Text style={styles.scanInlineBtnText}>Scan</Text>
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.unitBarContent}
+              >
+                <Text style={styles.recipientBarLabel}>{t(language, 'unit')}</Text>
+                {UNIT_OPTIONS.map((u) => {
+                  const isSelected = selectedUnit === u.id;
+                  return (
+                    <TouchableOpacity
+                      key={u.id}
+                      style={[
+                        styles.unitChip,
+                        isSelected && styles.unitChipActive,
+                      ]}
+                      onPress={() => setSelectedUnit(u.id)}
+                    >
+                      <Text
+                        style={[
+                          styles.unitChipText,
+                          isSelected && styles.unitChipTextActive,
+                        ]}
+                      >
+                        {u.id}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              <View style={styles.noteInputRow}>
+                <Ionicons name="chatbubble-ellipses-outline" size={16} color="#94A3B8" />
+                <TextInput
+                  style={styles.noteInputInline}
+                  placeholder={t(language, 'notePlaceholder')}
+                  placeholderTextColor="#94A3B8"
+                  value={newItemNoteInput}
+                  onChangeText={setNewItemNoteInput}
+                  onSubmitEditing={addManualItem}
+                />
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.recipientBarContent}
+              >
+                <Text style={styles.recipientBarLabel}>{t(language, 'forWho')}</Text>
+                <TouchableOpacity
+                  style={[
+                    styles.personChip,
+                    selectedRecipient === ''
+                      ? { backgroundColor: selfColor }
+                      : { borderWidth: 1.5, borderColor: selfColor },
+                  ]}
+                  onPress={() => setSelectedRecipient('')}
+                >
+                  <Text
+                    style={[
+                      styles.personChipText,
+                      selectedRecipient === '' && {
+                        color: getContrastTextColor(selfColor),
+                        fontWeight: 'bold',
+                      },
+                    ]}
+                  >
+                    {t(language, 'me')}
+                  </Text>
+                </TouchableOpacity>
+                {allRecipients.map((person) => {
+                  const pColor = getColorForPerson(person);
+                  const isSelected = selectedRecipient === person;
+                  return (
+                    <TouchableOpacity
+                      key={person}
+                      style={[
+                        styles.personChip,
+                        isSelected
+                          ? { backgroundColor: pColor }
+                          : { borderWidth: 1.5, borderColor: pColor },
+                      ]}
+                      onPress={() => setSelectedRecipient(person)}
+                    >
+                      <Text
+                        style={[
+                          styles.personChipText,
+                          isSelected && {
+                            color: getContrastTextColor(pColor),
+                            fontWeight: 'bold',
+                          },
+                        ]}
+                      >
+                        {person}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+                <TouchableOpacity
+                  style={styles.addPersonChip}
+                  onPress={() => setPeopleManagerVisible(true)}
+                >
+                  <Ionicons name="settings-outline" size={13} color="#4338CA" />
+                  <Text style={styles.addPersonChipText}>{t(language, 'manage')}</Text>
+                </TouchableOpacity>
+              </ScrollView>
+            </View>
+          )}
+
+          <View style={styles.filterBarContainer}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterBarContent}
+            >
+              <Ionicons
+                name="filter-outline"
+                size={15}
+                color="#64748B"
+                style={{ marginRight: 4 }}
+              />
+              <TouchableOpacity
+                style={[
+                  styles.filterChip,
+                  personFilter === '__SELF__'
+                    ? { backgroundColor: selfColor, borderColor: selfColor }
+                    : { borderColor: selfColor, borderWidth: 1.5 },
+                ]}
+                onPress={() => togglePersonFilter('__SELF__')}
+              >
+                <View style={styles.filterChipInner}>
+                  {personFilter !== '__SELF__' && (
+                    <View style={[styles.filterDot, { backgroundColor: selfColor }]} />
+                  )}
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      personFilter === '__SELF__' && {
+                        color: getContrastTextColor(selfColor),
+                        fontWeight: '700',
+                      },
+                    ]}
+                  >
+                    {t(language, 'me')} (
+                    {items.filter((i) => !i.recipient || !i.recipient.trim()).length})
+                  </Text>
+                </View>
+              </TouchableOpacity>
+              {allRecipients.map((person) => {
+                const count = items.filter((i) => (i.recipient || '').trim() === person).length;
+                const isSelected = personFilter === person;
+                const pColor = getColorForPerson(person);
+                return (
+                  <TouchableOpacity
+                    key={person}
+                    style={[
+                      styles.filterChip,
+                      isSelected
+                        ? { backgroundColor: pColor, borderColor: pColor }
+                        : { borderColor: pColor, borderWidth: 1.5 },
+                    ]}
+                    onPress={() => togglePersonFilter(person)}
+                  >
+                    <View style={styles.filterChipInner}>
+                      {!isSelected && (
+                        <View style={[styles.filterDot, { backgroundColor: pColor }]} />
+                      )}
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          isSelected && {
+                            color: getContrastTextColor(pColor),
+                            fontWeight: '700',
+                          },
+                        ]}
+                      >
+                        {person} ({count})
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+
+          <View style={styles.sortToggleBar}>
+            <TouchableOpacity
+              style={[
+                styles.sortToggleBtn,
+                groupMode === 'category' && styles.sortToggleBtnActive,
+              ]}
+              onPress={() => setGroupMode('category')}
+            >
+              <Ionicons
+                name="grid-outline"
+                size={15}
+                color={groupMode === 'category' ? '#FFFFFF' : '#475569'}
+              />
+              <Text
+                style={[
+                  styles.sortToggleText,
+                  groupMode === 'category' && styles.sortToggleTextActive,
+                ]}
+              >
+                {t(language, 'byCategory')}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.sortToggleBtn,
+                groupMode === 'person' && styles.sortToggleBtnActiveIndigo,
+              ]}
+              onPress={() => setGroupMode('person')}
+            >
+              <Ionicons
+                name="people-outline"
+                size={15}
+                color={groupMode === 'person' ? '#FFFFFF' : '#475569'}
+              />
+              <Text
+                style={[
+                  styles.sortToggleText,
+                  groupMode === 'person' && styles.sortToggleTextActive,
+                ]}
+              >
+                {t(language, 'byPerson')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <SectionList
+            sections={sections}
+            keyExtractor={(item) => item.id}
+            renderItem={({ item }) => (
+              <SwipeableItemRow
+                item={item}
+                recipientColor={getColorForPerson((item.recipient || '').trim())}
+                language={language}
+                onCheckPress={handleCheckPress}
+                onPartialPress={(it) => setPickProgressItem(it)}
+                onEditPress={setEditingItem}
+                onChangeQty={changeQuantity}
+                onDelete={deleteItem}
+              />
+            )}
+            renderSectionHeader={({ section }) => (
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionHeaderLeft}>
+                  <Ionicons name={section.icon} size={18} color={section.color} />
+                  <Text style={[styles.sectionTitle, { color: section.color }]}>
+                    {section.displayTitle || getCategoryLabel(section.id, language)}
+                  </Text>
+                  <Text style={styles.sectionCount}>({section.data.length})</Text>
+                </View>
+
+                {section.id === '__PICKED__' && (
+                  <TouchableOpacity
+                    style={styles.sectionClearBtn}
+                    activeOpacity={0.7}
+                    onPress={handleClearChecked}
+                  >
+                    <Ionicons name="trash-outline" size={14} color="#DC2626" />
+                    <Text style={styles.sectionClearBtnText}>{t(language, 'clear')}</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+            contentContainerStyle={styles.listContent}
+            stickySectionHeadersEnabled={false}
+            ListEmptyComponent={
+              <View style={styles.emptyState}>
+                <Ionicons name="cart-outline" size={64} color="#CBD5E1" />
+                <Text style={styles.emptyTitle}>
+                  {personFilter
+                    ? t(language, 'emptyFilterTitle')
+                    : t(language, 'emptyListTitle')}
+                </Text>
+                <Text style={styles.emptySub}>
+                  {personFilter
+                    ? t(language, 'emptyFilterSub')
+                    : t(language, 'emptyListSub')}
+                </Text>
+              </View>
+            }
+          />
+
+          {!addPanelOpen && (
+            <TouchableOpacity
+              style={styles.fabAddButton}
+              activeOpacity={0.85}
+              onPress={() => {
+                if (personFilter === '__SELF__') setSelectedRecipient('');
+                else if (personFilter) setSelectedRecipient(personFilter);
+                setAddPanelOpen(true);
+              }}
+            >
+              <Ionicons name="add" size={22} color="#FFFFFF" />
+              <Text style={styles.fabAddText}>{t(language, 'add')}</Text>
+            </TouchableOpacity>
+          )}
+
+          <View style={styles.bottomContextBar}>
+            {activeList?.storeId && (
+              <TouchableOpacity
+                style={[
+                  styles.bottomActionBtn,
+                  currentListHasCard && styles.bottomActionBtnCardActive,
+                ]}
+                onPress={() => {
+                  setWalletTarget(null);
+                  setScannedCardDraft(null);
+                  setLoyaltyModalVisible(true);
+                }}
+              >
+                <Ionicons
+                  name="barcode-outline"
+                  size={20}
+                  color={currentListHasCard ? '#FFFFFF' : '#34D399'}
+                />
+                <Text
+                  style={[
+                    styles.bottomActionText,
+                    currentListHasCard && { color: '#FFFFFF', fontWeight: 'bold' },
+                  ]}
+                >
+                  {currentListHasCard ? t(language, 'card') : t(language, 'addCard')}
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              style={styles.bottomActionBtn}
+              onPress={() => setShareModalVisible(true)}
+            >
+              <Ionicons name="person-add-outline" size={20} color="#E2E8F0" />
+              <Text style={styles.bottomActionText}>
+                {t(language, 'share')}
+                {isSharedList ? ` (${activeList.memberUids.length})` : ''}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.bottomIconOnlyBtn}
+              onPress={openManageActiveList}
+            >
+              <Ionicons name="settings-outline" size={20} color="#E2E8F0" />
+            </TouchableOpacity>
+          </View>
+
+          <Modal
+            visible={globalMenuVisible}
+            transparent
+            animationType="fade"
+            onRequestClose={() => setGlobalMenuVisible(false)}
+          >
+            <TouchableOpacity
+              style={styles.menuBackdrop}
+              activeOpacity={1}
+              onPress={() => setGlobalMenuVisible(false)}
+            >
+              <View style={styles.globalMenuCard}>
+                <View style={styles.globalMenuHeader}>
+                  <Text style={styles.globalMenuTitle}>{t(language, 'menuTitle')}</Text>
+                  <Text style={styles.globalMenuEmail} numberOfLines={1}>
+                    {user?.isAnonymous ? t(language, 'guestModeStatus') : user?.email}
+                  </Text>
+                </View>
+
+                {user?.isAnonymous && (
+                  <>
+                    <TouchableOpacity
+                      style={styles.globalMenuItem}
+                      onPress={() => {
+                        setGlobalMenuVisible(false);
+                        setLinkingGuestModal(true);
+                      }}
+                    >
+                      <View style={[styles.menuIconCircle, { backgroundColor: '#DCFCE7' }]}>
+                        <Ionicons name="shield-checkmark-outline" size={20} color="#16A34A" />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.globalMenuItemTitle, { color: '#16A34A' }]}>
+                          {t(language, 'saveAccountTitle')}
+                        </Text>
+                        <Text style={styles.globalMenuItemSub}>
+                          {t(language, 'saveAccountSub')}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                    <View style={styles.menuDivider} />
+                  </>
+                )}
+
+                <TouchableOpacity
+                  style={styles.globalMenuItem}
+                  onPress={() => {
+                    setGlobalMenuVisible(false);
+                    setWalletScreenVisible(true);
+                  }}
+                >
+                  <View style={[styles.menuIconCircle, { backgroundColor: '#ECFDF5' }]}>
+                    <Ionicons name="wallet-outline" size={20} color="#059669" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.globalMenuItemTitle}>
+                      {t(language, 'walletTitle')}
+                    </Text>
+                    <Text style={styles.globalMenuItemSub}>
+                      {totalSavedCardsCount} {t(language, 'walletSub')}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.globalMenuItem}
+                  onPress={() => {
+                    setGlobalMenuVisible(false);
+                    setPeopleManagerVisible(true);
+                  }}
+                >
+                  <View style={[styles.menuIconCircle, { backgroundColor: '#EEF2FF' }]}>
+                    <Ionicons name="people-outline" size={20} color="#4338CA" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.globalMenuItemTitle}>
+                      {t(language, 'peopleTitle')}
+                    </Text>
+                    <Text style={styles.globalMenuItemSub}>
+                      {t(language, 'peopleSub')}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                </TouchableOpacity>
+
+                <View style={styles.menuDivider} />
+
+                <View style={styles.languageMenuBox}>
+                  <Text style={styles.languageMenuLabel}>
+                    {t(language, 'languageLabel')}
+                  </Text>
+                  <View style={styles.languageChipsRow}>
+                    {SUPPORTED_LANGUAGES.map((item) => {
+                      const isActive = language === item.code;
+                      return (
+                        <TouchableOpacity
+                          key={item.code}
+                          style={[
+                            styles.langChip,
+                            isActive && styles.langChipActive,
+                          ]}
+                          onPress={async () => {
+                            setLanguage(item.code);
+                            if (user?.uid) {
+                              await setDoc(
+                                doc(db, 'users', user.uid),
+                                { language: item.code },
+                                { merge: true }
+                              );
+                            }
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.langChipText,
+                              isActive && styles.langChipTextActive,
+                            ]}
+                          >
+                            {item.code.toUpperCase()}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View style={styles.menuDivider} />
+
+                {canDebug && (
+                  <>
+                    <TouchableOpacity
+                      style={styles.globalMenuItem}
+                      onPress={async () => {
+                        const nextDebug = !debugMode;
+                        setDebugMode(nextDebug);
+                        if (user?.uid) {
+                          await setDoc(
+                            doc(db, 'users', user.uid),
+                            { debugMode: nextDebug },
+                            { merge: true }
+                          );
+                        }
+                      }}
+                    >
+                      <View
+                        style={[
+                          styles.menuIconCircle,
+                          { backgroundColor: debugMode ? '#FEF3C7' : '#F1F5F9' },
+                        ]}
+                      >
+                        <Ionicons
+                          name="bug-outline"
+                          size={20}
+                          color={debugMode ? '#D97706' : '#64748B'}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.globalMenuItemTitle}>
+                          {t(language, 'debugModeTitle')}
+                        </Text>
+                        <Text style={styles.globalMenuItemSub}>
+                          {debugMode
+                            ? t(language, 'debugModeOn')
+                            : t(language, 'debugModeOff')}
+                        </Text>
+                      </View>
+                      <Ionicons
+                        name={debugMode ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={20}
+                        color={debugMode ? '#10B981' : '#CBD5E1'}
+                      />
+                    </TouchableOpacity>
+
+                    <View style={styles.menuDivider} />
+                  </>
+                )}
+
+                <TouchableOpacity
+                  style={styles.globalMenuItem}
+                  onPress={() => {
+                    setGlobalMenuVisible(false);
+                    if (user?.isAnonymous) {
+                      Alert.alert(
+                        t(language, 'guestLogoutWarningTitle'),
+                        t(language, 'guestLogoutWarningMsg'),
+                        [
+                          { text: t(language, 'cancel'), style: 'cancel' },
+                          {
+                            text: t(language, 'saveAccountTitle'),
+                            onPress: () => setLinkingGuestModal(true),
+                          },
+                          {
+                            text: t(language, 'leaveAnywayBtn'),
+                            style: 'destructive',
+                            onPress: () => signOut(auth),
+                          },
+                        ]
+                      );
+                    } else {
+                      signOut(auth);
+                    }
+                  }}
+                >
+                  <View style={[styles.menuIconCircle, { backgroundColor: '#FEE2E2' }]}>
+                    <Ionicons name="log-out-outline" size={20} color="#DC2626" />
+                  </View>
+                  <Text style={[styles.globalMenuItemTitle, { color: '#DC2626' }]}>
+                    {t(language, 'logout')}
+                  </Text>
+                </TouchableOpacity>
+
+                <Text style={styles.versionFooterText}>
+                  WeShoppy v{appConfig.expo.version}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          </Modal>
+
+          <EditItemModal
+            item={editingItem}
+            categories={safeCategories}
+            allRecipients={allRecipients}
+            language={language}
+            debugMode={canDebug && debugMode}
+            onClose={() => setEditingItem(null)}
+            onSave={handleSaveEditedItem}
+          />
+
+          <PeopleManagerModal
+            visible={peopleManagerVisible}
+            savedRecipients={savedRecipients}
+            recipientColors={recipientColors}
+            items={items}
+            language={language}
+            onClose={() => setPeopleManagerVisible(false)}
+            onAddPerson={async (name, color) => {
+              await saveRecipientName(name, color);
+              setSelectedRecipient(name);
+            }}
+            onRenamePerson={handleRenamePerson}
+            onChangePersonColor={handleChangePersonColor}
+            onDeletePerson={handleDeletePerson}
+            onSelectPerson={setSelectedRecipient}
+          />
+
+          <PickQuantityModal
+            item={activeProgressItem}
+            language={language}
+            onClose={() => setPickProgressItem(null)}
+            onConfirm={updatePickedProgress}
+          />
+
+          <Modal visible={manageListModalVisible} transparent animationType="fade">
+            <View style={styles.modalBackdrop}>
+              <View style={styles.modalCard}>
+                <Text style={styles.modalTitle}>
+                  {t(language, 'manageListTitle')}
+                </Text>
+                <TextInput
+                  style={styles.authInput}
+                  placeholder={t(language, 'listNamePlaceholder')}
+                  placeholderTextColor="#94A3B8"
+                  value={renameListInput}
+                  onChangeText={(txt) => {
+                    setRenameListInput(txt);
+                    const detected = detectStoreFromListName(txt);
+                    if (detected) setEditListStore(detected);
+                  }}
+                />
+
+                <StoreDropdownPicker
+                  selectedStoreId={editListStore}
+                  onSelectStore={setEditListStore}
+                  currentListName={renameListInput}
+                  language={language}
+                  onAutoFillName={setRenameListInput}
+                />
+
+                <View style={styles.modalBtnsRight}>
+                  <TouchableOpacity
+                    style={styles.cancelBtn}
+                    onPress={() => setManageListModalVisible(false)}
+                  >
+                    <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.confirmBtn} onPress={handleRenameList}>
+                    <Text style={styles.confirmBtnText}>{t(language, 'save')}</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <TouchableOpacity style={styles.deleteListFullBtn} onPress={handleDeleteList}>
+                  <Ionicons name="trash-outline" size={17} color="#EF4444" />
+                  <Text style={styles.deleteListBtnText}>
+                    {t(language, 'deleteThisList')}
+                  </Text>
                 </TouchableOpacity>
               </View>
             </View>
-          </View>
-        </Modal>
+          </Modal>
 
-        <Modal visible={linkingGuestModal} animationType="slide">
-          <AuthScreen
-            isLinkingGuest={true}
-            language={language}
-            onCancelLink={() => setLinkingGuestModal(false)}
-          />
-        </Modal>
-      </SafeAreaView>
+          <Modal visible={shareModalVisible} transparent animationType="fade">
+            <View style={styles.modalBackdrop}>
+              <View style={styles.modalCard}>
+                <Text style={styles.modalTitle}>
+                  {t(language, 'shareListTitle', { name: activeList?.name || '' })}
+                </Text>
+                <Text style={styles.modalSub}>
+                  {t(language, 'sharedWithCount', {
+                    count: activeList?.memberUids?.length || 1,
+                  })}
+                </Text>
+                <TextInput
+                  style={styles.authInput}
+                  placeholder={t(language, 'shareEmailPlaceholder')}
+                  placeholderTextColor="#94A3B8"
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  value={shareEmail}
+                  onChangeText={setShareEmail}
+                />
+                <View style={styles.modalBtnsRight}>
+                  <TouchableOpacity
+                    style={styles.cancelBtn}
+                    onPress={() => setShareModalVisible(false)}
+                  >
+                    <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.confirmBtn} onPress={handleShareList}>
+                    <Text style={styles.confirmBtnText}>{t(language, 'share')}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          </Modal>
+
+          <Modal visible={newListModalVisible} transparent animationType="fade">
+            <View style={styles.modalBackdrop}>
+              <View style={styles.modalCard}>
+                <Text style={styles.modalTitle}>{t(language, 'newListTitle')}</Text>
+                <TextInput
+                  style={styles.authInput}
+                  placeholder={t(language, 'newListPlaceholder')}
+                  placeholderTextColor="#94A3B8"
+                  value={newListName}
+                  onChangeText={(txt) => {
+                    setNewListName(txt);
+                    const detected = detectStoreFromListName(txt);
+                    if (detected) setNewListStore(detected);
+                  }}
+                />
+
+                <StoreDropdownPicker
+                  selectedStoreId={newListStore}
+                  onSelectStore={setNewListStore}
+                  currentListName={newListName}
+                  language={language}
+                  onAutoFillName={setNewListName}
+                />
+
+                <View style={styles.modalBtnsRight}>
+                  <TouchableOpacity
+                    style={styles.cancelBtn}
+                    onPress={() => {
+                      setNewListName('');
+                      setNewListStore(null);
+                      setNewListModalVisible(false);
+                    }}
+                  >
+                    <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.confirmBtn} onPress={handleCreateList}>
+                    <Text style={styles.confirmBtnText}>{t(language, 'create')}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          </Modal>
+
+          <Modal visible={linkingGuestModal} animationType="slide">
+            <AuthScreen
+              isLinkingGuest={true}
+              language={language}
+              onCancelLink={() => setLinkingGuestModal(false)}
+            />
+          </Modal>
+        </SafeAreaView>
+      )}
+
+      {/* Global overlays accessible from BOTH Lists screen and WalletScreen */}
+      <ScannerModal
+        visible={scannerVisible}
+        scanned={scanned}
+        loadingProduct={loadingProduct}
+        selectedRecipient={selectedRecipient}
+        scanMode={scannerMode}
+        storeName={cardModalStore?.name || ''}
+        language={language}
+        onBarCodeScanned={handleBarCodeScanned}
+        onClose={() => {
+          setScannerVisible(false);
+          if (scannerMode === 'loyaltyCard') {
+            setLoyaltyModalVisible(true);
+          }
+        }}
+      />
+
+      <LoyaltyCardModal
+        visible={loyaltyModalVisible}
+        storeId={cardModalStoreId}
+        isSharedList={cardModalIsShared}
+        activeCard={activeLoyaltyCard}
+        personalCard={activePersonalCard}
+        scannedDraft={scannedCardDraft}
+        language={language}
+        onClearScannedDraft={() => setScannedCardDraft(null)}
+        onRequestScanCard={() => {
+          setLoyaltyModalVisible(false);
+          handleOpenScanner('loyaltyCard');
+        }}
+        onSaveCard={handleSaveLoyaltyCard}
+        onDeleteCard={handleDeleteLoyaltyCard}
+        onClose={() => {
+          setScannedCardDraft(null);
+          setWalletTarget(null);
+          setLoyaltyModalVisible(false);
+        }}
+      />
     </SafeAreaProvider>
   );
 }
