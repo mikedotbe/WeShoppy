@@ -15,56 +15,57 @@ import {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useCameraPermissions } from 'expo-camera';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { signOut } from 'firebase/auth';
 import {
   collection,
   addDoc,
-  onSnapshot,
-  query,
-  where,
   doc,
   setDoc,
   getDoc,
   updateDoc,
-  deleteDoc,
   arrayUnion,
-  arrayRemove,
   deleteField,
-  serverTimestamp,
   writeBatch,
-  getDocs,
 } from 'firebase/firestore';
 import appConfig from './app.json';
 import { auth, db } from './firebaseConfig';
-import {
-  CATEGORIES_SCHEMA_VERSION,
-  DEFAULT_CATEGORIES,
-  getCategoryLabel,
-} from './src/constants/categories';
-import {
-  PERSON_COLORS,
-  getContrastTextColor,
-} from './src/constants/colors';
+import { DEFAULT_CATEGORIES, getCategoryLabel } from './src/constants/categories';
+import { PERSON_COLORS, getContrastTextColor } from './src/constants/colors';
 import {
   getUnitConfig,
   roundQuantity,
   parseQuickQuantityAndUnit,
 } from './src/constants/units';
+import { detectStoreFromListName, getStoreById } from './src/constants/stores';
 import {
-  detectStoreFromListName,
-  getStoreById,
-} from './src/constants/stores';
-import {
-  detectCategory,
   fetchGenericProductImage,
-  getGenericImageUrl,
   lookupBarcode,
 } from './src/services/productService';
 import { extractOpenFoodFactsNetWeight } from './src/services/unitConversionService';
+import { t } from './src/i18n/translations';
+import useFirestoreSync from './src/hooks/useFirestoreSync';
 import {
-  detectDeviceLanguage,
-  t,
-} from './src/i18n/translations';
+  normalizeRecipientKey,
+  dedupeRecipients,
+  updateUserDoc,
+  savePersonalListColorDoc,
+  loadSharedMembersDocs,
+  saveLoyaltyCardDoc,
+  deleteLoyaltyCardDoc,
+  createListDoc,
+  renameListDoc,
+  deleteListWithItemsDoc,
+  removeMemberDoc,
+  shareListByEmailDoc,
+  toggleListAdminDoc,
+  clearCheckedItemsDoc,
+  resolveCategoryWithMemoryDoc,
+  saveEditedItemDoc,
+  changeItemQuantityDoc,
+  toggleItemCheckedDoc,
+  updateItemPickedProgressDoc,
+  deleteItemDoc,
+} from './src/services/listService';
 import SwipeableItemRow from './src/components/SwipeableItemRow';
 import EditItemModal from './src/components/EditItemModal';
 import PeopleManagerModal from './src/components/PeopleManagerModal';
@@ -80,35 +81,30 @@ import ShareListModal from './src/components/ShareListModal';
 import NewListModal from './src/components/NewListModal';
 import AddItemPanel from './src/components/AddItemPanel';
 
-const normalizeRecipientKey = (name) =>
-  String(name || '').trim().toLowerCase();
-
-const dedupeRecipients = (namesList = []) => {
-  const seen = new Map();
-  namesList.forEach((raw) => {
-    const clean = String(raw || '').trim();
-    if (!clean) return;
-    const key = normalizeRecipientKey(clean);
-    if (!seen.has(key)) {
-      seen.set(key, clean);
-    }
-  });
-  return Array.from(seen.values());
-};
-
 export default function App() {
-  const [user, setUser] = useState(null);
-  const [authLoading, setAuthLoading] = useState(true);
-  const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
-  const [language, setLanguage] = useState(() => detectDeviceLanguage());
-  const [canDebug, setCanDebug] = useState(false);
-  const [debugMode, setDebugMode] = useState(false);
+  const {
+    user,
+    authLoading,
+    categories,
+    language,
+    setLanguage,
+    canDebug,
+    debugMode,
+    setDebugMode,
+    lists,
+    activeListId,
+    setActiveListId,
+    items,
+    recipientsScope,
+    setRecipientsScope,
+    recipientColors,
+    personalLoyaltyCards,
+    listColors,
+    listOrder,
+    setListOrder,
+  } = useFirestoreSync();
+
   const [linkingGuestModal, setLinkingGuestModal] = useState(false);
-
-  const [lists, setLists] = useState([]);
-  const [activeListId, setActiveListId] = useState(null);
-  const [items, setItems] = useState([]);
-
   const [textInput, setTextInput] = useState('');
   const [selectedUnit, setSelectedUnit] = useState('p');
   const [newItemNoteInput, setNewItemNoteInput] = useState('');
@@ -116,12 +112,7 @@ export default function App() {
 
   const [personFilter, setPersonFilter] = useState(null);
   const [groupMode, setGroupMode] = useState('category');
-
-  const [legacyUserRecipients, setLegacyUserRecipients] = useState([]);
-  const [recipientsScope, setRecipientsScope] = useState('global');
-  const [recipientColors, setRecipientColors] = useState({});
   const [selectedRecipient, setSelectedRecipient] = useState('');
-  const [personalLoyaltyCards, setPersonalLoyaltyCards] = useState({});
 
   const [scannerVisible, setScannerVisible] = useState(false);
   const [scannerMode, setScannerMode] = useState('product');
@@ -147,210 +138,11 @@ export default function App() {
   const [manageListModalVisible, setManageListModalVisible] = useState(false);
   const [renameListInput, setRenameListInput] = useState('');
   const [editListStore, setEditListStore] = useState(null);
+  const [editListColor, setEditListColor] = useState(null);
 
   const [editingItem, setEditingItem] = useState(null);
   const [pickProgressItem, setPickProgressItem] = useState(null);
   const [peopleManagerVisible, setPeopleManagerVisible] = useState(false);
-
-  const [listColors, setListColors] = useState({});
-  const [editListColor, setEditListColor] = useState(null);
-
-  const [listOrder, setListOrder] = useState([]);
-
-  useEffect(() => {
-    return onAuthStateChanged(auth, async (currentUser) => {
-      setUser(currentUser);
-      setAuthLoading(false);
-
-      if (currentUser?.uid && currentUser?.email) {
-        const cleanEmail = currentUser.email.toLowerCase().trim();
-        try {
-          await setDoc(
-            doc(db, 'users', currentUser.uid),
-            { email: cleanEmail, updatedAt: serverTimestamp() },
-            { merge: true }
-          );
-
-          const legacySnap = await getDocs(
-            query(collection(db, 'lists'), where('members', 'array-contains', cleanEmail))
-          );
-          for (const listDoc of legacySnap.docs) {
-            const data = listDoc.data();
-            const nextMemberUids = Array.from(
-              new Set([...(data.memberUids || []), currentUser.uid])
-            );
-            const updates = {
-              memberUids: nextMemberUids,
-              members: deleteField(),
-            };
-            if (data.owner === cleanEmail) {
-              updates.ownerUid = currentUser.uid;
-              updates.owner = deleteField();
-            }
-            await updateDoc(doc(db, 'lists', listDoc.id), updates);
-          }
-        } catch (err) {}
-      }
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!user) return;
-    const configRef = doc(db, 'config', 'categories');
-    return onSnapshot(
-      configRef,
-      async (docSnap) => {
-        const data = docSnap.data();
-        if (
-          docSnap.exists() &&
-          Array.isArray(data?.list) &&
-          (data?.version || 1) >= CATEGORIES_SCHEMA_VERSION
-        ) {
-          setCategories(data.list);
-        } else {
-          try {
-            await setDoc(configRef, {
-              version: CATEGORIES_SCHEMA_VERSION,
-              list: DEFAULT_CATEGORIES,
-              updatedAt: serverTimestamp(),
-            });
-            setCategories(DEFAULT_CATEGORIES);
-          } catch (err) {}
-        }
-      },
-      () => {}
-    );
-  }, [user]);
-
-  useEffect(() => {
-    if (!user?.uid) return;
-    return onSnapshot(
-      doc(db, 'users', user.uid),
-      (snap) => {
-        if (snap.exists()) {
-          const data = snap.data();
-          const allowedDebug = Boolean(data.canDebug);
-          setLegacyUserRecipients(Array.isArray(data.recipients) ? data.recipients : []);
-          setRecipientsScope(data.recipientsScope === 'list' ? 'list' : 'global');
-          setRecipientColors(data.recipientColors || {});
-          setListColors(data.listColors || {});
-          setPersonalLoyaltyCards(data.loyaltyCards || {});
-          setCanDebug(allowedDebug);
-          setDebugMode(allowedDebug ? Boolean(data.debugMode) : false);
-          if (data.language && ['fr', 'nl', 'en'].includes(data.language)) {
-            setLanguage(data.language);
-          }
-          setListOrder(Array.isArray(data.listOrder) ? data.listOrder : []);
-        } else {
-          setLegacyUserRecipients([]);
-          setRecipientsScope('global');
-          setRecipientColors({});
-          setListColors({});
-          setPersonalLoyaltyCards({});
-          setCanDebug(false);
-          setDebugMode(false);
-          setListOrder([]);
-        }
-      },
-      () => {}
-    );
-  }, [user]);
-
-  useEffect(() => {
-    if (!user?.uid) {
-      setLists([]);
-      setActiveListId(null);
-      return;
-    }
-
-    const q = query(
-      collection(db, 'lists'),
-      where('memberUids', 'array-contains', user.uid)
-    );
-
-    return onSnapshot(
-      q,
-      async (snapshot) => {
-        const userLists = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-        if (userLists.length === 0) {
-          try {
-            await addDoc(collection(db, 'lists'), {
-              name: 'Home groceries',
-              storeId: null,
-              recipients: [],
-              ownerUid: user.uid,
-              adminUids: [],
-              memberUids: [user.uid],
-              createdAt: serverTimestamp(),
-            });
-          } catch (err) {}
-        } else {
-          setLists(userLists);
-          setActiveListId((prev) =>
-            prev && userLists.some((l) => l.id === prev) ? prev : userLists[0].id
-          );
-        }
-      },
-      () => {}
-    );
-  }, [user]);
-
-  // Migration unique des anciens users/{uid}.recipients vers lists/{activeListId}.recipients
-  useEffect(() => {
-    if (!user?.uid || !activeListId || legacyUserRecipients.length === 0) return;
-    const targetList = lists.find((l) => l.id === activeListId);
-    if (!targetList) return;
-
-    const migrate = async () => {
-      try {
-        const merged = dedupeRecipients([
-          ...(targetList.recipients || []),
-          ...legacyUserRecipients,
-        ]);
-        await updateDoc(doc(db, 'lists', activeListId), {
-          recipients: merged,
-        });
-        await updateDoc(doc(db, 'users', user.uid), {
-          recipients: deleteField(),
-        });
-      } catch (err) {}
-    };
-    migrate();
-  }, [user?.uid, activeListId, legacyUserRecipients, lists]);
-
-  useEffect(() => {
-    if (!activeListId) {
-      setItems([]);
-      return;
-    }
-
-    return onSnapshot(
-      collection(db, 'lists', activeListId, 'items'),
-      (snapshot) => {
-        const loadedItems = snapshot.docs
-          .map((d) => {
-            const data = d.data();
-            const unit = data.unit || 'p';
-            const qty = roundQuantity(data.quantity || getUnitConfig(unit).min);
-            return {
-              id: d.id,
-              unit,
-              quantity: qty,
-              pickedQuantity: roundQuantity(
-                data.pickedQuantity ?? (data.checked ? qty : 0)
-              ),
-              category: 'Autres',
-              recipient: '',
-              note: '',
-              ...data,
-            };
-          })
-          .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
-        setItems(loadedItems);
-      },
-      () => {}
-    );
-  }, [activeListId]);
 
   const activeList = lists.find((l) => l.id === activeListId);
   const isSharedList = (activeList?.memberUids?.length || 1) > 1;
@@ -379,18 +171,10 @@ export default function App() {
     [nextIds[idx], nextIds[targetIdx]] = [nextIds[targetIdx], nextIds[idx]];
 
     setListOrder(nextIds);
-    if (user?.uid) {
-      await setDoc(
-        doc(db, 'users', user.uid),
-        { listOrder: nextIds },
-        { merge: true }
-      );
-    }
+    await updateUserDoc(user?.uid, { listOrder: nextIds });
   };
 
-  const getColorForList = (listId) =>
-    (listId && listColors[listId]) || '#0F172A';
-
+  const getColorForList = (listId) => (listId && listColors[listId]) || '#0F172A';
   const activeListColor = getColorForList(activeListId);
 
   const getListColorSectionLabel = () => {
@@ -408,32 +192,15 @@ export default function App() {
     }
 
     let cancelled = false;
-    const loadMembers = async () => {
-      setLoadingMembers(true);
-      try {
-        const results = await Promise.all(
-          activeList.memberUids.map(async (uid) => {
-            if (uid === user?.uid && user?.email) {
-              return { uid, email: user.email };
-            }
-            try {
-              const snap = await getDoc(doc(db, 'users', uid));
-              return {
-                uid,
-                email: snap.exists() ? snap.data().email || uid : uid,
-              };
-            } catch {
-              return { uid, email: uid };
-            }
-          })
-        );
+    setLoadingMembers(true);
+    loadSharedMembersDocs(activeList.memberUids, user)
+      .then((results) => {
         if (!cancelled) setSharedMembers(results);
-      } finally {
+      })
+      .finally(() => {
         if (!cancelled) setLoadingMembers(false);
-      }
-    };
+      });
 
-    loadMembers();
     return () => {
       cancelled = true;
     };
@@ -489,47 +256,26 @@ export default function App() {
   const handleSaveLoyaltyCard = async (cardData) => {
     if (!cardModalStoreId || !user?.uid) return;
     if (cardModalIsShared && !cardModalCanEdit) return;
-
-    await setDoc(
-      doc(db, 'users', user.uid),
-      {
-        loyaltyCards: {
-          [cardModalStoreId]: {
-            number: String(cardData.number),
-            format: cardData.format,
-            updatedAt: Date.now(),
-          },
-        },
-      },
-      { merge: true }
-    );
-
-    if (cardModalIsShared && cardModalListId) {
-      await updateDoc(doc(db, 'lists', cardModalListId), {
-        loyaltyCard: {
-          number: String(cardData.number),
-          format: cardData.format,
-        },
-      });
-    }
+    await saveLoyaltyCardDoc({
+      uid: user.uid,
+      storeId: cardModalStoreId,
+      isShared: cardModalIsShared,
+      listId: cardModalListId,
+      cardData,
+    });
   };
 
   const handleDeleteLoyaltyCard = async () => {
     if (!cardModalStoreId || !user?.uid) return;
     if (cardModalIsShared && !cardModalCanEdit) return;
-
-    if (cardModalIsShared && cardModalListId) {
-      await updateDoc(doc(db, 'lists', cardModalListId), {
-        loyaltyCard: deleteField(),
-      });
-    } else {
-      await updateDoc(doc(db, 'users', user.uid), {
-        [`loyaltyCards.${cardModalStoreId}`]: deleteField(),
-      });
-    }
+    await deleteLoyaltyCardDoc({
+      uid: user.uid,
+      storeId: cardModalStoreId,
+      isShared: cardModalIsShared,
+      listId: cardModalListId,
+    });
   };
 
-  // Source unique des destinataires : lists/{listId}.recipients (mode Global ou Par liste)
   const scopedRecipients = useMemo(() => {
     if (recipientsScope === 'list') {
       return dedupeRecipients(activeList?.recipients || []);
@@ -537,10 +283,7 @@ export default function App() {
     const allFromLists = lists.flatMap((l) =>
       Array.isArray(l.recipients) ? l.recipients : []
     );
-    return dedupeRecipients([
-      ...(activeList?.recipients || []),
-      ...allFromLists,
-    ]);
+    return dedupeRecipients([...(activeList?.recipients || []), ...allFromLists]);
   }, [recipientsScope, activeList?.recipients, lists]);
 
   const allRecipients = useMemo(() => {
@@ -554,9 +297,7 @@ export default function App() {
     const clean = String(rawName || '').trim();
     if (!clean) return '';
     const key = normalizeRecipientKey(clean);
-    const existing = allRecipients.find(
-      (r) => normalizeRecipientKey(r) === key
-    );
+    const existing = allRecipients.find((r) => normalizeRecipientKey(r) === key);
     return existing || clean;
   };
 
@@ -581,17 +322,14 @@ export default function App() {
 
   const getColorForPerson = (personName) => {
     if (!personName) return selfColor;
-
     const key = normalizeRecipientKey(personName);
 
-    // 1. Couleur personnelle de l'utilisateur
     if (recipientColors[personName]) return recipientColors[personName];
     const personalMatch = Object.entries(recipientColors).find(
       ([k]) => k !== 'self' && normalizeRecipientKey(k) === key
     );
     if (personalMatch) return personalMatch[1];
 
-    // 2. Couleur partagée sur la liste active (définie par le propriétaire)
     const listColorsMap = activeList?.recipientColors || {};
     if (listColorsMap[personName]) return listColorsMap[personName];
     const listMatch = Object.entries(listColorsMap).find(
@@ -599,10 +337,7 @@ export default function App() {
     );
     if (listMatch) return listMatch[1];
 
-    // 3. Fallback palette
-    const idx = allRecipients.findIndex(
-      (r) => normalizeRecipientKey(r) === key
-    );
+    const idx = allRecipients.findIndex((r) => normalizeRecipientKey(r) === key);
     return PERSON_COLORS[(idx >= 0 ? idx + 1 : 1) % PERSON_COLORS.length];
   };
 
@@ -633,9 +368,7 @@ export default function App() {
       return items.filter((i) => !i.recipient || !i.recipient.trim());
     }
     const filterKey = normalizeRecipientKey(personFilter);
-    return items.filter(
-      (i) => normalizeRecipientKey(i.recipient) === filterKey
-    );
+    return items.filter((i) => normalizeRecipientKey(i.recipient) === filterKey);
   }, [items, personFilter]);
 
   const checkedCount = filteredItems.filter((i) => i.checked).length;
@@ -661,10 +394,9 @@ export default function App() {
       const groupsMap = new Map();
       const selfItems = pendingItems.filter((i) => !i.recipient || !i.recipient.trim());
       if (selfItems.length > 0) {
-        const selfLabel = t(language, 'myPersonalShopping');
         groupsMap.set('__SELF_GROUP__', {
           id: '__SELF_GROUP__',
-          displayTitle: selfLabel,
+          displayTitle: t(language, 'myPersonalShopping'),
           icon: 'home-outline',
           color: selfColor,
           data: selfItems,
@@ -736,11 +468,7 @@ export default function App() {
       getColorForPerson(canonical) ||
       PERSON_COLORS[(allRecipients.length + 1) % PERSON_COLORS.length];
 
-    await setDoc(
-      doc(db, 'users', user.uid),
-      { recipientColors: { [canonical]: colorToSave } },
-      { merge: true }
-    );
+    await updateUserDoc(user.uid, { recipientColors: { [canonical]: colorToSave } });
 
     if (activeListId) {
       await setDoc(
@@ -756,11 +484,7 @@ export default function App() {
     const isSelf = personKey === '__SELF__' || personKey === 'self';
     const safeKey = isSelf ? 'self' : resolveCanonicalRecipient(personKey);
 
-    await setDoc(
-      doc(db, 'users', user.uid),
-      { recipientColors: { [safeKey]: newColor } },
-      { merge: true }
-    );
+    await updateUserDoc(user.uid, { recipientColors: { [safeKey]: newColor } });
 
     if (!isSelf && activeListId && isListAdmin) {
       await setDoc(
@@ -785,11 +509,7 @@ export default function App() {
     });
     updatedColors[cleanNew] = preservedColor;
 
-    await setDoc(
-      doc(db, 'users', user.uid),
-      { recipientColors: updatedColors },
-      { merge: true }
-    );
+    await updateUserDoc(user.uid, { recipientColors: updatedColors });
 
     const targetLists =
       recipientsScope === 'global'
@@ -800,9 +520,7 @@ export default function App() {
       const currentRecs = Array.isArray(targetList.recipients)
         ? targetList.recipients
         : [];
-      const hasOld = currentRecs.some(
-        (r) => normalizeRecipientKey(r) === oldKey
-      );
+      const hasOld = currentRecs.some((r) => normalizeRecipientKey(r) === oldKey);
       if (hasOld || targetList.id === activeListId) {
         const nextRecs = dedupeRecipients(
           currentRecs.map((r) =>
@@ -885,9 +603,7 @@ export default function App() {
                 }
               });
               if (Object.keys(colorUpdates).length > 0) {
-                await updateDoc(doc(db, 'users', user.uid), colorUpdates).catch(
-                  () => {}
-                );
+                await updateDoc(doc(db, 'users', user.uid), colorUpdates).catch(() => {});
               }
             }
 
@@ -939,6 +655,7 @@ export default function App() {
     const rawRecipient = payload.recipient ?? targetItem?.recipient ?? '';
     const canonicalRecipient = await ensureRecipientInActiveList(rawRecipient);
 
+    const hasImageProp = Object.prototype.hasOwnProperty.call(payload, 'image');
     const updates = {
       name: cleanName,
       quantity: validQty,
@@ -950,54 +667,19 @@ export default function App() {
       category: payload.category || targetItem?.category || 'Autres',
       recipient: canonicalRecipient,
       note: String(payload.note ?? targetItem?.note ?? '').trim(),
+      ...(hasImageProp ? { image: payload.image } : {}),
     };
 
-    if (Object.prototype.hasOwnProperty.call(payload, 'image')) {
-      updates.image = payload.image;
-    } else if (
-      targetItem &&
-      !targetItem.barcode &&
-      updates.name.toLowerCase() !== targetItem.name.toLowerCase()
-    ) {
-      const localGeneric = getGenericImageUrl(updates.name);
-      if (localGeneric) {
-        updates.image = localGeneric;
-      } else {
-        const fetchedImg = await fetchGenericProductImage(updates.name, language);
-        updates.image = fetchedImg || null;
-      }
-    }
-
     setEditingItem(null);
-    await updateDoc(doc(db, 'lists', activeListId, 'items', targetId), updates);
-
-    try {
-      const cleanKey = updates.name.toLowerCase().trim().replace(/\//g, '-');
-      if (cleanKey) {
-        await setDoc(doc(db, 'lists', activeListId, 'preferences', cleanKey), {
-          category: updates.category,
-          updatedAt: serverTimestamp(),
-        });
-      }
-      if (targetItem?.barcode) {
-        const barcodePrefRef = doc(
-          db,
-          'lists',
-          activeListId,
-          'preferences',
-          `barcode_${targetItem.barcode}`
-        );
-        if (payload.resetBarcodePref) {
-          await deleteDoc(barcodePrefRef);
-        } else {
-          await setDoc(barcodePrefRef, {
-            name: updates.name,
-            category: updates.category,
-            updatedAt: serverTimestamp(),
-          });
-        }
-      }
-    } catch (err) {}
+    await saveEditedItemDoc({
+      activeListId,
+      targetId,
+      targetItem,
+      updates,
+      language,
+      resetBarcodePref: payload.resetBarcodePref,
+      hasImageProp,
+    });
   };
 
   const handleCreateList = async () => {
@@ -1016,35 +698,11 @@ export default function App() {
     }
 
     const finalStoreId = newListStore || detectStoreFromListName(name) || null;
-
-    const docRef = await addDoc(collection(db, 'lists'), {
-      name,
-      storeId: finalStoreId,
-      recipients: [],
-      ownerUid: user.uid,
-      adminUids: [],
-      memberUids: [user.uid],
-      createdAt: serverTimestamp(),
-    });
-    setActiveListId(docRef.id);
+    const newId = await createListDoc({ uid: user.uid, name, storeId: finalStoreId });
+    setActiveListId(newId);
     setNewListName('');
     setNewListStore(null);
     setNewListModalVisible(false);
-  };
-
-  const savePersonalListColor = async (listId, color) => {
-    if (!user?.uid || !listId) return;
-    if (color) {
-      await setDoc(
-        doc(db, 'users', user.uid),
-        { listColors: { [listId]: color } },
-        { merge: true }
-      );
-    } else {
-      await updateDoc(doc(db, 'users', user.uid), {
-        [`listColors.${listId}`]: deleteField(),
-      });
-    }
   };
 
   const handleRenameList = async () => {
@@ -1065,11 +723,8 @@ export default function App() {
       return;
     }
 
-    await updateDoc(doc(db, 'lists', activeListId), {
-      name: trimmed,
-      storeId: editListStore || null,
-    });
-    await savePersonalListColor(activeListId, editListColor);
+    await renameListDoc({ listId: activeListId, name: trimmed, storeId: editListStore });
+    await savePersonalListColorDoc(user?.uid, activeListId, editListColor);
     setManageListModalVisible(false);
   };
 
@@ -1091,17 +746,11 @@ export default function App() {
           text: t(language, 'delete'),
           style: 'destructive',
           onPress: async () => {
-            const targetId = activeListId;
-            const itemsSnap = await getDocs(
-              collection(db, 'lists', targetId, 'items')
-            );
-            const batch = writeBatch(db);
-            itemsSnap.forEach((itemDoc) => batch.delete(itemDoc.ref));
-            batch.delete(doc(db, 'lists', targetId));
-            await batch.commit();
-            if (user?.uid && listColors[targetId]) {
-              await savePersonalListColor(targetId, null).catch(() => {});
-            }
+            await deleteListWithItemsDoc({
+              uid: user?.uid,
+              listId: activeListId,
+              clearPersonalColor: Boolean(listColors[activeListId]),
+            });
             setManageListModalVisible(false);
           },
         },
@@ -1121,21 +770,16 @@ export default function App() {
           style: 'destructive',
           onPress: async () => {
             try {
-              const targetId = activeListId;
-              await updateDoc(doc(db, 'lists', targetId), {
-                memberUids: arrayRemove(user.uid),
-                adminUids: arrayRemove(user.uid),
+              await removeMemberDoc({
+                listId: activeListId,
+                memberUid: user.uid,
+                isSelf: true,
+                clearPersonalColor: Boolean(listColors[activeListId]),
               });
-              if (listColors[targetId]) {
-                await savePersonalListColor(targetId, null).catch(() => {});
-              }
               setManageListModalVisible(false);
               setShareModalVisible(false);
-            } catch (err) {
-              Alert.alert(
-                t(language, 'errorTitle'),
-                t(language, 'removeMemberErrorMsg')
-              );
+            } catch {
+              Alert.alert(t(language, 'errorTitle'), t(language, 'removeMemberErrorMsg'));
             }
           },
         },
@@ -1153,15 +797,11 @@ export default function App() {
         {
           text: t(language, 'clear'),
           style: 'destructive',
-          onPress: async () => {
-            const batch = writeBatch(db);
-            filteredItems
-              .filter((i) => i.checked)
-              .forEach((i) =>
-                batch.delete(doc(db, 'lists', activeListId, 'items', i.id))
-              );
-            await batch.commit();
-          },
+          onPress: () =>
+            clearCheckedItemsDoc(
+              activeListId,
+              filteredItems.filter((i) => i.checked)
+            ),
         },
       ]
     );
@@ -1171,35 +811,22 @@ export default function App() {
     if (!isListAdmin) return;
     const targetEmail = shareEmail.trim().toLowerCase();
     if (!targetEmail || !targetEmail.includes('@') || !activeListId) {
-      Alert.alert(
-        t(language, 'invalidEmailTitle'),
-        t(language, 'invalidEmailMsg')
-      );
+      Alert.alert(t(language, 'invalidEmailTitle'), t(language, 'invalidEmailMsg'));
       return;
     }
 
     try {
-      const userSnap = await getDocs(
-        query(collection(db, 'users'), where('email', '==', targetEmail))
-      );
-      if (userSnap.empty) {
-        Alert.alert(
-          t(language, 'userNotFoundTitle'),
-          t(language, 'userNotFoundMsg')
-        );
+      const res = await shareListByEmailDoc(activeListId, targetEmail);
+      if (!res.ok) {
+        Alert.alert(t(language, 'userNotFoundTitle'), t(language, 'userNotFoundMsg'));
         return;
       }
-
-      const targetUid = userSnap.docs[0].id;
-      await updateDoc(doc(db, 'lists', activeListId), {
-        memberUids: arrayUnion(targetUid),
-      });
       Alert.alert(
         t(language, 'listSharedTitle'),
         t(language, 'listSharedMsg', { email: targetEmail })
       );
       setShareEmail('');
-    } catch (err) {
+    } catch {
       Alert.alert(t(language, 'errorTitle'), t(language, 'shareErrorMsg'));
     }
   };
@@ -1208,12 +835,8 @@ export default function App() {
     if (!activeListId || !isListOwner || !member?.uid || member.uid === user?.uid) return;
     const isCurrentlyAdmin = (activeList?.adminUids || []).includes(member.uid);
     try {
-      await updateDoc(doc(db, 'lists', activeListId), {
-        adminUids: isCurrentlyAdmin
-          ? arrayRemove(member.uid)
-          : arrayUnion(member.uid),
-      });
-    } catch (err) {
+      await toggleListAdminDoc(activeListId, member.uid, isCurrentlyAdmin);
+    } catch {
       Alert.alert(t(language, 'errorTitle'), t(language, 'shareErrorMsg'));
     }
   };
@@ -1234,42 +857,20 @@ export default function App() {
           style: 'destructive',
           onPress: async () => {
             try {
-              const targetId = activeListId;
-              await updateDoc(doc(db, 'lists', targetId), {
-                memberUids: arrayRemove(member.uid),
-                adminUids: arrayRemove(member.uid),
+              await removeMemberDoc({
+                listId: activeListId,
+                memberUid: member.uid,
+                isSelf,
+                clearPersonalColor: Boolean(listColors[activeListId]),
               });
-              if (isSelf) {
-                if (listColors[targetId]) {
-                  await savePersonalListColor(targetId, null).catch(() => {});
-                }
-                setShareModalVisible(false);
-              }
-            } catch (err) {
-              Alert.alert(
-                t(language, 'errorTitle'),
-                t(language, 'removeMemberErrorMsg')
-              );
+              if (isSelf) setShareModalVisible(false);
+            } catch {
+              Alert.alert(t(language, 'errorTitle'), t(language, 'removeMemberErrorMsg'));
             }
           },
         },
       ]
     );
-  };
-
-  const resolveCategoryWithMemory = async (productName, apiTags = []) => {
-    const cleanKey = productName.toLowerCase().trim().replace(/\//g, '-');
-    if (activeListId && cleanKey) {
-      try {
-        const prefSnap = await getDoc(
-          doc(db, 'lists', activeListId, 'preferences', cleanKey)
-        );
-        if (prefSnap.exists()) {
-          return prefSnap.data().category;
-        }
-      } catch (err) {}
-    }
-    return detectCategory(productName, categories, apiTags);
   };
 
   const addManualItem = async () => {
@@ -1303,7 +904,11 @@ export default function App() {
         quantity: roundQuantity((existing.quantity || unitCfg.min) + increment),
       });
     } else {
-      const autoCategory = await resolveCategoryWithMemory(finalName);
+      const autoCategory = await resolveCategoryWithMemoryDoc(
+        activeListId,
+        finalName,
+        categories
+      );
       const authorName = user.email ? user.email.split('@')[0] : t(language, 'me');
       const docRef = await addDoc(collection(db, 'lists', activeListId, 'items'), {
         name: finalName,
@@ -1374,7 +979,12 @@ export default function App() {
         const productName = listBarcodePref?.name || found.name;
         const autoCategory =
           listBarcodePref?.category ||
-          (await resolveCategoryWithMemory(productName, found?.categoriesTags || []));
+          (await resolveCategoryWithMemoryDoc(
+            activeListId,
+            productName,
+            categories,
+            found?.categoriesTags || []
+          ));
         const canonicalRecipient = await ensureRecipientInActiveList(selectedRecipient);
 
         const existing = items.find(
@@ -1422,7 +1032,7 @@ export default function App() {
           [{ text: t(language, 'ok'), onPress: () => setScannerVisible(false) }]
         );
       }
-    } catch (error) {
+    } catch {
       Alert.alert(
         t(language, 'networkErrorTitle'),
         t(language, 'productReadErrorMsg'),
@@ -1431,61 +1041,6 @@ export default function App() {
     } finally {
       setLoadingProduct(false);
     }
-  };
-
-  const changeQuantity = async (item, direction) => {
-    if (!activeListId) return;
-    const unitCfg = getUnitConfig(item.unit || 'p');
-    const currentQty = roundQuantity(item.quantity || unitCfg.min);
-    const nextQty = roundQuantity(currentQty + direction * unitCfg.step);
-    if (nextQty < unitCfg.min) return;
-
-    const currentPicked = roundQuantity(
-      item.pickedQuantity ?? (item.checked ? currentQty : 0)
-    );
-    const nextPicked = roundQuantity(Math.min(currentPicked, nextQty));
-    await updateDoc(doc(db, 'lists', activeListId, 'items', item.id), {
-      quantity: nextQty,
-      pickedQuantity: nextPicked,
-      checked: nextPicked >= nextQty,
-    });
-  };
-
-  const handleCheckPress = async (item) => {
-    if (!activeListId) return;
-    const qty = roundQuantity(item.quantity || 1);
-    const nextChecked = !item.checked;
-    await updateDoc(doc(db, 'lists', activeListId, 'items', item.id), {
-      checked: nextChecked,
-      pickedQuantity: nextChecked ? qty : 0,
-    });
-  };
-
-  const updatePickedProgress = async (
-    item,
-    newPicked,
-    newTotalQty = null,
-    newUnit = null
-  ) => {
-    if (!activeListId || !item) return;
-    const finalUnit = newUnit || item.unit || 'p';
-    const finalQty = roundQuantity(newTotalQty ?? item.quantity ?? 1);
-    const clampedPicked = roundQuantity(
-      Math.max(0, Math.min(finalQty, newPicked))
-    );
-
-    await updateDoc(doc(db, 'lists', activeListId, 'items', item.id), {
-      unit: finalUnit,
-      quantity: finalQty,
-      pickedQuantity: clampedPicked,
-      checked: clampedPicked >= finalQty,
-    });
-    setPickProgressItem(null);
-  };
-
-  const deleteItem = async (itemId) => {
-    if (!activeListId) return;
-    await deleteDoc(doc(db, 'lists', activeListId, 'items', itemId));
   };
 
   const openManageActiveList = () => {
@@ -1543,11 +1098,7 @@ export default function App() {
             setLoyaltyModalVisible(true);
           }}
           onAddNewCardForStore={(storeId) => {
-            setWalletTarget({
-              storeId,
-              isSharedList: false,
-              listId: null,
-            });
+            setWalletTarget({ storeId, isSharedList: false, listId: null });
             setScannedCardDraft(null);
             setLoyaltyModalVisible(true);
           }}
@@ -1580,11 +1131,7 @@ export default function App() {
                   />
                 )}
                 {isListAdmin && (
-                  <Ionicons
-                    name="pencil"
-                    size={16}
-                    color={activeHeaderSubColor}
-                  />
+                  <Ionicons name="pencil" size={16} color={activeHeaderSubColor} />
                 )}
               </View>
               <Text style={[styles.headerSubtitle, { color: activeHeaderSubColor }]}>
@@ -1839,11 +1386,13 @@ export default function App() {
                 item={item}
                 recipientColor={getColorForPerson((item.recipient || '').trim())}
                 language={language}
-                onCheckPress={handleCheckPress}
+                onCheckPress={(it) => activeListId && toggleItemCheckedDoc(activeListId, it)}
                 onPartialPress={(it) => setPickProgressItem(it)}
                 onEditPress={setEditingItem}
-                onChangeQty={changeQuantity}
-                onDelete={deleteItem}
+                onChangeQty={(it, dir) =>
+                  activeListId && changeItemQuantityDoc(activeListId, it, dir)
+                }
+                onDelete={(id) => activeListId && deleteItemDoc(activeListId, id)}
               />
             )}
             renderSectionHeader={({ section }) => (
@@ -1893,10 +1442,7 @@ export default function App() {
 
           {!addPanelOpen && (
             <TouchableOpacity
-              style={[
-                styles.fabAddButton,
-                { backgroundColor: activeListColor },
-              ]}
+              style={[styles.fabAddButton, { backgroundColor: activeListColor }]}
               activeOpacity={0.85}
               onPress={() => {
                 if (personFilter === '__SELF__') setSelectedRecipient('');
@@ -1973,24 +1519,12 @@ export default function App() {
             onOpenPeopleManager={() => setPeopleManagerVisible(true)}
             onChangeLanguage={async (code) => {
               setLanguage(code);
-              if (user?.uid) {
-                await setDoc(
-                  doc(db, 'users', user.uid),
-                  { language: code },
-                  { merge: true }
-                );
-              }
+              await updateUserDoc(user?.uid, { language: code });
             }}
             onToggleDebugMode={async () => {
               const nextDebug = !debugMode;
               setDebugMode(nextDebug);
-              if (user?.uid) {
-                await setDoc(
-                  doc(db, 'users', user.uid),
-                  { debugMode: nextDebug },
-                  { merge: true }
-                );
-              }
+              await updateUserDoc(user?.uid, { debugMode: nextDebug });
             }}
             onLogout={() => signOut(auth)}
           />
@@ -1999,6 +1533,7 @@ export default function App() {
             item={editingItem}
             categories={safeCategories}
             allRecipients={allRecipients}
+            recipientColors={resolvedRecipientColors}
             language={language}
             debugMode={canDebug && debugMode}
             onClose={() => setEditingItem(null)}
@@ -2021,13 +1556,7 @@ export default function App() {
             onChangePersonColor={handleChangePersonColor}
             onChangeRecipientsScope={async (nextScope) => {
               setRecipientsScope(nextScope);
-              if (user?.uid) {
-                await setDoc(
-                  doc(db, 'users', user.uid),
-                  { recipientsScope: nextScope },
-                  { merge: true }
-                );
-              }
+              await updateUserDoc(user?.uid, { recipientsScope: nextScope });
             }}
             onDeletePerson={handleDeletePerson}
             onSelectPerson={setSelectedRecipient}
@@ -2037,7 +1566,17 @@ export default function App() {
             item={activeProgressItem}
             language={language}
             onClose={() => setPickProgressItem(null)}
-            onConfirm={updatePickedProgress}
+            onConfirm={async (item, newPicked, newTotalQty, newUnit) => {
+              if (!activeListId || !item) return;
+              await updateItemPickedProgressDoc(
+                activeListId,
+                item,
+                newPicked,
+                newTotalQty,
+                newUnit
+              );
+              setPickProgressItem(null);
+            }}
           />
 
           <ManageListModal
@@ -2060,7 +1599,7 @@ export default function App() {
               if (isListAdmin) {
                 await handleRenameList();
               } else {
-                await savePersonalListColor(activeListId, editListColor);
+                await savePersonalListColorDoc(user?.uid, activeListId, editListColor);
                 setManageListModalVisible(false);
               }
             }}
@@ -2111,7 +1650,6 @@ export default function App() {
         </SafeAreaView>
       )}
 
-      {/* Global overlays accessible from BOTH Lists screen and WalletScreen */}
       <ScannerModal
         visible={scannerVisible}
         scanned={scanned}

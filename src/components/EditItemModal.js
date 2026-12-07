@@ -15,6 +15,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { getCategoryLabel } from '../constants/categories';
+import { getContrastTextColor } from '../constants/colors';
 import {
   detectCategory,
   getGenericImageUrl,
@@ -22,10 +23,13 @@ import {
 } from '../services/productService';
 import { t } from '../i18n/translations';
 
+const normalizeKey = (val) => String(val || '').trim().toLowerCase();
+
 export default function EditItemModal({
   item,
   categories,
   allRecipients,
+  recipientColors = {},
   language = 'en',
   debugMode = false,
   onClose,
@@ -33,6 +37,7 @@ export default function EditItemModal({
 }) {
   const [name, setName] = useState('');
   const [category, setCategory] = useState('Autres');
+  const [orderedCategories, setOrderedCategories] = useState([]);
   const [recipient, setRecipient] = useState('');
   const [note, setNote] = useState('');
   const [imageUri, setImageUri] = useState(null);
@@ -41,19 +46,26 @@ export default function EditItemModal({
 
   useEffect(() => {
     if (item) {
+      const initialCategory = item.category || 'Autres';
       setName(item.name || '');
-      setCategory(item.category || 'Autres');
+      setCategory(initialCategory);
       setRecipient(item.recipient || '');
       setNote(item.note || '');
       setImageUri(item.image || null);
       setResetting(false);
       setWasReset(false);
+
+      const baseCats = Array.isArray(categories) ? categories : [];
+      const activeCat = baseCats.find((c) => c.id === initialCategory);
+      const otherCats = baseCats.filter((c) => c.id !== initialCategory);
+      setOrderedCategories(activeCat ? [activeCat, ...otherCats] : baseCats);
     }
-  }, [item]);
+  }, [item, categories]);
 
   if (!item) return null;
 
   const hasBarcode = Boolean(item.barcode);
+  const selfColor = recipientColors?.['self'] || '#0F172A';
 
   const resizeToThumbnailBase64 = async (uri) => {
     const manipulated = await ImageManipulator.manipulateAsync(
@@ -278,7 +290,7 @@ export default function EditItemModal({
               showsHorizontalScrollIndicator={false}
               style={styles.chipsScroll}
             >
-              {categories.map((cat) => {
+              {orderedCategories.map((cat) => {
                 const selected = category === cat.id;
                 return (
                   <TouchableOpacity
@@ -326,37 +338,55 @@ export default function EditItemModal({
               style={styles.chipsScroll}
             >
               <TouchableOpacity
-                style={[styles.chip, recipient === '' && styles.chipSelectedDark]}
+                style={[
+                  styles.chip,
+                  recipient === ''
+                    ? { backgroundColor: selfColor, borderColor: selfColor }
+                    : { borderWidth: 1.5, borderColor: selfColor },
+                ]}
                 onPress={() => setRecipient('')}
               >
                 <Text
                   style={[
                     styles.chipText,
-                    recipient === '' && { color: '#FFFFFF', fontWeight: 'bold' },
+                    recipient === '' && {
+                      color: getContrastTextColor(selfColor),
+                      fontWeight: 'bold',
+                    },
                   ]}
                 >
                   {t(language, 'me')}
                 </Text>
               </TouchableOpacity>
-              {allRecipients.map((person) => (
-                <TouchableOpacity
-                  key={person}
-                  style={[
-                    styles.chip,
-                    recipient === person && styles.chipSelectedIndigo,
-                  ]}
-                  onPress={() => setRecipient(person)}
-                >
-                  <Text
+
+              {allRecipients.map((person) => {
+                const pColor = recipientColors?.[person] || '#4338CA';
+                const isSelected = normalizeKey(recipient) === normalizeKey(person);
+                return (
+                  <TouchableOpacity
+                    key={normalizeKey(person)}
                     style={[
-                      styles.chipText,
-                      recipient === person && { color: '#FFFFFF', fontWeight: 'bold' },
+                      styles.chip,
+                      isSelected
+                        ? { backgroundColor: pColor, borderColor: pColor }
+                        : { borderWidth: 1.5, borderColor: pColor },
                     ]}
+                    onPress={() => setRecipient(person)}
                   >
-                    {person}
-                  </Text>
-                </TouchableOpacity>
-              ))}
+                    <Text
+                      style={[
+                        styles.chipText,
+                        isSelected && {
+                          color: getContrastTextColor(pColor),
+                          fontWeight: 'bold',
+                        },
+                      ]}
+                    >
+                      {person}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </ScrollView>
 
             {/* Note / detail */}
@@ -550,8 +580,6 @@ const styles = StyleSheet.create({
     marginRight: 6,
     gap: 5,
   },
-  chipSelectedDark: { backgroundColor: '#0F172A', borderColor: '#0F172A' },
-  chipSelectedIndigo: { backgroundColor: '#4338CA', borderColor: '#4338CA' },
   chipText: { fontSize: 12, fontWeight: '600', color: '#475569' },
   footer: {
     flexDirection: 'row',

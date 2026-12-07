@@ -39,7 +39,7 @@ export default function PeopleManagerModal({
   const [editingOldName, setEditingOldName] = useState(null);
   const [editingNewName, setEditingNewName] = useState('');
 
-  // Color dropdown state: null | '__NEW__' | 'self' | personName
+  // Color picker target: null | '__NEW__' | 'self' | personName
   const [colorDropdownTarget, setColorDropdownTarget] = useState(null);
 
   const getScopeLabel = (key, fallbackFr, fallbackNl, fallbackEn) => {
@@ -69,12 +69,13 @@ export default function PeopleManagerModal({
   };
 
   const handlePickColorFromDropdown = async (hex) => {
-    if (colorDropdownTarget === '__NEW__') {
-      setNewPersonColor(hex);
-    } else if (colorDropdownTarget) {
-      await onChangePersonColor(colorDropdownTarget, hex);
-    }
+    const target = colorDropdownTarget;
     setColorDropdownTarget(null);
+    if (target === '__NEW__') {
+      setNewPersonColor(hex);
+    } else if (target) {
+      await onChangePersonColor(target, hex);
+    }
   };
 
   const selfColor = recipientColors?.['self'] || '#0F172A';
@@ -321,50 +322,54 @@ export default function PeopleManagerModal({
             );
           }}
         />
-
-        {/* Inline color picker overlay (avoids nested Modal issues) */}
-        {Boolean(colorDropdownTarget) && (
-          <View style={styles.dropdownOverlay}>
-            <TouchableOpacity
-              style={StyleSheet.absoluteFill}
-              activeOpacity={1}
-              onPress={() => setColorDropdownTarget(null)}
-            />
-            <View style={styles.dropdownMenuCard}>
-              <Text style={styles.dropdownMenuTitle}>
-                {t(language, 'chooseColorTitle')}
-              </Text>
-              <FlatList
-                data={PERSON_COLOR_OPTIONS}
-                keyExtractor={(item) => item.hex}
-                renderItem={({ item }) => (
-                  <TouchableOpacity
-                    style={styles.dropdownOption}
-                    onPress={() => handlePickColorFromDropdown(item.hex)}
-                  >
-                    <View
-                      style={[styles.optionColorPreview, { backgroundColor: item.hex }]}
-                    >
-                      <Text
-                        style={{
-                          color: getContrastTextColor(item.hex),
-                          fontSize: 11,
-                          fontWeight: 'bold',
-                        }}
-                      >
-                        Aa
-                      </Text>
-                    </View>
-                    <Text style={styles.dropdownOptionLabel}>
-                      {item.labels?.[language] || item.labels?.en}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-              />
-            </View>
-          </View>
-        )}
       </SafeAreaView>
+
+      <Modal
+        visible={Boolean(colorDropdownTarget)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setColorDropdownTarget(null)}
+      >
+        <View style={styles.dropdownOverlay}>
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => setColorDropdownTarget(null)}
+          />
+          <View style={styles.dropdownMenuCard}>
+            <Text style={styles.dropdownMenuTitle}>
+              {t(language, 'chooseColorTitle')}
+            </Text>
+            <FlatList
+              data={PERSON_COLOR_OPTIONS}
+              keyExtractor={(item) => item.hex}
+              renderItem={({ item }) => (
+                <TouchableOpacity
+                  style={styles.dropdownOption}
+                  onPress={() => handlePickColorFromDropdown(item.hex)}
+                >
+                  <View
+                    style={[styles.optionColorPreview, { backgroundColor: item.hex }]}
+                  >
+                    <Text
+                      style={{
+                        color: getContrastTextColor(item.hex),
+                        fontSize: 11,
+                        fontWeight: 'bold',
+                      }}
+                    >
+                      Aa
+                    </Text>
+                  </View>
+                  <Text style={styles.dropdownOptionLabel}>
+                    {item.labels?.[language] || item.labels?.en}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            />
+          </View>
+        </View>
+      </Modal>
     </Modal>
   );
 }
@@ -524,11 +529,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   dropdownOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.55)',
     justifyContent: 'center',
     padding: 28,
-    zIndex: 50,
   },
   dropdownMenuCard: {
     backgroundColor: '#FFFFFF',
