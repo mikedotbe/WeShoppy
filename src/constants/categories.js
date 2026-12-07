@@ -1,10 +1,11 @@
-export const CATEGORIES_SCHEMA_VERSION = 4;
+export const CATEGORIES_SCHEMA_VERSION = 5;
 
 export const DEFAULT_CATEGORIES = [
   {
     id: 'Fruits & Légumes',
     labels: { fr: 'Fruits & Légumes', nl: 'Groenten & Fruit', en: 'Fruits & Vegetables' },
-    icon: 'leaf-outline',
+    icon: 'food-apple-outline',
+    iconSet: 'mci',
     color: '#16A34A',
     offTags: ['fruits-and-vegetables', 'fruits', 'vegetables'],
     words: {
@@ -34,7 +35,8 @@ export const DEFAULT_CATEGORIES = [
   {
     id: 'Frais & Crémerie',
     labels: { fr: 'Frais & Crémerie', nl: 'Zuivel & Eieren', en: 'Dairy & Eggs' },
-    icon: 'snow-outline',
+    icon: 'cheese',
+    iconSet: 'mci',
     color: '#0284C7',
     offTags: ['dairies', 'cheeses', 'milks', 'yogurts', 'eggs', 'margarines', 'plant-based-spreads'],
     words: {
@@ -58,7 +60,8 @@ export const DEFAULT_CATEGORIES = [
   {
     id: 'Viandes',
     labels: { fr: 'Viandes', nl: 'Vlees', en: 'Meat' },
-    icon: 'restaurant-outline',
+    icon: 'food-steak',
+    iconSet: 'mci',
     color: '#DC2626',
     offTags: ['meats', 'poultry', 'beef', 'pork'],
     words: {
@@ -81,7 +84,8 @@ export const DEFAULT_CATEGORIES = [
   {
     id: 'Poissons',
     labels: { fr: 'Poissons', nl: 'Vis & Zeevruchten', en: 'Fish & Seafood' },
-    icon: 'fish-outline',
+    icon: 'fish',
+    iconSet: 'mci',
     color: '#0369A1',
     offTags: ['fishes', 'seafood', 'fish-roes', 'caviar'],
     words: {
@@ -109,7 +113,8 @@ export const DEFAULT_CATEGORIES = [
   {
     id: 'Charcuterie',
     labels: { fr: 'Charcuterie', nl: 'Charcuterie', en: 'Deli Meats' },
-    icon: 'nutrition-outline',
+    icon: 'sausage',
+    iconSet: 'mci',
     color: '#BE185D',
     offTags: ['charcuterie', 'deli-meats', 'hams', 'sausages'],
     words: {
@@ -133,7 +138,8 @@ export const DEFAULT_CATEGORIES = [
   {
     id: 'Boulangerie',
     labels: { fr: 'Boulangerie', nl: 'Bakkerij', en: 'Bakery' },
-    icon: 'cafe-outline',
+    icon: 'baguette',
+    iconSet: 'mci',
     color: '#D97706',
     offTags: ['breads', 'bakery', 'pastries'],
     words: {
@@ -155,6 +161,7 @@ export const DEFAULT_CATEGORIES = [
     id: 'Épicerie',
     labels: { fr: 'Épicerie', nl: 'Kruidenierswaren', en: 'Pantry' },
     icon: 'basket-outline',
+    iconSet: 'mci',
     color: '#7C3AED',
     offTags: ['groceries', 'pasta', 'rices', 'sauces', 'biscuits', 'chocolates', 'cereals'],
     words: {
@@ -181,7 +188,8 @@ export const DEFAULT_CATEGORIES = [
   {
     id: 'Boissons',
     labels: { fr: 'Boissons', nl: 'Dranken', en: 'Beverages' },
-    icon: 'water-outline',
+    icon: 'cup-water',
+    iconSet: 'mci',
     color: '#2563EB',
     offTags: ['beverages', 'boissons', 'waters', 'sodas', 'juices', 'beers', 'wines'],
     words: {
@@ -204,7 +212,8 @@ export const DEFAULT_CATEGORIES = [
   {
     id: 'Hygiène & Maison',
     labels: { fr: 'Hygiène & Maison', nl: 'Hygiëne & Huishouden', en: 'Household & Care' },
-    icon: 'sparkles-outline',
+    icon: 'spray-bottle',
+    iconSet: 'mci',
     color: '#0D9488',
     offTags: ['hygiene', 'cleaning-products', 'laundry-detergents', 'soaps', 'shampoos', 'toothpastes'],
     words: {
@@ -234,7 +243,8 @@ export const DEFAULT_CATEGORIES = [
   {
     id: 'Autres',
     labels: { fr: 'Autres', nl: 'Overige', en: 'Other' },
-    icon: 'pricetag-outline',
+    icon: 'tag-outline',
+    iconSet: 'mci',
     color: '#64748B',
     offTags: [],
     words: { fr: [], nl: [], en: [] },

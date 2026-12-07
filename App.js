@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useCameraPermissions } from 'expo-camera';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   collection,
@@ -44,6 +44,7 @@ import {
 } from './src/constants/categories';
 import {
   PERSON_COLORS,
+  LIST_COLORS,
   getContrastTextColor,
 } from './src/constants/colors';
 import {
@@ -79,6 +80,22 @@ import LoyaltyCardModal from './src/components/LoyaltyCardModal';
 import WalletScreen from './src/components/WalletScreen';
 import AuthScreen from './src/components/AuthScreen';
 
+const normalizeRecipientKey = (name) =>
+  String(name || '').trim().toLowerCase();
+
+const dedupeRecipients = (namesList = []) => {
+  const seen = new Map();
+  namesList.forEach((raw) => {
+    const clean = String(raw || '').trim();
+    if (!clean) return;
+    const key = normalizeRecipientKey(clean);
+    if (!seen.has(key)) {
+      seen.set(key, clean);
+    }
+  });
+  return Array.from(seen.values());
+};
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -100,7 +117,8 @@ export default function App() {
   const [personFilter, setPersonFilter] = useState(null);
   const [groupMode, setGroupMode] = useState('category');
 
-  const [savedRecipients, setSavedRecipients] = useState([]);
+  const [legacyUserRecipients, setLegacyUserRecipients] = useState([]);
+  const [recipientsScope, setRecipientsScope] = useState('global');
   const [recipientColors, setRecipientColors] = useState({});
   const [selectedRecipient, setSelectedRecipient] = useState('');
   const [personalLoyaltyCards, setPersonalLoyaltyCards] = useState({});
@@ -133,6 +151,9 @@ export default function App() {
   const [editingItem, setEditingItem] = useState(null);
   const [pickProgressItem, setPickProgressItem] = useState(null);
   const [peopleManagerVisible, setPeopleManagerVisible] = useState(false);
+
+  const [listColors, setListColors] = useState({});
+  const [editListColor, setEditListColor] = useState(null);
 
   useEffect(() => {
     return onAuthStateChanged(auth, async (currentUser) => {
@@ -207,8 +228,10 @@ export default function App() {
         if (snap.exists()) {
           const data = snap.data();
           const allowedDebug = Boolean(data.canDebug);
-          setSavedRecipients(Array.isArray(data.recipients) ? data.recipients : []);
+          setLegacyUserRecipients(Array.isArray(data.recipients) ? data.recipients : []);
+          setRecipientsScope(data.recipientsScope === 'list' ? 'list' : 'global');
           setRecipientColors(data.recipientColors || {});
+          setListColors(data.listColors || {});
           setPersonalLoyaltyCards(data.loyaltyCards || {});
           setCanDebug(allowedDebug);
           setDebugMode(allowedDebug ? Boolean(data.debugMode) : false);
@@ -216,8 +239,10 @@ export default function App() {
             setLanguage(data.language);
           }
         } else {
-          setSavedRecipients([]);
+          setLegacyUserRecipients([]);
+          setRecipientsScope('global');
           setRecipientColors({});
+          setListColors({});
           setPersonalLoyaltyCards({});
           setCanDebug(false);
           setDebugMode(false);
@@ -248,6 +273,7 @@ export default function App() {
             await addDoc(collection(db, 'lists'), {
               name: 'Home groceries',
               storeId: null,
+              recipients: [],
               ownerUid: user.uid,
               adminUids: [],
               memberUids: [user.uid],
@@ -264,6 +290,29 @@ export default function App() {
       () => {}
     );
   }, [user]);
+
+  // Migration unique des anciens users/{uid}.recipients vers lists/{activeListId}.recipients
+  useEffect(() => {
+    if (!user?.uid || !activeListId || legacyUserRecipients.length === 0) return;
+    const targetList = lists.find((l) => l.id === activeListId);
+    if (!targetList) return;
+
+    const migrate = async () => {
+      try {
+        const merged = dedupeRecipients([
+          ...(targetList.recipients || []),
+          ...legacyUserRecipients,
+        ]);
+        await updateDoc(doc(db, 'lists', activeListId), {
+          recipients: merged,
+        });
+        await updateDoc(doc(db, 'users', user.uid), {
+          recipients: deleteField(),
+        });
+      } catch (err) {}
+    };
+    migrate();
+  }, [user?.uid, activeListId, legacyUserRecipients, lists]);
 
   useEffect(() => {
     if (!activeListId) {
@@ -305,6 +354,27 @@ export default function App() {
   const isListAdmin = Boolean(
     isListOwner || (activeList?.adminUids || []).includes(user?.uid)
   );
+
+  const getColorForList = (listId) =>
+    (listId && listColors[listId]) || '#0F172A';
+
+  const activeListColor = getColorForList(activeListId);
+
+  const getListColorSectionLabel = () => {
+    const translated = t(language, 'listColorLabel');
+    if (translated && translated !== 'listColorLabel') return translated;
+    if (language === 'nl') return 'Kleur van de lijst (persoonlijk)';
+    if (language === 'en') return 'List color (personal)';
+    return 'Couleur de la liste (personnelle)';
+  };
+
+  const getScopeLabel = (key, fallbackFr, fallbackNl, fallbackEn) => {
+    const translated = t(language, key);
+    if (translated && translated !== key) return translated;
+    if (language === 'nl') return fallbackNl;
+    if (language === 'en') return fallbackEn;
+    return fallbackFr;
+  };
 
   useEffect(() => {
     if (!shareModalVisible || !activeList?.memberUids?.length) {
@@ -434,25 +504,83 @@ export default function App() {
     }
   };
 
+  // Source unique des destinataires : lists/{listId}.recipients (mode Global ou Par liste)
+  const scopedRecipients = useMemo(() => {
+    if (recipientsScope === 'list') {
+      return dedupeRecipients(activeList?.recipients || []);
+    }
+    const allFromLists = lists.flatMap((l) =>
+      Array.isArray(l.recipients) ? l.recipients : []
+    );
+    return dedupeRecipients([
+      ...(activeList?.recipients || []),
+      ...allFromLists,
+    ]);
+  }, [recipientsScope, activeList?.recipients, lists]);
+
   const allRecipients = useMemo(() => {
-    const set = new Set(savedRecipients);
-    items.forEach((i) => {
-      if (i.recipient && i.recipient.trim()) set.add(i.recipient.trim());
-    });
-    return Array.from(set);
-  }, [savedRecipients, items]);
+    const itemRecipients = items
+      .map((i) => i.recipient)
+      .filter((r) => r && r.trim());
+    return dedupeRecipients([...scopedRecipients, ...itemRecipients]);
+  }, [scopedRecipients, items]);
+
+  const resolveCanonicalRecipient = (rawName) => {
+    const clean = String(rawName || '').trim();
+    if (!clean) return '';
+    const key = normalizeRecipientKey(clean);
+    const existing = allRecipients.find(
+      (r) => normalizeRecipientKey(r) === key
+    );
+    return existing || clean;
+  };
+
+  const ensureRecipientInActiveList = async (rawName) => {
+    const canonical = resolveCanonicalRecipient(rawName);
+    if (!canonical || !activeListId) return canonical;
+    const currentListRecipients = Array.isArray(activeList?.recipients)
+      ? activeList.recipients
+      : [];
+    const alreadyInList = currentListRecipients.some(
+      (r) => normalizeRecipientKey(r) === normalizeRecipientKey(canonical)
+    );
+    if (!alreadyInList) {
+      await updateDoc(doc(db, 'lists', activeListId), {
+        recipients: arrayUnion(canonical),
+      }).catch(() => {});
+    }
+    return canonical;
+  };
 
   const selfColor = recipientColors['self'] || '#0F172A';
 
   const getColorForPerson = (personName) => {
     if (!personName) return selfColor;
     if (recipientColors[personName]) return recipientColors[personName];
-    const idx = allRecipients.indexOf(personName);
+
+    const key = normalizeRecipientKey(personName);
+    const matchedColorEntry = Object.entries(recipientColors).find(
+      ([k]) => k !== 'self' && normalizeRecipientKey(k) === key
+    );
+    if (matchedColorEntry) return matchedColorEntry[1];
+
+    const idx = allRecipients.findIndex(
+      (r) => normalizeRecipientKey(r) === key
+    );
     return PERSON_COLORS[(idx >= 0 ? idx + 1 : 1) % PERSON_COLORS.length];
   };
 
   const togglePersonFilter = (filterKey) => {
-    setPersonFilter((prev) => (prev === filterKey ? null : filterKey));
+    setPersonFilter((prev) => {
+      if (filterKey === '__SELF__') {
+        return prev === '__SELF__' ? null : '__SELF__';
+      }
+      return prev &&
+        prev !== '__SELF__' &&
+        normalizeRecipientKey(prev) === normalizeRecipientKey(filterKey)
+        ? null
+        : filterKey;
+    });
   };
 
   const filteredItems = useMemo(() => {
@@ -460,7 +588,10 @@ export default function App() {
     if (personFilter === '__SELF__') {
       return items.filter((i) => !i.recipient || !i.recipient.trim());
     }
-    return items.filter((i) => (i.recipient || '').trim() === personFilter);
+    const filterKey = normalizeRecipientKey(personFilter);
+    return items.filter(
+      (i) => normalizeRecipientKey(i.recipient) === filterKey
+    );
   }, [items, personFilter]);
 
   const checkedCount = filteredItems.filter((i) => i.checked).length;
@@ -497,18 +628,19 @@ export default function App() {
       }
 
       pendingItems.forEach((item) => {
-        const person = (item.recipient || '').trim();
-        if (!person) return;
-        if (!groupsMap.has(person)) {
-          groupsMap.set(person, {
-            id: `person_${person}`,
-            displayTitle: `${t(language, 'forPerson')} ${person}`,
+        const canonicalPerson = resolveCanonicalRecipient(item.recipient);
+        if (!canonicalPerson) return;
+        const personKey = normalizeRecipientKey(canonicalPerson);
+        if (!groupsMap.has(personKey)) {
+          groupsMap.set(personKey, {
+            id: `person_${personKey}`,
+            displayTitle: `${t(language, 'forPerson')} ${canonicalPerson}`,
             icon: 'person-circle-outline',
-            color: getColorForPerson(person),
+            color: getColorForPerson(canonicalPerson),
             data: [],
           });
         }
-        groupsMap.get(person).data.push(item);
+        groupsMap.get(personKey).data.push(item);
       });
 
       resultSections = Array.from(groupsMap.values());
@@ -549,21 +681,21 @@ export default function App() {
     }
 
     return resultSections;
-  }, [filteredItems, safeCategories, groupMode, recipientColors, language]);
+  }, [filteredItems, safeCategories, groupMode, recipientColors, language, allRecipients]);
 
   const saveRecipientName = async (name, chosenColor = null) => {
-    const clean = name.trim();
-    if (!clean || !user?.uid) return;
+    const canonical = await ensureRecipientInActiveList(name);
+    if (!canonical || !user?.uid) return;
+
     const colorToSave =
       chosenColor ||
-      recipientColors[clean] ||
-      PERSON_COLORS[(savedRecipients.length + 1) % PERSON_COLORS.length];
+      getColorForPerson(canonical) ||
+      PERSON_COLORS[(allRecipients.length + 1) % PERSON_COLORS.length];
 
     await setDoc(
       doc(db, 'users', user.uid),
       {
-        recipients: arrayUnion(clean),
-        recipientColors: { [clean]: colorToSave },
+        recipientColors: { [canonical]: colorToSave },
       },
       { merge: true }
     );
@@ -571,7 +703,8 @@ export default function App() {
 
   const handleChangePersonColor = async (personKey, newColor) => {
     if (!user?.uid) return;
-    const safeKey = personKey === '__SELF__' ? 'self' : personKey;
+    const safeKey =
+      personKey === '__SELF__' ? 'self' : resolveCanonicalRecipient(personKey);
     await setDoc(
       doc(db, 'users', user.uid),
       { recipientColors: { [safeKey]: newColor } },
@@ -580,36 +713,83 @@ export default function App() {
   };
 
   const handleRenamePerson = async (oldClean, newClean) => {
-    const updatedList = savedRecipients.map((p) => (p === oldClean ? newClean : p));
-    if (!updatedList.includes(newClean)) updatedList.push(newClean);
+    const cleanNew = String(newClean || '').trim();
+    if (!cleanNew || !user?.uid) return;
+    const oldKey = normalizeRecipientKey(oldClean);
 
-    const preservedColor = recipientColors[oldClean] || PERSON_COLORS[1];
-    const updatedColors = { ...recipientColors, [newClean]: preservedColor };
-    if (oldClean !== newClean) delete updatedColors[oldClean];
+    const preservedColor = getColorForPerson(oldClean) || PERSON_COLORS[1];
+    const updatedColors = { ...recipientColors };
+    Object.keys(updatedColors).forEach((k) => {
+      if (k !== 'self' && normalizeRecipientKey(k) === oldKey) {
+        delete updatedColors[k];
+      }
+    });
+    updatedColors[cleanNew] = preservedColor;
 
     await setDoc(
       doc(db, 'users', user.uid),
-      { recipients: updatedList, recipientColors: updatedColors },
+      { recipientColors: updatedColors },
       { merge: true }
     );
+
+    const targetLists =
+      recipientsScope === 'global'
+        ? lists
+        : lists.filter((l) => l.id === activeListId);
+
+    for (const targetList of targetLists) {
+      const currentRecs = Array.isArray(targetList.recipients)
+        ? targetList.recipients
+        : [];
+      const hasOld = currentRecs.some(
+        (r) => normalizeRecipientKey(r) === oldKey
+      );
+      if (hasOld || targetList.id === activeListId) {
+        const nextRecs = dedupeRecipients(
+          currentRecs.map((r) =>
+            normalizeRecipientKey(r) === oldKey ? cleanNew : r
+          )
+        );
+        if (
+          targetList.id === activeListId &&
+          !nextRecs.some(
+            (r) => normalizeRecipientKey(r) === normalizeRecipientKey(cleanNew)
+          )
+        ) {
+          nextRecs.push(cleanNew);
+        }
+        await updateDoc(doc(db, 'lists', targetList.id), {
+          recipients: nextRecs,
+        }).catch(() => {});
+      }
+    }
 
     if (activeListId) {
       const batch = writeBatch(db);
       items
-        .filter((i) => i.recipient === oldClean)
+        .filter((i) => normalizeRecipientKey(i.recipient) === oldKey)
         .forEach((i) => {
           batch.update(doc(db, 'lists', activeListId, 'items', i.id), {
-            recipient: newClean,
+            recipient: cleanNew,
           });
         });
       await batch.commit();
     }
 
-    if (selectedRecipient === oldClean) setSelectedRecipient(newClean);
-    if (personFilter === oldClean) setPersonFilter(newClean);
+    if (normalizeRecipientKey(selectedRecipient) === oldKey) {
+      setSelectedRecipient(cleanNew);
+    }
+    if (
+      personFilter &&
+      personFilter !== '__SELF__' &&
+      normalizeRecipientKey(personFilter) === oldKey
+    ) {
+      setPersonFilter(cleanNew);
+    }
   };
 
   const handleDeletePerson = (personName) => {
+    const targetKey = normalizeRecipientKey(personName);
     Alert.alert(
       t(language, 'deletePersonTitle'),
       t(language, 'deletePersonConfirm', { name: personName }),
@@ -619,12 +799,49 @@ export default function App() {
           text: t(language, 'delete'),
           style: 'destructive',
           onPress: async () => {
-            await updateDoc(doc(db, 'users', user.uid), {
-              recipients: arrayRemove(personName),
-              [`recipientColors.${personName}`]: deleteField(),
-            });
-            if (selectedRecipient === personName) setSelectedRecipient('');
-            if (personFilter === personName) setPersonFilter(null);
+            const targetLists =
+              recipientsScope === 'global'
+                ? lists
+                : lists.filter((l) => l.id === activeListId);
+
+            for (const targetList of targetLists) {
+              const currentRecs = Array.isArray(targetList.recipients)
+                ? targetList.recipients
+                : [];
+              const filteredRecs = currentRecs.filter(
+                (r) => normalizeRecipientKey(r) !== targetKey
+              );
+              if (filteredRecs.length !== currentRecs.length) {
+                await updateDoc(doc(db, 'lists', targetList.id), {
+                  recipients: filteredRecs,
+                }).catch(() => {});
+              }
+            }
+
+            if (user?.uid) {
+              const colorUpdates = {};
+              Object.keys(recipientColors).forEach((k) => {
+                if (k !== 'self' && normalizeRecipientKey(k) === targetKey) {
+                  colorUpdates[`recipientColors.${k}`] = deleteField();
+                }
+              });
+              if (Object.keys(colorUpdates).length > 0) {
+                await updateDoc(doc(db, 'users', user.uid), colorUpdates).catch(
+                  () => {}
+                );
+              }
+            }
+
+            if (normalizeRecipientKey(selectedRecipient) === targetKey) {
+              setSelectedRecipient('');
+            }
+            if (
+              personFilter &&
+              personFilter !== '__SELF__' &&
+              normalizeRecipientKey(personFilter) === targetKey
+            ) {
+              setPersonFilter(null);
+            }
           },
         },
       ]
@@ -660,6 +877,9 @@ export default function App() {
     const validUnitWeight =
       !isNaN(parsedWeight) && parsedWeight > 0 ? parsedWeight : null;
 
+    const rawRecipient = payload.recipient ?? targetItem?.recipient ?? '';
+    const canonicalRecipient = await ensureRecipientInActiveList(rawRecipient);
+
     const updates = {
       name: cleanName,
       quantity: validQty,
@@ -669,7 +889,7 @@ export default function App() {
         ? payload.unitWeightType || targetItem?.unitWeightType || 'g'
         : null,
       category: payload.category || targetItem?.category || 'Autres',
-      recipient: payload.recipient ?? targetItem?.recipient ?? '',
+      recipient: canonicalRecipient,
       note: String(payload.note ?? targetItem?.note ?? '').trim(),
     };
 
@@ -741,6 +961,7 @@ export default function App() {
     const docRef = await addDoc(collection(db, 'lists'), {
       name,
       storeId: finalStoreId,
+      recipients: [],
       ownerUid: user.uid,
       adminUids: [],
       memberUids: [user.uid],
@@ -750,6 +971,21 @@ export default function App() {
     setNewListName('');
     setNewListStore(null);
     setNewListModalVisible(false);
+  };
+
+  const savePersonalListColor = async (listId, color) => {
+    if (!user?.uid || !listId) return;
+    if (color) {
+      await setDoc(
+        doc(db, 'users', user.uid),
+        { listColors: { [listId]: color } },
+        { merge: true }
+      );
+    } else {
+      await updateDoc(doc(db, 'users', user.uid), {
+        [`listColors.${listId}`]: deleteField(),
+      });
+    }
   };
 
   const handleRenameList = async () => {
@@ -774,6 +1010,7 @@ export default function App() {
       name: trimmed,
       storeId: editListStore || null,
     });
+    await savePersonalListColor(activeListId, editListColor);
     setManageListModalVisible(false);
   };
 
@@ -795,13 +1032,17 @@ export default function App() {
           text: t(language, 'delete'),
           style: 'destructive',
           onPress: async () => {
+            const targetId = activeListId;
             const itemsSnap = await getDocs(
-              collection(db, 'lists', activeListId, 'items')
+              collection(db, 'lists', targetId, 'items')
             );
             const batch = writeBatch(db);
             itemsSnap.forEach((itemDoc) => batch.delete(itemDoc.ref));
-            batch.delete(doc(db, 'lists', activeListId));
+            batch.delete(doc(db, 'lists', targetId));
             await batch.commit();
+            if (user?.uid && listColors[targetId]) {
+              await savePersonalListColor(targetId, null).catch(() => {});
+            }
             setManageListModalVisible(false);
           },
         },
@@ -821,10 +1062,14 @@ export default function App() {
           style: 'destructive',
           onPress: async () => {
             try {
-              await updateDoc(doc(db, 'lists', activeListId), {
+              const targetId = activeListId;
+              await updateDoc(doc(db, 'lists', targetId), {
                 memberUids: arrayRemove(user.uid),
                 adminUids: arrayRemove(user.uid),
               });
+              if (listColors[targetId]) {
+                await savePersonalListColor(targetId, null).catch(() => {});
+              }
               setManageListModalVisible(false);
               setShareModalVisible(false);
             } catch (err) {
@@ -930,11 +1175,17 @@ export default function App() {
           style: 'destructive',
           onPress: async () => {
             try {
-              await updateDoc(doc(db, 'lists', activeListId), {
+              const targetId = activeListId;
+              await updateDoc(doc(db, 'lists', targetId), {
                 memberUids: arrayRemove(member.uid),
                 adminUids: arrayRemove(member.uid),
               });
-              if (isSelf) setShareModalVisible(false);
+              if (isSelf) {
+                if (listColors[targetId]) {
+                  await savePersonalListColor(targetId, null).catch(() => {});
+                }
+                setShareModalVisible(false);
+              }
             } catch (err) {
               Alert.alert(
                 t(language, 'errorTitle'),
@@ -972,13 +1223,14 @@ export default function App() {
     const finalUnit = parsed.unit;
     const unitCfg = getUnitConfig(finalUnit);
     const initialQty = parsed.quantity ?? unitCfg.min;
+    const canonicalRecipient = await ensureRecipientInActiveList(selectedRecipient);
 
     const existing = items.find(
       (i) =>
         !i.checked &&
         i.name.toLowerCase() === finalName.toLowerCase() &&
         (i.unit || 'p') === finalUnit &&
-        (i.recipient || '') === selectedRecipient &&
+        normalizeRecipientKey(i.recipient) === normalizeRecipientKey(canonicalRecipient) &&
         !trimmedNote
     );
 
@@ -1002,7 +1254,7 @@ export default function App() {
         unit: finalUnit,
         pickedQuantity: 0,
         category: autoCategory,
-        recipient: selectedRecipient,
+        recipient: canonicalRecipient,
         note: trimmedNote,
         checked: false,
         createdAtMs: Date.now(),
@@ -1064,11 +1316,13 @@ export default function App() {
         const autoCategory =
           listBarcodePref?.category ||
           (await resolveCategoryWithMemory(productName, found?.categoriesTags || []));
+        const canonicalRecipient = await ensureRecipientInActiveList(selectedRecipient);
 
         const existing = items.find(
           (i) =>
             !i.checked &&
-            (i.recipient || '') === selectedRecipient &&
+            normalizeRecipientKey(i.recipient) ===
+              normalizeRecipientKey(canonicalRecipient) &&
             !trimmedNote &&
             (i.barcode === data || i.name.toLowerCase() === productName.toLowerCase())
         );
@@ -1094,7 +1348,7 @@ export default function App() {
             unitWeightType: netWeight?.unit || null,
             pickedQuantity: 0,
             category: autoCategory,
-            recipient: selectedRecipient,
+            recipient: canonicalRecipient,
             note: trimmedNote,
             checked: false,
             createdAtMs: Date.now(),
@@ -1179,6 +1433,7 @@ export default function App() {
     if (!activeList) return;
     setRenameListInput(activeList.name);
     setEditListStore(activeList.storeId || null);
+    setEditListColor(listColors[activeList.id] || null);
     setManageListModalVisible(true);
   };
 
@@ -1203,9 +1458,15 @@ export default function App() {
     ? items.find((i) => i.id === pickProgressItem.id) || pickProgressItem
     : null;
 
+  const activeHeaderTextColor = getContrastTextColor(activeListColor);
+  const activeHeaderSubColor =
+    activeHeaderTextColor === '#FFFFFF'
+      ? 'rgba(255, 255, 255, 0.75)'
+      : 'rgba(15, 23, 42, 0.72)';
+
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle="light-content" backgroundColor="#0F172A" />
+      <StatusBar barStyle="light-content" backgroundColor={activeListColor} />
 
       {walletScreenVisible ? (
         <WalletScreen
@@ -1239,22 +1500,35 @@ export default function App() {
         />
       ) : (
         <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
-          <View style={styles.header}>
+          <View style={[styles.header, { backgroundColor: activeListColor }]}>
             <TouchableOpacity
               style={{ flex: 1, paddingRight: 10 }}
               onPress={openManageActiveList}
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <StoreLogo storeId={activeList?.storeId} size={28} />
-                <Text style={styles.headerTitle} numberOfLines={1}>
+                <Text
+                  style={[styles.headerTitle, { color: activeHeaderTextColor }]}
+                  numberOfLines={1}
+                >
                   {activeList?.name || 'WeShoppy'}
                 </Text>
                 {activeList && !isListOwner && (
-                  <Ionicons name="people" size={18} color="#34D399" />
+                  <Ionicons
+                    name="people"
+                    size={18}
+                    color={activeHeaderTextColor === '#FFFFFF' ? '#34D399' : '#059669'}
+                  />
                 )}
-                {isListAdmin && <Ionicons name="pencil" size={16} color="#94A3B8" />}
+                {isListAdmin && (
+                  <Ionicons
+                    name="pencil"
+                    size={16}
+                    color={activeHeaderSubColor}
+                  />
+                )}
               </View>
-              <Text style={styles.headerSubtitle}>
+              <Text style={[styles.headerSubtitle, { color: activeHeaderSubColor }]}>
                 {filteredItems.filter((i) => !i.checked).length} {t(language, 'remaining')} •{' '}
                 {checkedCount} {t(language, 'picked')}
                 {personFilter
@@ -1264,10 +1538,13 @@ export default function App() {
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.iconHeaderBtn}
+              style={[
+                styles.iconHeaderBtn,
+                { backgroundColor: 'rgba(15, 23, 42, 0.28)' },
+              ]}
               onPress={() => setGlobalMenuVisible(true)}
             >
-              <Ionicons name="menu-outline" size={24} color="#FFFFFF" />
+              <Ionicons name="menu-outline" size={24} color={activeHeaderTextColor} />
             </TouchableOpacity>
           </View>
 
@@ -1280,18 +1557,25 @@ export default function App() {
               renderItem={({ item }) => {
                 const isActive = item.id === activeListId;
                 const isInvited = Boolean(item.ownerUid && item.ownerUid !== user?.uid);
+                const itemColor = getColorForList(item.id);
+                const isCustomColor = Boolean(listColors[item.id]);
+                const activeChipTextColor = getContrastTextColor(itemColor);
+
                 return (
                   <TouchableOpacity
                     style={[
                       styles.listChip,
                       { flexDirection: 'row', alignItems: 'center', gap: 6 },
-                      isActive && styles.listChipActive,
+                      isActive
+                        ? { backgroundColor: itemColor }
+                        : isCustomColor && { borderWidth: 1.5, borderColor: itemColor },
                     ]}
                     onPress={() => setActiveListId(item.id)}
                     onLongPress={() => {
                       setActiveListId(item.id);
                       setRenameListInput(item.name);
                       setEditListStore(item.storeId || null);
+                      setEditListColor(listColors[item.id] || null);
                       setManageListModalVisible(true);
                     }}
                   >
@@ -1300,13 +1584,22 @@ export default function App() {
                       <Ionicons
                         name="people"
                         size={14}
-                        color={isActive ? '#34D399' : '#059669'}
+                        color={
+                          isActive
+                            ? activeChipTextColor === '#FFFFFF'
+                              ? '#34D399'
+                              : '#059669'
+                            : '#059669'
+                        }
                       />
                     )}
                     <Text
                       style={[
                         styles.listChipText,
-                        isActive && styles.listChipTextActive,
+                        isActive && {
+                          color: activeChipTextColor,
+                          fontWeight: '700',
+                        },
                       ]}
                     >
                       {item.name}
@@ -1441,10 +1734,12 @@ export default function App() {
                 </TouchableOpacity>
                 {allRecipients.map((person) => {
                   const pColor = getColorForPerson(person);
-                  const isSelected = selectedRecipient === person;
+                  const isSelected =
+                    normalizeRecipientKey(selectedRecipient) ===
+                    normalizeRecipientKey(person);
                   return (
                     <TouchableOpacity
-                      key={person}
+                      key={normalizeRecipientKey(person)}
                       style={[
                         styles.personChip,
                         isSelected
@@ -1518,12 +1813,18 @@ export default function App() {
                 </View>
               </TouchableOpacity>
               {allRecipients.map((person) => {
-                const count = items.filter((i) => (i.recipient || '').trim() === person).length;
-                const isSelected = personFilter === person;
+                const personKey = normalizeRecipientKey(person);
+                const count = items.filter(
+                  (i) => normalizeRecipientKey(i.recipient) === personKey
+                ).length;
+                const isSelected =
+                  personFilter &&
+                  personFilter !== '__SELF__' &&
+                  normalizeRecipientKey(personFilter) === personKey;
                 const pColor = getColorForPerson(person);
                 return (
                   <TouchableOpacity
-                    key={person}
+                    key={personKey}
                     style={[
                       styles.filterChip,
                       isSelected
@@ -1615,27 +1916,31 @@ export default function App() {
               />
             )}
             renderSectionHeader={({ section }) => (
-              <View style={styles.sectionHeader}>
-                <View style={styles.sectionHeaderLeft}>
-                  <Ionicons name={section.icon} size={18} color={section.color} />
-                  <Text style={[styles.sectionTitle, { color: section.color }]}>
-                    {section.displayTitle || getCategoryLabel(section.id, language)}
-                  </Text>
-                  <Text style={styles.sectionCount}>({section.data.length})</Text>
-                </View>
+  <View style={styles.sectionHeader}>
+    <View style={styles.sectionHeaderLeft}>
+      {section.iconSet === 'mci' ? (
+        <MaterialCommunityIcons name={section.icon} size={19} color={section.color} />
+      ) : (
+        <Ionicons name={section.icon} size={18} color={section.color} />
+      )}
+      <Text style={[styles.sectionTitle, { color: section.color }]}>
+        {section.displayTitle || getCategoryLabel(section.id, language)}
+      </Text>
+      <Text style={styles.sectionCount}>({section.data.length})</Text>
+    </View>
 
-                {section.id === '__PICKED__' && (
-                  <TouchableOpacity
-                    style={styles.sectionClearBtn}
-                    activeOpacity={0.7}
-                    onPress={handleClearChecked}
-                  >
-                    <Ionicons name="trash-outline" size={14} color="#DC2626" />
-                    <Text style={styles.sectionClearBtnText}>{t(language, 'clear')}</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            )}
+    {section.id === '__PICKED__' && (
+      <TouchableOpacity
+        style={styles.sectionClearBtn}
+        activeOpacity={0.7}
+        onPress={handleClearChecked}
+      >
+        <Ionicons name="trash-outline" size={14} color="#DC2626" />
+        <Text style={styles.sectionClearBtnText}>{t(language, 'clear')}</Text>
+      </TouchableOpacity>
+    )}
+  </View>
+)}
             contentContainerStyle={styles.listContent}
             stickySectionHeadersEnabled={false}
             ListEmptyComponent={
@@ -1657,7 +1962,10 @@ export default function App() {
 
           {!addPanelOpen && (
             <TouchableOpacity
-              style={styles.fabAddButton}
+              style={[
+                styles.fabAddButton,
+                { backgroundColor: activeListColor },
+              ]}
               activeOpacity={0.85}
               onPress={() => {
                 if (personFilter === '__SELF__') setSelectedRecipient('');
@@ -1665,12 +1973,14 @@ export default function App() {
                 setAddPanelOpen(true);
               }}
             >
-              <Ionicons name="add" size={22} color="#FFFFFF" />
-              <Text style={styles.fabAddText}>{t(language, 'add')}</Text>
+              <Ionicons name="add" size={22} color={activeHeaderTextColor} />
+              <Text style={[styles.fabAddText, { color: activeHeaderTextColor }]}>
+                {t(language, 'add')}
+              </Text>
             </TouchableOpacity>
           )}
 
-          <View style={styles.bottomContextBar}>
+          <View style={[styles.bottomContextBar, { backgroundColor: activeListColor }]}>
             {activeList?.storeId && (currentListHasCard || !isSharedList || isListAdmin) && (
               <TouchableOpacity
                 style={[
@@ -1807,6 +2117,71 @@ export default function App() {
                   </View>
                   <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
                 </TouchableOpacity>
+
+                <View style={styles.menuDivider} />
+
+                <View style={styles.languageMenuBox}>
+                  <Text style={styles.languageMenuLabel}>
+                    {getScopeLabel(
+                      'recipientsScopeLabel',
+                      'Destinataires',
+                      'Ontvangers',
+                      'Recipients'
+                    )}
+                  </Text>
+                  <View style={styles.languageChipsRow}>
+                    {[
+                      {
+                        code: 'global',
+                        label: getScopeLabel(
+                          'recipientsScopeGlobal',
+                          'Toutes les listes',
+                          'Alle lijsten',
+                          'All lists'
+                        ),
+                      },
+                      {
+                        code: 'list',
+                        label: getScopeLabel(
+                          'recipientsScopeList',
+                          'Par liste',
+                          'Per lijst',
+                          'Per list'
+                        ),
+                      },
+                    ].map((opt) => {
+                      const isActive = recipientsScope === opt.code;
+                      return (
+                        <TouchableOpacity
+                          key={opt.code}
+                          style={[
+                            styles.langChip,
+                            isActive && styles.langChipActive,
+                          ]}
+                          onPress={async () => {
+                            setRecipientsScope(opt.code);
+                            if (user?.uid) {
+                              await setDoc(
+                                doc(db, 'users', user.uid),
+                                { recipientsScope: opt.code },
+                                { merge: true }
+                              );
+                            }
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.langChipText,
+                              isActive && styles.langChipTextActive,
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
 
                 <View style={styles.menuDivider} />
 
@@ -1953,14 +2328,14 @@ export default function App() {
 
           <PeopleManagerModal
             visible={peopleManagerVisible}
-            savedRecipients={savedRecipients}
+            savedRecipients={allRecipients}
             recipientColors={recipientColors}
             items={items}
             language={language}
             onClose={() => setPeopleManagerVisible(false)}
             onAddPerson={async (name, color) => {
               await saveRecipientName(name, color);
-              setSelectedRecipient(name);
+              setSelectedRecipient(resolveCanonicalRecipient(name));
             }}
             onRenamePerson={handleRenamePerson}
             onChangePersonColor={handleChangePersonColor}
@@ -2003,34 +2378,72 @@ export default function App() {
                       language={language}
                       onAutoFillName={setRenameListInput}
                     />
-
-                    <View style={styles.modalBtnsRight}>
-                      <TouchableOpacity
-                        style={styles.cancelBtn}
-                        onPress={() => setManageListModalVisible(false)}
-                      >
-                        <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity style={styles.confirmBtn} onPress={handleRenameList}>
-                        <Text style={styles.confirmBtnText}>{t(language, 'save')}</Text>
-                      </TouchableOpacity>
-                    </View>
                   </>
                 ) : (
-                  <>
-                    <Text style={styles.modalSub}>
-                      {t(language, 'memberManageHint')}
-                    </Text>
-                    <View style={styles.modalBtnsRight}>
-                      <TouchableOpacity
-                        style={styles.cancelBtn}
-                        onPress={() => setManageListModalVisible(false)}
-                      >
-                        <Text style={styles.cancelBtnText}>{t(language, 'close')}</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </>
+                  <Text style={styles.modalSub}>
+                    {t(language, 'memberManageHint')}
+                  </Text>
                 )}
+
+                <Text style={styles.colorPickerLabel}>
+                  {getListColorSectionLabel()}
+                </Text>
+                <View style={styles.colorSwatchesGrid}>
+                  {[LIST_COLORS.slice(0, 8), LIST_COLORS.slice(8, 16)].map(
+                    (rowColors, rowIndex) => (
+                      <View key={rowIndex} style={styles.colorSwatchesRow}>
+                        {rowColors.map((hex) => {
+                          const currentSelected = editListColor || '#0F172A';
+                          const isSelected =
+                            currentSelected.toLowerCase() === hex.toLowerCase();
+                          return (
+                            <TouchableOpacity
+                              key={hex}
+                              style={[
+                                styles.colorSwatch,
+                                { backgroundColor: hex },
+                                isSelected && styles.colorSwatchSelected,
+                              ]}
+                              onPress={() =>
+                                setEditListColor(hex === '#0F172A' ? null : hex)
+                              }
+                            >
+                              {isSelected && (
+                                <Ionicons
+                                  name="checkmark"
+                                  size={15}
+                                  color={getContrastTextColor(hex)}
+                                />
+                              )}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    )
+                  )}
+                </View>
+
+                <View style={styles.modalBtnsRight}>
+                  <TouchableOpacity
+                    style={styles.cancelBtn}
+                    onPress={() => setManageListModalVisible(false)}
+                  >
+                    <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.confirmBtn}
+                    onPress={async () => {
+                      if (isListAdmin) {
+                        await handleRenameList();
+                      } else {
+                        await savePersonalListColor(activeListId, editListColor);
+                        setManageListModalVisible(false);
+                      }
+                    }}
+                  >
+                    <Text style={styles.confirmBtnText}>{t(language, 'save')}</Text>
+                  </TouchableOpacity>
+                </View>
 
                 {isListOwner ? (
                   <TouchableOpacity style={styles.deleteListFullBtn} onPress={handleDeleteList}>
@@ -2701,6 +3114,38 @@ const styles = StyleSheet.create({
   modalCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 20 },
   modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#0F172A', marginBottom: 10 },
   modalSub: { fontSize: 13, color: '#64748B', marginBottom: 10 },
+  colorPickerLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#475569',
+    marginTop: 6,
+    marginBottom: 8,
+  },
+  colorSwatchesGrid: {
+    gap: 8,
+    marginBottom: 12,
+  },
+  colorSwatchesRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  colorSwatch: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  colorSwatchSelected: {
+    borderWidth: 2.5,
+    borderColor: '#FFFFFF',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 3,
+    elevation: 4,
+  },
   sharedMembersDivider: {
     height: 1,
     backgroundColor: '#E2E8F0',
