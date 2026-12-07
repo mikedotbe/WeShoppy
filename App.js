@@ -3,7 +3,6 @@ import {
   StyleSheet,
   Text,
   View,
-  TextInput,
   TouchableOpacity,
   FlatList,
   SectionList,
@@ -44,11 +43,9 @@ import {
 } from './src/constants/categories';
 import {
   PERSON_COLORS,
-  LIST_COLORS,
   getContrastTextColor,
 } from './src/constants/colors';
 import {
-  UNIT_OPTIONS,
   getUnitConfig,
   roundQuantity,
   parseQuickQuantityAndUnit,
@@ -65,7 +62,6 @@ import {
 } from './src/services/productService';
 import { extractOpenFoodFactsNetWeight } from './src/services/unitConversionService';
 import {
-  SUPPORTED_LANGUAGES,
   detectDeviceLanguage,
   t,
 } from './src/i18n/translations';
@@ -75,10 +71,14 @@ import PeopleManagerModal from './src/components/PeopleManagerModal';
 import ScannerModal from './src/components/ScannerModal';
 import PickQuantityModal from './src/components/PickQuantityModal';
 import StoreLogo from './src/components/StoreLogo';
-import StoreDropdownPicker from './src/components/StoreDropdownPicker';
 import LoyaltyCardModal from './src/components/LoyaltyCardModal';
 import WalletScreen from './src/components/WalletScreen';
 import AuthScreen from './src/components/AuthScreen';
+import GlobalMenuModal from './src/components/GlobalMenuModal';
+import ManageListModal from './src/components/ManageListModal';
+import ShareListModal from './src/components/ShareListModal';
+import NewListModal from './src/components/NewListModal';
+import AddItemPanel from './src/components/AddItemPanel';
 
 const normalizeRecipientKey = (name) =>
   String(name || '').trim().toLowerCase();
@@ -154,6 +154,8 @@ export default function App() {
 
   const [listColors, setListColors] = useState({});
   const [editListColor, setEditListColor] = useState(null);
+
+  const [listOrder, setListOrder] = useState([]);
 
   useEffect(() => {
     return onAuthStateChanged(auth, async (currentUser) => {
@@ -238,6 +240,7 @@ export default function App() {
           if (data.language && ['fr', 'nl', 'en'].includes(data.language)) {
             setLanguage(data.language);
           }
+          setListOrder(Array.isArray(data.listOrder) ? data.listOrder : []);
         } else {
           setLegacyUserRecipients([]);
           setRecipientsScope('global');
@@ -246,6 +249,7 @@ export default function App() {
           setPersonalLoyaltyCards({});
           setCanDebug(false);
           setDebugMode(false);
+          setListOrder([]);
         }
       },
       () => {}
@@ -355,6 +359,35 @@ export default function App() {
     isListOwner || (activeList?.adminUids || []).includes(user?.uid)
   );
 
+  const orderedLists = useMemo(() => {
+    if (!listOrder.length) return lists;
+    const orderMap = new Map(listOrder.map((id, idx) => [id, idx]));
+    return [...lists].sort((a, b) => {
+      const idxA = orderMap.has(a.id) ? orderMap.get(a.id) : Number.MAX_SAFE_INTEGER;
+      const idxB = orderMap.has(b.id) ? orderMap.get(b.id) : Number.MAX_SAFE_INTEGER;
+      return idxA - idxB;
+    });
+  }, [lists, listOrder]);
+
+  const handleMoveList = async (listId, direction) => {
+    const currentIds = orderedLists.map((l) => l.id);
+    const idx = currentIds.indexOf(listId);
+    const targetIdx = idx + direction;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= currentIds.length) return;
+
+    const nextIds = [...currentIds];
+    [nextIds[idx], nextIds[targetIdx]] = [nextIds[targetIdx], nextIds[idx]];
+
+    setListOrder(nextIds);
+    if (user?.uid) {
+      await setDoc(
+        doc(db, 'users', user.uid),
+        { listOrder: nextIds },
+        { merge: true }
+      );
+    }
+  };
+
   const getColorForList = (listId) =>
     (listId && listColors[listId]) || '#0F172A';
 
@@ -366,14 +399,6 @@ export default function App() {
     if (language === 'nl') return 'Kleur van de lijst (persoonlijk)';
     if (language === 'en') return 'List color (personal)';
     return 'Couleur de la liste (personnelle)';
-  };
-
-  const getScopeLabel = (key, fallbackFr, fallbackNl, fallbackEn) => {
-    const translated = t(language, key);
-    if (translated && translated !== key) return translated;
-    if (language === 'nl') return fallbackNl;
-    if (language === 'en') return fallbackEn;
-    return fallbackFr;
   };
 
   useEffect(() => {
@@ -556,19 +581,38 @@ export default function App() {
 
   const getColorForPerson = (personName) => {
     if (!personName) return selfColor;
-    if (recipientColors[personName]) return recipientColors[personName];
 
     const key = normalizeRecipientKey(personName);
-    const matchedColorEntry = Object.entries(recipientColors).find(
+
+    // 1. Couleur personnelle de l'utilisateur
+    if (recipientColors[personName]) return recipientColors[personName];
+    const personalMatch = Object.entries(recipientColors).find(
       ([k]) => k !== 'self' && normalizeRecipientKey(k) === key
     );
-    if (matchedColorEntry) return matchedColorEntry[1];
+    if (personalMatch) return personalMatch[1];
 
+    // 2. Couleur partagée sur la liste active (définie par le propriétaire)
+    const listColorsMap = activeList?.recipientColors || {};
+    if (listColorsMap[personName]) return listColorsMap[personName];
+    const listMatch = Object.entries(listColorsMap).find(
+      ([k]) => normalizeRecipientKey(k) === key
+    );
+    if (listMatch) return listMatch[1];
+
+    // 3. Fallback palette
     const idx = allRecipients.findIndex(
       (r) => normalizeRecipientKey(r) === key
     );
     return PERSON_COLORS[(idx >= 0 ? idx + 1 : 1) % PERSON_COLORS.length];
   };
+
+  const resolvedRecipientColors = useMemo(() => {
+    const map = { self: selfColor };
+    allRecipients.forEach((person) => {
+      map[person] = getColorForPerson(person);
+    });
+    return map;
+  }, [allRecipients, recipientColors, activeList?.recipientColors, selfColor]);
 
   const togglePersonFilter = (filterKey) => {
     setPersonFilter((prev) => {
@@ -681,7 +725,7 @@ export default function App() {
     }
 
     return resultSections;
-  }, [filteredItems, safeCategories, groupMode, recipientColors, language, allRecipients]);
+  }, [filteredItems, safeCategories, groupMode, recipientColors, activeList?.recipientColors, language, allRecipients]);
 
   const saveRecipientName = async (name, chosenColor = null) => {
     const canonical = await ensureRecipientInActiveList(name);
@@ -694,22 +738,37 @@ export default function App() {
 
     await setDoc(
       doc(db, 'users', user.uid),
-      {
-        recipientColors: { [canonical]: colorToSave },
-      },
+      { recipientColors: { [canonical]: colorToSave } },
       { merge: true }
     );
+
+    if (activeListId) {
+      await setDoc(
+        doc(db, 'lists', activeListId),
+        { recipientColors: { [canonical]: colorToSave } },
+        { merge: true }
+      ).catch(() => {});
+    }
   };
 
   const handleChangePersonColor = async (personKey, newColor) => {
     if (!user?.uid) return;
-    const safeKey =
-      personKey === '__SELF__' ? 'self' : resolveCanonicalRecipient(personKey);
+    const isSelf = personKey === '__SELF__' || personKey === 'self';
+    const safeKey = isSelf ? 'self' : resolveCanonicalRecipient(personKey);
+
     await setDoc(
       doc(db, 'users', user.uid),
       { recipientColors: { [safeKey]: newColor } },
       { merge: true }
     );
+
+    if (!isSelf && activeListId && isListAdmin) {
+      await setDoc(
+        doc(db, 'lists', activeListId),
+        { recipientColors: { [safeKey]: newColor } },
+        { merge: true }
+      ).catch(() => {});
+    }
   };
 
   const handleRenamePerson = async (oldClean, newClean) => {
@@ -1552,7 +1611,7 @@ export default function App() {
             <FlatList
               horizontal
               showsHorizontalScrollIndicator={false}
-              data={lists}
+              data={orderedLists}
               keyExtractor={(l) => l.id}
               renderItem={({ item }) => {
                 const isActive = item.id === activeListId;
@@ -1625,152 +1684,24 @@ export default function App() {
           </View>
 
           {addPanelOpen && (
-            <View style={styles.inputSection}>
-              <View style={styles.inputSectionHeader}>
-                <Text style={styles.inputSectionTitle}>{t(language, 'addItemTitle')}</Text>
-                <TouchableOpacity
-                  style={styles.closeAddPanelBtn}
-                  onPress={() => setAddPanelOpen(false)}
-                >
-                  <Ionicons name="close" size={18} color="#065F46" />
-                  <Text style={styles.closeAddPanelText}>{t(language, 'close')}</Text>
-                </TouchableOpacity>
-              </View>
-
-              <View style={styles.inputRow}>
-                <TextInput
-                  style={styles.input}
-                  placeholder={
-                    selectedRecipient
-                      ? `${t(language, 'inputPlaceholder')} (${selectedRecipient})`
-                      : t(language, 'inputPlaceholder')
-                  }
-                  placeholderTextColor="#94A3B8"
-                  value={textInput}
-                  onChangeText={setTextInput}
-                  onSubmitEditing={addManualItem}
-                  autoFocus
-                />
-                <TouchableOpacity style={styles.addBtn} onPress={addManualItem}>
-                  <Ionicons name="add" size={26} color="#FFFFFF" />
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.scanInlineBtn}
-                  onPress={() => handleOpenScanner('product')}
-                >
-                  <Ionicons name="barcode-outline" size={22} color="#FFFFFF" />
-                  <Text style={styles.scanInlineBtnText}>Scan</Text>
-                </TouchableOpacity>
-              </View>
-
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.unitBarContent}
-              >
-                <Text style={styles.recipientBarLabel}>{t(language, 'unit')}</Text>
-                {UNIT_OPTIONS.map((u) => {
-                  const isSelected = selectedUnit === u.id;
-                  return (
-                    <TouchableOpacity
-                      key={u.id}
-                      style={[
-                        styles.unitChip,
-                        isSelected && styles.unitChipActive,
-                      ]}
-                      onPress={() => setSelectedUnit(u.id)}
-                    >
-                      <Text
-                        style={[
-                          styles.unitChipText,
-                          isSelected && styles.unitChipTextActive,
-                        ]}
-                      >
-                        {u.id}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-
-              <View style={styles.noteInputRow}>
-                <Ionicons name="chatbubble-ellipses-outline" size={16} color="#94A3B8" />
-                <TextInput
-                  style={styles.noteInputInline}
-                  placeholder={t(language, 'notePlaceholder')}
-                  placeholderTextColor="#94A3B8"
-                  value={newItemNoteInput}
-                  onChangeText={setNewItemNoteInput}
-                  onSubmitEditing={addManualItem}
-                />
-              </View>
-
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.recipientBarContent}
-              >
-                <Text style={styles.recipientBarLabel}>{t(language, 'forWho')}</Text>
-                <TouchableOpacity
-                  style={[
-                    styles.personChip,
-                    selectedRecipient === ''
-                      ? { backgroundColor: selfColor }
-                      : { borderWidth: 1.5, borderColor: selfColor },
-                  ]}
-                  onPress={() => setSelectedRecipient('')}
-                >
-                  <Text
-                    style={[
-                      styles.personChipText,
-                      selectedRecipient === '' && {
-                        color: getContrastTextColor(selfColor),
-                        fontWeight: 'bold',
-                      },
-                    ]}
-                  >
-                    {t(language, 'me')}
-                  </Text>
-                </TouchableOpacity>
-                {allRecipients.map((person) => {
-                  const pColor = getColorForPerson(person);
-                  const isSelected =
-                    normalizeRecipientKey(selectedRecipient) ===
-                    normalizeRecipientKey(person);
-                  return (
-                    <TouchableOpacity
-                      key={normalizeRecipientKey(person)}
-                      style={[
-                        styles.personChip,
-                        isSelected
-                          ? { backgroundColor: pColor }
-                          : { borderWidth: 1.5, borderColor: pColor },
-                      ]}
-                      onPress={() => setSelectedRecipient(person)}
-                    >
-                      <Text
-                        style={[
-                          styles.personChipText,
-                          isSelected && {
-                            color: getContrastTextColor(pColor),
-                            fontWeight: 'bold',
-                          },
-                        ]}
-                      >
-                        {person}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-                <TouchableOpacity
-                  style={styles.addPersonChip}
-                  onPress={() => setPeopleManagerVisible(true)}
-                >
-                  <Ionicons name="settings-outline" size={13} color="#4338CA" />
-                  <Text style={styles.addPersonChipText}>{t(language, 'manage')}</Text>
-                </TouchableOpacity>
-              </ScrollView>
-            </View>
+            <AddItemPanel
+              language={language}
+              textInput={textInput}
+              onChangeTextInput={setTextInput}
+              selectedUnit={selectedUnit}
+              onSelectUnit={setSelectedUnit}
+              newItemNoteInput={newItemNoteInput}
+              onChangeNoteInput={setNewItemNoteInput}
+              selectedRecipient={selectedRecipient}
+              onSelectRecipient={setSelectedRecipient}
+              allRecipients={allRecipients}
+              selfColor={selfColor}
+              getColorForPerson={getColorForPerson}
+              onAddManualItem={addManualItem}
+              onOpenScanner={() => handleOpenScanner('product')}
+              onOpenPeopleManager={() => setPeopleManagerVisible(true)}
+              onClose={() => setAddPanelOpen(false)}
+            />
           )}
 
           <View style={styles.filterBarContainer}>
@@ -1916,31 +1847,31 @@ export default function App() {
               />
             )}
             renderSectionHeader={({ section }) => (
-  <View style={styles.sectionHeader}>
-    <View style={styles.sectionHeaderLeft}>
-      {section.iconSet === 'mci' ? (
-        <MaterialCommunityIcons name={section.icon} size={19} color={section.color} />
-      ) : (
-        <Ionicons name={section.icon} size={18} color={section.color} />
-      )}
-      <Text style={[styles.sectionTitle, { color: section.color }]}>
-        {section.displayTitle || getCategoryLabel(section.id, language)}
-      </Text>
-      <Text style={styles.sectionCount}>({section.data.length})</Text>
-    </View>
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionHeaderLeft}>
+                  {section.iconSet === 'mci' ? (
+                    <MaterialCommunityIcons name={section.icon} size={19} color={section.color} />
+                  ) : (
+                    <Ionicons name={section.icon} size={18} color={section.color} />
+                  )}
+                  <Text style={[styles.sectionTitle, { color: section.color }]}>
+                    {section.displayTitle || getCategoryLabel(section.id, language)}
+                  </Text>
+                  <Text style={styles.sectionCount}>({section.data.length})</Text>
+                </View>
 
-    {section.id === '__PICKED__' && (
-      <TouchableOpacity
-        style={styles.sectionClearBtn}
-        activeOpacity={0.7}
-        onPress={handleClearChecked}
-      >
-        <Ionicons name="trash-outline" size={14} color="#DC2626" />
-        <Text style={styles.sectionClearBtnText}>{t(language, 'clear')}</Text>
-      </TouchableOpacity>
-    )}
-  </View>
-)}
+                {section.id === '__PICKED__' && (
+                  <TouchableOpacity
+                    style={styles.sectionClearBtn}
+                    activeOpacity={0.7}
+                    onPress={handleClearChecked}
+                  >
+                    <Ionicons name="trash-outline" size={14} color="#DC2626" />
+                    <Text style={styles.sectionClearBtnText}>{t(language, 'clear')}</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
             contentContainerStyle={styles.listContent}
             stickySectionHeadersEnabled={false}
             ListEmptyComponent={
@@ -2028,293 +1959,41 @@ export default function App() {
             </TouchableOpacity>
           </View>
 
-          <Modal
+          <GlobalMenuModal
             visible={globalMenuVisible}
-            transparent
-            animationType="fade"
-            onRequestClose={() => setGlobalMenuVisible(false)}
-          >
-            <TouchableOpacity
-              style={styles.menuBackdrop}
-              activeOpacity={1}
-              onPress={() => setGlobalMenuVisible(false)}
-            >
-              <View style={styles.globalMenuCard}>
-                <View style={styles.globalMenuHeader}>
-                  <Text style={styles.globalMenuTitle}>{t(language, 'menuTitle')}</Text>
-                  <Text style={styles.globalMenuEmail} numberOfLines={1}>
-                    {user?.isAnonymous ? t(language, 'guestModeStatus') : user?.email}
-                  </Text>
-                </View>
-
-                {(user?.isAnonymous || (canDebug && debugMode)) && (
-                  <>
-                    <TouchableOpacity
-                      style={styles.globalMenuItem}
-                      onPress={() => {
-                        setGlobalMenuVisible(false);
-                        setLinkingGuestModal(true);
-                      }}
-                    >
-                      <View style={[styles.menuIconCircle, { backgroundColor: '#DCFCE7' }]}>
-                        <Ionicons name="shield-checkmark-outline" size={20} color="#16A34A" />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.globalMenuItemTitle, { color: '#16A34A' }]}>
-                          {user?.isAnonymous
-                            ? t(language, 'saveAccountTitle')
-                            : 'Lier un mot de passe (Debug)'}
-                        </Text>
-                        <Text style={styles.globalMenuItemSub}>
-                          {user?.isAnonymous
-                            ? t(language, 'saveAccountSub')
-                            : `Ajouter une connexion email à ${user?.email || ''}`}
-                        </Text>
-                      </View>
-                    </TouchableOpacity>
-                    <View style={styles.menuDivider} />
-                  </>
-                )}
-
-                <TouchableOpacity
-                  style={styles.globalMenuItem}
-                  onPress={() => {
-                    setGlobalMenuVisible(false);
-                    setWalletScreenVisible(true);
-                  }}
-                >
-                  <View style={[styles.menuIconCircle, { backgroundColor: '#ECFDF5' }]}>
-                    <Ionicons name="wallet-outline" size={20} color="#059669" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.globalMenuItemTitle}>
-                      {t(language, 'walletTitle')}
-                    </Text>
-                    <Text style={styles.globalMenuItemSub}>
-                      {totalSavedCardsCount} {t(language, 'walletSub')}
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.globalMenuItem}
-                  onPress={() => {
-                    setGlobalMenuVisible(false);
-                    setPeopleManagerVisible(true);
-                  }}
-                >
-                  <View style={[styles.menuIconCircle, { backgroundColor: '#EEF2FF' }]}>
-                    <Ionicons name="people-outline" size={20} color="#4338CA" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.globalMenuItemTitle}>
-                      {t(language, 'peopleTitle')}
-                    </Text>
-                    <Text style={styles.globalMenuItemSub}>
-                      {t(language, 'peopleSub')}
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
-                </TouchableOpacity>
-
-                <View style={styles.menuDivider} />
-
-                <View style={styles.languageMenuBox}>
-                  <Text style={styles.languageMenuLabel}>
-                    {getScopeLabel(
-                      'recipientsScopeLabel',
-                      'Destinataires',
-                      'Ontvangers',
-                      'Recipients'
-                    )}
-                  </Text>
-                  <View style={styles.languageChipsRow}>
-                    {[
-                      {
-                        code: 'global',
-                        label: getScopeLabel(
-                          'recipientsScopeGlobal',
-                          'Toutes les listes',
-                          'Alle lijsten',
-                          'All lists'
-                        ),
-                      },
-                      {
-                        code: 'list',
-                        label: getScopeLabel(
-                          'recipientsScopeList',
-                          'Par liste',
-                          'Per lijst',
-                          'Per list'
-                        ),
-                      },
-                    ].map((opt) => {
-                      const isActive = recipientsScope === opt.code;
-                      return (
-                        <TouchableOpacity
-                          key={opt.code}
-                          style={[
-                            styles.langChip,
-                            isActive && styles.langChipActive,
-                          ]}
-                          onPress={async () => {
-                            setRecipientsScope(opt.code);
-                            if (user?.uid) {
-                              await setDoc(
-                                doc(db, 'users', user.uid),
-                                { recipientsScope: opt.code },
-                                { merge: true }
-                              );
-                            }
-                          }}
-                        >
-                          <Text
-                            style={[
-                              styles.langChipText,
-                              isActive && styles.langChipTextActive,
-                            ]}
-                          >
-                            {opt.label}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                </View>
-
-                <View style={styles.menuDivider} />
-
-                <View style={styles.languageMenuBox}>
-                  <Text style={styles.languageMenuLabel}>
-                    {t(language, 'languageLabel')}
-                  </Text>
-                  <View style={styles.languageChipsRow}>
-                    {SUPPORTED_LANGUAGES.map((item) => {
-                      const isActive = language === item.code;
-                      return (
-                        <TouchableOpacity
-                          key={item.code}
-                          style={[
-                            styles.langChip,
-                            isActive && styles.langChipActive,
-                          ]}
-                          onPress={async () => {
-                            setLanguage(item.code);
-                            if (user?.uid) {
-                              await setDoc(
-                                doc(db, 'users', user.uid),
-                                { language: item.code },
-                                { merge: true }
-                              );
-                            }
-                          }}
-                        >
-                          <Text
-                            style={[
-                              styles.langChipText,
-                              isActive && styles.langChipTextActive,
-                            ]}
-                          >
-                            {item.code.toUpperCase()}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                </View>
-
-                <View style={styles.menuDivider} />
-
-                {canDebug && (
-                  <>
-                    <TouchableOpacity
-                      style={styles.globalMenuItem}
-                      onPress={async () => {
-                        const nextDebug = !debugMode;
-                        setDebugMode(nextDebug);
-                        if (user?.uid) {
-                          await setDoc(
-                            doc(db, 'users', user.uid),
-                            { debugMode: nextDebug },
-                            { merge: true }
-                          );
-                        }
-                      }}
-                    >
-                      <View
-                        style={[
-                          styles.menuIconCircle,
-                          { backgroundColor: debugMode ? '#FEF3C7' : '#F1F5F9' },
-                        ]}
-                      >
-                        <Ionicons
-                          name="bug-outline"
-                          size={20}
-                          color={debugMode ? '#D97706' : '#64748B'}
-                        />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.globalMenuItemTitle}>
-                          {t(language, 'debugModeTitle')}
-                        </Text>
-                        <Text style={styles.globalMenuItemSub}>
-                          {debugMode
-                            ? t(language, 'debugModeOn')
-                            : t(language, 'debugModeOff')}
-                        </Text>
-                      </View>
-                      <Ionicons
-                        name={debugMode ? 'checkmark-circle' : 'ellipse-outline'}
-                        size={20}
-                        color={debugMode ? '#10B981' : '#CBD5E1'}
-                      />
-                    </TouchableOpacity>
-
-                    <View style={styles.menuDivider} />
-                  </>
-                )}
-
-                <TouchableOpacity
-                  style={styles.globalMenuItem}
-                  onPress={() => {
-                    setGlobalMenuVisible(false);
-                    if (user?.isAnonymous) {
-                      Alert.alert(
-                        t(language, 'guestLogoutWarningTitle'),
-                        t(language, 'guestLogoutWarningMsg'),
-                        [
-                          { text: t(language, 'cancel'), style: 'cancel' },
-                          {
-                            text: t(language, 'saveAccountTitle'),
-                            onPress: () => setLinkingGuestModal(true),
-                          },
-                          {
-                            text: t(language, 'leaveAnywayBtn'),
-                            style: 'destructive',
-                            onPress: () => signOut(auth),
-                          },
-                        ]
-                      );
-                    } else {
-                      signOut(auth);
-                    }
-                  }}
-                >
-                  <View style={[styles.menuIconCircle, { backgroundColor: '#FEE2E2' }]}>
-                    <Ionicons name="log-out-outline" size={20} color="#DC2626" />
-                  </View>
-                  <Text style={[styles.globalMenuItemTitle, { color: '#DC2626' }]}>
-                    {t(language, 'logout')}
-                  </Text>
-                </TouchableOpacity>
-
-                <Text style={styles.versionFooterText}>
-                  WeShoppy v{appConfig.expo.version}
-                </Text>
-              </View>
-            </TouchableOpacity>
-          </Modal>
+            user={user}
+            language={language}
+            canDebug={canDebug}
+            debugMode={debugMode}
+            totalSavedCardsCount={totalSavedCardsCount}
+            appVersion={appConfig.expo.version}
+            onClose={() => setGlobalMenuVisible(false)}
+            onOpenLinkingGuest={() => setLinkingGuestModal(true)}
+            onOpenWallet={() => setWalletScreenVisible(true)}
+            onOpenPeopleManager={() => setPeopleManagerVisible(true)}
+            onChangeLanguage={async (code) => {
+              setLanguage(code);
+              if (user?.uid) {
+                await setDoc(
+                  doc(db, 'users', user.uid),
+                  { language: code },
+                  { merge: true }
+                );
+              }
+            }}
+            onToggleDebugMode={async () => {
+              const nextDebug = !debugMode;
+              setDebugMode(nextDebug);
+              if (user?.uid) {
+                await setDoc(
+                  doc(db, 'users', user.uid),
+                  { debugMode: nextDebug },
+                  { merge: true }
+                );
+              }
+            }}
+            onLogout={() => signOut(auth)}
+          />
 
           <EditItemModal
             item={editingItem}
@@ -2329,7 +2008,8 @@ export default function App() {
           <PeopleManagerModal
             visible={peopleManagerVisible}
             savedRecipients={allRecipients}
-            recipientColors={recipientColors}
+            recipientColors={resolvedRecipientColors}
+            recipientsScope={recipientsScope}
             items={items}
             language={language}
             onClose={() => setPeopleManagerVisible(false)}
@@ -2339,6 +2019,16 @@ export default function App() {
             }}
             onRenamePerson={handleRenamePerson}
             onChangePersonColor={handleChangePersonColor}
+            onChangeRecipientsScope={async (nextScope) => {
+              setRecipientsScope(nextScope);
+              if (user?.uid) {
+                await setDoc(
+                  doc(db, 'users', user.uid),
+                  { recipientsScope: nextScope },
+                  { merge: true }
+                );
+              }
+            }}
             onDeletePerson={handleDeletePerson}
             onSelectPerson={setSelectedRecipient}
           />
@@ -2350,292 +2040,65 @@ export default function App() {
             onConfirm={updatePickedProgress}
           />
 
-          <Modal visible={manageListModalVisible} transparent animationType="fade">
-            <View style={styles.modalBackdrop}>
-              <View style={styles.modalCard}>
-                <Text style={styles.modalTitle}>
-                  {t(language, 'manageListTitle')}
-                </Text>
+          <ManageListModal
+            visible={manageListModalVisible}
+            language={language}
+            isListAdmin={isListAdmin}
+            isListOwner={isListOwner}
+            activeListId={activeListId}
+            orderedLists={orderedLists}
+            renameListInput={renameListInput}
+            onChangeRenameListInput={setRenameListInput}
+            editListStore={editListStore}
+            onSelectStore={setEditListStore}
+            editListColor={editListColor}
+            onSelectColor={setEditListColor}
+            listColorLabel={getListColorSectionLabel()}
+            onMoveList={handleMoveList}
+            onClose={() => setManageListModalVisible(false)}
+            onSave={async () => {
+              if (isListAdmin) {
+                await handleRenameList();
+              } else {
+                await savePersonalListColor(activeListId, editListColor);
+                setManageListModalVisible(false);
+              }
+            }}
+            onDeleteList={handleDeleteList}
+            onLeaveList={handleLeaveActiveList}
+          />
 
-                {isListAdmin ? (
-                  <>
-                    <TextInput
-                      style={styles.authInput}
-                      placeholder={t(language, 'listNamePlaceholder')}
-                      placeholderTextColor="#94A3B8"
-                      value={renameListInput}
-                      onChangeText={(txt) => {
-                        setRenameListInput(txt);
-                        const detected = detectStoreFromListName(txt);
-                        if (detected) setEditListStore(detected);
-                      }}
-                    />
+          <ShareListModal
+            visible={shareModalVisible}
+            language={language}
+            activeList={activeList}
+            user={user}
+            isListAdmin={isListAdmin}
+            isListOwner={isListOwner}
+            shareEmail={shareEmail}
+            onChangeShareEmail={setShareEmail}
+            sharedMembers={sharedMembers}
+            loadingMembers={loadingMembers}
+            onClose={() => setShareModalVisible(false)}
+            onShareList={handleShareList}
+            onToggleAdmin={handleToggleAdmin}
+            onRemoveMember={handleRemoveMember}
+          />
 
-                    <StoreDropdownPicker
-                      selectedStoreId={editListStore}
-                      onSelectStore={setEditListStore}
-                      currentListName={renameListInput}
-                      language={language}
-                      onAutoFillName={setRenameListInput}
-                    />
-                  </>
-                ) : (
-                  <Text style={styles.modalSub}>
-                    {t(language, 'memberManageHint')}
-                  </Text>
-                )}
-
-                <Text style={styles.colorPickerLabel}>
-                  {getListColorSectionLabel()}
-                </Text>
-                <View style={styles.colorSwatchesGrid}>
-                  {[LIST_COLORS.slice(0, 8), LIST_COLORS.slice(8, 16)].map(
-                    (rowColors, rowIndex) => (
-                      <View key={rowIndex} style={styles.colorSwatchesRow}>
-                        {rowColors.map((hex) => {
-                          const currentSelected = editListColor || '#0F172A';
-                          const isSelected =
-                            currentSelected.toLowerCase() === hex.toLowerCase();
-                          return (
-                            <TouchableOpacity
-                              key={hex}
-                              style={[
-                                styles.colorSwatch,
-                                { backgroundColor: hex },
-                                isSelected && styles.colorSwatchSelected,
-                              ]}
-                              onPress={() =>
-                                setEditListColor(hex === '#0F172A' ? null : hex)
-                              }
-                            >
-                              {isSelected && (
-                                <Ionicons
-                                  name="checkmark"
-                                  size={15}
-                                  color={getContrastTextColor(hex)}
-                                />
-                              )}
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    )
-                  )}
-                </View>
-
-                <View style={styles.modalBtnsRight}>
-                  <TouchableOpacity
-                    style={styles.cancelBtn}
-                    onPress={() => setManageListModalVisible(false)}
-                  >
-                    <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.confirmBtn}
-                    onPress={async () => {
-                      if (isListAdmin) {
-                        await handleRenameList();
-                      } else {
-                        await savePersonalListColor(activeListId, editListColor);
-                        setManageListModalVisible(false);
-                      }
-                    }}
-                  >
-                    <Text style={styles.confirmBtnText}>{t(language, 'save')}</Text>
-                  </TouchableOpacity>
-                </View>
-
-                {isListOwner ? (
-                  <TouchableOpacity style={styles.deleteListFullBtn} onPress={handleDeleteList}>
-                    <Ionicons name="trash-outline" size={17} color="#EF4444" />
-                    <Text style={styles.deleteListBtnText}>
-                      {t(language, 'deleteThisList')}
-                    </Text>
-                  </TouchableOpacity>
-                ) : (
-                  <TouchableOpacity
-                    style={styles.deleteListFullBtn}
-                    onPress={handleLeaveActiveList}
-                  >
-                    <Ionicons name="exit-outline" size={17} color="#EF4444" />
-                    <Text style={styles.deleteListBtnText}>
-                      {t(language, 'leaveThisList')}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            </View>
-          </Modal>
-
-          <Modal visible={shareModalVisible} transparent animationType="fade">
-            <View style={styles.modalBackdrop}>
-              <View style={styles.modalCard}>
-                <Text style={styles.modalTitle}>
-                  {t(language, 'shareListTitle', { name: activeList?.name || '' })}
-                </Text>
-                <Text style={styles.modalSub}>
-                  {t(language, 'sharedWithCount', {
-                    count: activeList?.memberUids?.length || 1,
-                  })}
-                </Text>
-
-                {isListAdmin && (
-                  <>
-                    <TextInput
-                      style={styles.authInput}
-                      placeholder={t(language, 'shareEmailPlaceholder')}
-                      placeholderTextColor="#94A3B8"
-                      autoCapitalize="none"
-                      keyboardType="email-address"
-                      value={shareEmail}
-                      onChangeText={setShareEmail}
-                    />
-                    <View style={styles.modalBtnsRight}>
-                      <TouchableOpacity
-                        style={styles.cancelBtn}
-                        onPress={() => setShareModalVisible(false)}
-                      >
-                        <Text style={styles.cancelBtnText}>{t(language, 'close')}</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity style={styles.confirmBtn} onPress={handleShareList}>
-                        <Text style={styles.confirmBtnText}>{t(language, 'share')}</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </>
-                )}
-
-                <View style={styles.sharedMembersDivider} />
-
-                {loadingMembers ? (
-                  <ActivityIndicator
-                    size="small"
-                    color="#10B981"
-                    style={{ marginVertical: 10 }}
-                  />
-                ) : (
-                  <ScrollView style={styles.sharedMembersList}>
-                    {sharedMembers.map((member) => {
-                      const isOwner = member.uid === activeList?.ownerUid;
-                      const isCoManager =
-                        !isOwner && (activeList?.adminUids || []).includes(member.uid);
-                      const isSelf = member.uid === user?.uid;
-
-                      const canToggleAdmin = isListOwner && !isSelf;
-                      const canRemove =
-                        (isListOwner && !isSelf) ||
-                        (!isListOwner && isListAdmin && !isOwner && !isCoManager && !isSelf) ||
-                        (!isListOwner && isSelf);
-
-                      return (
-                        <View key={member.uid} style={styles.sharedMemberRow}>
-                          <Ionicons
-                            name="person-circle-outline"
-                            size={20}
-                            color="#64748B"
-                          />
-                          <View style={{ flex: 1 }}>
-                            <Text style={styles.sharedMemberEmail} numberOfLines={1}>
-                              {member.email}
-                            </Text>
-                            {isOwner && (
-                              <Text style={styles.ownerRoleText}>
-                                {t(language, 'ownerBadge')}
-                              </Text>
-                            )}
-                            {isCoManager && (
-                              <Text style={styles.coManagerRoleText}>
-                                {t(language, 'coManagerBadge')}
-                              </Text>
-                            )}
-                          </View>
-
-                          {canToggleAdmin && (
-                            <TouchableOpacity
-                              style={styles.roleActionBtn}
-                              onPress={() => handleToggleAdmin(member)}
-                            >
-                              <Ionicons
-                                name={isCoManager ? 'shield-checkmark' : 'shield-outline'}
-                                size={18}
-                                color={isCoManager ? '#4338CA' : '#94A3B8'}
-                              />
-                            </TouchableOpacity>
-                          )}
-
-                          {canRemove && (
-                            <TouchableOpacity
-                              style={styles.removeMemberBtn}
-                              onPress={() => handleRemoveMember(member)}
-                            >
-                              <Ionicons
-                                name={isSelf ? 'exit-outline' : 'trash-outline'}
-                                size={18}
-                                color="#EF4444"
-                              />
-                            </TouchableOpacity>
-                          )}
-                        </View>
-                      );
-                    })}
-                  </ScrollView>
-                )}
-
-                {!isListAdmin && (
-                  <View style={styles.modalBtnsRight}>
-                    <TouchableOpacity
-                      style={styles.cancelBtn}
-                      onPress={() => setShareModalVisible(false)}
-                    >
-                      <Text style={styles.cancelBtnText}>{t(language, 'close')}</Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
-              </View>
-            </View>
-          </Modal>
-
-          <Modal visible={newListModalVisible} transparent animationType="fade">
-            <View style={styles.modalBackdrop}>
-              <View style={styles.modalCard}>
-                <Text style={styles.modalTitle}>{t(language, 'newListTitle')}</Text>
-                <TextInput
-                  style={styles.authInput}
-                  placeholder={t(language, 'newListPlaceholder')}
-                  placeholderTextColor="#94A3B8"
-                  value={newListName}
-                  onChangeText={(txt) => {
-                    setNewListName(txt);
-                    const detected = detectStoreFromListName(txt);
-                    if (detected) setNewListStore(detected);
-                  }}
-                />
-
-                <StoreDropdownPicker
-                  selectedStoreId={newListStore}
-                  onSelectStore={setNewListStore}
-                  currentListName={newListName}
-                  language={language}
-                  onAutoFillName={setNewListName}
-                />
-
-                <View style={styles.modalBtnsRight}>
-                  <TouchableOpacity
-                    style={styles.cancelBtn}
-                    onPress={() => {
-                      setNewListName('');
-                      setNewListStore(null);
-                      setNewListModalVisible(false);
-                    }}
-                  >
-                    <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={styles.confirmBtn} onPress={handleCreateList}>
-                    <Text style={styles.confirmBtnText}>{t(language, 'create')}</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            </View>
-          </Modal>
+          <NewListModal
+            visible={newListModalVisible}
+            language={language}
+            newListName={newListName}
+            onChangeNewListName={setNewListName}
+            newListStore={newListStore}
+            onSelectStore={setNewListStore}
+            onClose={() => {
+              setNewListName('');
+              setNewListStore(null);
+              setNewListModalVisible(false);
+            }}
+            onCreateList={handleCreateList}
+          />
 
           <Modal visible={linkingGuestModal} animationType="slide">
             <AuthScreen
@@ -2720,9 +2183,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     marginRight: 8,
   },
-  listChipActive: { backgroundColor: '#0F172A' },
   listChipText: { color: '#475569', fontWeight: '600', fontSize: 13 },
-  listChipTextActive: { color: '#FFFFFF' },
   newListChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2735,146 +2196,6 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   newListChipText: { color: '#0F172A', fontWeight: '600', fontSize: 13 },
-  inputSection: {
-    backgroundColor: '#FFFFFF',
-    marginHorizontal: 12,
-    marginTop: 10,
-    marginBottom: 6,
-    paddingTop: 12,
-    paddingBottom: 14,
-    borderRadius: 16,
-    borderWidth: 2,
-    borderColor: '#10B981',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-    elevation: 6,
-  },
-  inputSectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingBottom: 8,
-    marginBottom: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#D1FAE5',
-  },
-  inputSectionTitle: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#065F46',
-  },
-  closeAddPanelBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#ECFDF5',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 10,
-    gap: 3,
-  },
-  closeAddPanelText: { fontSize: 12, fontWeight: '600', color: '#065F46' },
-  inputRow: { flexDirection: 'row', paddingHorizontal: 14, gap: 8 },
-  input: {
-    flex: 1,
-    backgroundColor: '#F1F5F9',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    height: 44,
-    fontSize: 15,
-    color: '#0F172A',
-  },
-  addBtn: {
-    backgroundColor: '#0F172A',
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  scanInlineBtn: {
-    backgroundColor: '#10B981',
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    height: 44,
-    borderRadius: 12,
-    gap: 4,
-  },
-  scanInlineBtnText: { color: '#FFFFFF', fontWeight: 'bold', fontSize: 13 },
-  unitBarContent: {
-    paddingHorizontal: 14,
-    paddingTop: 8,
-    alignItems: 'center',
-    gap: 6,
-  },
-  unitChip: {
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  unitChipActive: {
-    backgroundColor: '#0F172A',
-    borderColor: '#0F172A',
-  },
-  unitChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#475569',
-  },
-  unitChipTextActive: {
-    color: '#FFFFFF',
-  },
-  noteInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 10,
-    marginHorizontal: 14,
-    marginTop: 8,
-    paddingHorizontal: 12,
-    height: 38,
-    gap: 8,
-  },
-  noteInputInline: { flex: 1, fontSize: 13, color: '#0F172A' },
-  recipientBarContent: {
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    alignItems: 'center',
-    gap: 6,
-  },
-  recipientBarLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#64748B',
-    marginRight: 2,
-  },
-  personChip: {
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-  },
-  personChipText: { fontSize: 12, fontWeight: '600', color: '#475569' },
-  addPersonChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#C7D2FE',
-    backgroundColor: '#EEF2FF',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 16,
-    gap: 4,
-  },
-  addPersonChipText: { fontSize: 12, fontWeight: '600', color: '#4338CA' },
   filterBarContainer: {
     backgroundColor: '#FFFFFF',
     paddingVertical: 8,
@@ -2998,229 +2319,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
-  menuBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
-    justifyContent: 'flex-start',
-    alignItems: 'flex-end',
-    paddingTop: 64,
-    paddingRight: 16,
-  },
-  globalMenuCard: {
-    width: 285,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    paddingVertical: 10,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.2,
-    shadowRadius: 16,
-    elevation: 10,
-  },
-  globalMenuHeader: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-    marginBottom: 4,
-  },
-  globalMenuTitle: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#0F172A',
-  },
-  globalMenuEmail: {
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 2,
-  },
-  globalMenuItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 12,
-  },
-  menuIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  globalMenuItemTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  globalMenuItemSub: {
-    fontSize: 11,
-    color: '#64748B',
-    marginTop: 1,
-  },
-  menuDivider: {
-    height: 1,
-    backgroundColor: '#F1F5F9',
-    marginVertical: 4,
-  },
-  languageMenuBox: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
-  languageMenuLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#64748B',
-    marginBottom: 6,
-  },
-  languageChipsRow: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  langChip: {
-    flex: 1,
-    paddingVertical: 6,
-    borderRadius: 10,
-    alignItems: 'center',
-    backgroundColor: '#F1F5F9',
-  },
-  langChipActive: {
-    backgroundColor: '#0F172A',
-  },
-  langChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#475569',
-  },
-  langChipTextActive: {
-    color: '#FFFFFF',
-  },
-  versionFooterText: {
-    textAlign: 'center',
-    fontSize: 11,
-    color: '#94A3B8',
-    paddingTop: 6,
-    paddingBottom: 2,
-  },
   emptyState: { alignItems: 'center', marginTop: 60, paddingHorizontal: 30 },
   emptyTitle: { fontSize: 18, fontWeight: 'bold', color: '#475569', marginTop: 12 },
   emptySub: { fontSize: 14, color: '#94A3B8', textAlign: 'center', marginTop: 6 },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.6)',
-    justifyContent: 'center',
-    padding: 24,
-  },
-  modalCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 20 },
-  modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#0F172A', marginBottom: 10 },
-  modalSub: { fontSize: 13, color: '#64748B', marginBottom: 10 },
-  colorPickerLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#475569',
-    marginTop: 6,
-    marginBottom: 8,
-  },
-  colorSwatchesGrid: {
-    gap: 8,
-    marginBottom: 12,
-  },
-  colorSwatchesRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  colorSwatch: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  colorSwatchSelected: {
-    borderWidth: 2.5,
-    borderColor: '#FFFFFF',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.35,
-    shadowRadius: 3,
-    elevation: 4,
-  },
-  sharedMembersDivider: {
-    height: 1,
-    backgroundColor: '#E2E8F0',
-    marginVertical: 14,
-  },
-  sharedMembersList: {
-    maxHeight: 180,
-  },
-  sharedMemberRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    marginBottom: 6,
-    gap: 8,
-  },
-  sharedMemberEmail: {
-    fontSize: 13,
-    color: '#0F172A',
-    fontWeight: '500',
-  },
-  ownerRoleText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#059669',
-    marginTop: 1,
-  },
-  coManagerRoleText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#4338CA',
-    marginTop: 1,
-  },
-  roleActionBtn: {
-    padding: 4,
-  },
-  removeMemberBtn: {
-    padding: 4,
-  },
-  authInput: {
-    backgroundColor: '#F1F5F9',
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    height: 48,
-    fontSize: 15,
-    color: '#0F172A',
-    marginBottom: 12,
-  },
-  modalBtnsRight: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 6,
-  },
-  cancelBtn: { paddingVertical: 10, paddingHorizontal: 12 },
-  cancelBtnText: { color: '#64748B', fontWeight: '600' },
-  confirmBtn: {
-    backgroundColor: '#10B981',
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    borderRadius: 12,
-  },
-  confirmBtnText: { color: '#FFFFFF', fontWeight: 'bold' },
-  deleteListFullBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-  },
-  deleteListBtnText: { color: '#EF4444', fontWeight: '600', fontSize: 14 },
 });

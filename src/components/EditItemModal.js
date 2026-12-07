@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { getCategoryLabel } from '../constants/categories';
 import {
   detectCategory,
@@ -292,11 +292,19 @@ export default function EditItemModal({
                       if (wasReset) setWasReset(false);
                     }}
                   >
-                    <Ionicons
-                      name={cat.icon}
-                      size={14}
-                      color={selected ? '#FFFFFF' : cat.color}
-                    />
+                    {cat.iconSet === 'mci' ? (
+                      <MaterialCommunityIcons
+                        name={cat.icon}
+                        size={15}
+                        color={selected ? '#FFFFFF' : cat.color}
+                      />
+                    ) : (
+                      <Ionicons
+                        name={cat.icon}
+                        size={14}
+                        color={selected ? '#FFFFFF' : cat.color}
+                      />
+                    )}
                     <Text
                       style={[
                         styles.chipText,

@@ -17,16 +17,20 @@ import {
 } from '../constants/colors';
 import { t } from '../i18n/translations';
 
+const normalizeKey = (name) => String(name || '').trim().toLowerCase();
+
 export default function PeopleManagerModal({
   visible,
   savedRecipients,
   recipientColors,
+  recipientsScope = 'global',
   items,
   language = 'en',
   onClose,
   onAddPerson,
   onRenamePerson,
   onChangePersonColor,
+  onChangeRecipientsScope,
   onDeletePerson,
   onSelectPerson,
 }) {
@@ -37,6 +41,14 @@ export default function PeopleManagerModal({
 
   // Color dropdown state: null | '__NEW__' | 'self' | personName
   const [colorDropdownTarget, setColorDropdownTarget] = useState(null);
+
+  const getScopeLabel = (key, fallbackFr, fallbackNl, fallbackEn) => {
+    const translated = t(language, key);
+    if (translated && translated !== key) return translated;
+    if (language === 'nl') return fallbackNl;
+    if (language === 'en') return fallbackEn;
+    return fallbackFr;
+  };
 
   const handleAdd = async () => {
     const clean = newPersonInput.trim();
@@ -69,7 +81,7 @@ export default function PeopleManagerModal({
   const selfCount = items.filter((i) => !i.recipient || !i.recipient.trim()).length;
 
   return (
-    <Modal visible={visible} animationType="slide">
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={styles.container}>
         <View style={styles.header}>
           <View>
@@ -80,11 +92,64 @@ export default function PeopleManagerModal({
             style={styles.closeBtn}
             onPress={() => {
               setEditingOldName(null);
+              setColorDropdownTarget(null);
               onClose();
             }}
           >
             <Ionicons name="close" size={24} color="#0F172A" />
           </TouchableOpacity>
+        </View>
+
+        {/* Scope toggle: Global vs Per list */}
+        <View style={styles.scopeSection}>
+          <Text style={styles.scopeLabel}>
+            {getScopeLabel(
+              'recipientsScopeLabel',
+              'Destinataires',
+              'Ontvangers',
+              'Recipients'
+            )}
+          </Text>
+          <View style={styles.scopeChipsRow}>
+            {[
+              {
+                code: 'global',
+                label: getScopeLabel(
+                  'recipientsScopeGlobal',
+                  'Toutes les listes',
+                  'Alle lijsten',
+                  'All lists'
+                ),
+              },
+              {
+                code: 'list',
+                label: getScopeLabel(
+                  'recipientsScopeList',
+                  'Par liste',
+                  'Per lijst',
+                  'Per list'
+                ),
+              },
+            ].map((opt) => {
+              const isActive = recipientsScope === opt.code;
+              return (
+                <TouchableOpacity
+                  key={opt.code}
+                  style={[styles.scopeChip, isActive && styles.scopeChipActive]}
+                  onPress={() => onChangeRecipientsScope?.(opt.code)}
+                >
+                  <Text
+                    style={[
+                      styles.scopeChipText,
+                      isActive && styles.scopeChipTextActive,
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
 
         {/* Add person form with color dropdown */}
@@ -133,10 +198,9 @@ export default function PeopleManagerModal({
 
         <FlatList
           data={savedRecipients}
-          keyExtractor={(person) => person}
+          keyExtractor={(person) => normalizeKey(person)}
           contentContainerStyle={{ padding: 16 }}
           ListHeaderComponent={
-            /* Fixed card for "Me" to pick personal color */
             <View style={styles.card}>
               <View style={styles.cardTopRow}>
                 <TouchableOpacity
@@ -176,7 +240,8 @@ export default function PeopleManagerModal({
           }
           renderItem={({ item: person }) => {
             const isEditing = editingOldName === person;
-            const count = items.filter((i) => i.recipient === person).length;
+            const personKey = normalizeKey(person);
+            const count = items.filter((i) => normalizeKey(i.recipient) === personKey).length;
             const personColor = recipientColors?.[person] || '#4338CA';
             const contrastText = getContrastTextColor(personColor);
 
@@ -240,7 +305,6 @@ export default function PeopleManagerModal({
                       </View>
                     </View>
 
-                    {/* Compact color dropdown */}
                     <TouchableOpacity
                       style={styles.cardDropdownTrigger}
                       onPress={() => setColorDropdownTarget(person)}
@@ -258,13 +322,14 @@ export default function PeopleManagerModal({
           }}
         />
 
-        {/* Color picker modal */}
-        <Modal visible={!!colorDropdownTarget} transparent animationType="fade">
-          <TouchableOpacity
-            style={styles.dropdownBackdrop}
-            activeOpacity={1}
-            onPress={() => setColorDropdownTarget(null)}
-          >
+        {/* Inline color picker overlay (avoids nested Modal issues) */}
+        {Boolean(colorDropdownTarget) && (
+          <View style={styles.dropdownOverlay}>
+            <TouchableOpacity
+              style={StyleSheet.absoluteFill}
+              activeOpacity={1}
+              onPress={() => setColorDropdownTarget(null)}
+            />
             <View style={styles.dropdownMenuCard}>
               <Text style={styles.dropdownMenuTitle}>
                 {t(language, 'chooseColorTitle')}
@@ -297,8 +362,8 @@ export default function PeopleManagerModal({
                 )}
               />
             </View>
-          </TouchableOpacity>
-        </Modal>
+          </View>
+        )}
       </SafeAreaView>
     </Modal>
   );
@@ -320,6 +385,41 @@ const styles = StyleSheet.create({
   title: { fontSize: 22, fontWeight: 'bold', color: '#0F172A' },
   sub: { fontSize: 13, color: '#64748B', marginTop: 2 },
   closeBtn: { backgroundColor: '#F1F5F9', padding: 8, borderRadius: 20 },
+  scopeSection: {
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  scopeLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+    marginBottom: 6,
+  },
+  scopeChipsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  scopeChip: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    alignItems: 'center',
+    backgroundColor: '#F1F5F9',
+  },
+  scopeChipActive: {
+    backgroundColor: '#0F172A',
+  },
+  scopeChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  scopeChipTextActive: {
+    color: '#FFFFFF',
+  },
   addSection: {
     backgroundColor: '#FFFFFF',
     padding: 16,
@@ -423,11 +523,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  dropdownBackdrop: {
-    flex: 1,
+  dropdownOverlay: {
+    ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(15, 23, 42, 0.55)',
     justifyContent: 'center',
     padding: 28,
+    zIndex: 50,
   },
   dropdownMenuCard: {
     backgroundColor: '#FFFFFF',
