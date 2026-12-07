@@ -17,12 +17,10 @@ import { getContrastTextColor } from '../constants/colors';
 import StoreLogo from './StoreLogo';
 import { t } from '../i18n/translations';
 
-// Decode barcode format returned by expo-camera (string OR Android ML Kit integer code)
 function normalizeBarcodeFormat(rawType, rawData = '') {
   const numStr = String(rawData ?? '').trim();
 
   if (rawType !== undefined && rawType !== null) {
-    // 1. Android ML Kit integer BarcodeFormat mapping
     const numericMap = {
       1: 'CODE128',
       2: 'CODE39',
@@ -38,7 +36,6 @@ function normalizeBarcodeFormat(rawType, rawData = '') {
       return numericMap[rawType];
     }
 
-    // 2. String representation (e.g., "ean13", "org.gs1.EAN-13", "upc_a", "512")
     const normalized = String(rawType).toLowerCase().replace(/[^a-z0-9]/g, '');
     if (numericMap[Number(normalized)]) return numericMap[Number(normalized)];
     if (normalized.includes('qr')) return 'QR';
@@ -52,15 +49,13 @@ function normalizeBarcodeFormat(rawType, rawData = '') {
     if (normalized.includes('codabar')) return 'codabar';
   }
 
-  // 3. Fallback deduction based on number length
   if (/^\d{13}$/.test(numStr)) return 'EAN13';
-  if (/^\d{12}$/.test(numStr)) return 'EAN13'; // In Europe, 12 digits = EAN-13 with stripped leading 0
+  if (/^\d{12}$/.test(numStr)) return 'EAN13';
   if (/^\d{8}$/.test(numStr)) return 'EAN8';
 
   return 'CODE128';
 }
 
-// Restore leading zero when Android reads a 0-prefixed EAN-13 as a 12-digit UPC-A
 function restoreLeadingZeroIfNeeded(rawNumber, rawType) {
   const str = String(rawNumber ?? '').trim();
   if (!str) return '';
@@ -79,7 +74,6 @@ function restoreLeadingZeroIfNeeded(rawNumber, rawType) {
   return str;
 }
 
-// Group digits visually into blocks of 4 for readability (e.g., "2045 8819 3401 772")
 function formatCardNumberDisplay(numStr) {
   const clean = String(numStr || '').trim();
   if (/^\d{8,}$/.test(clean)) {
@@ -92,6 +86,7 @@ export default function LoyaltyCardModal({
   visible,
   storeId,
   isSharedList,
+  canEdit = true,
   activeCard,
   personalCard,
   scannedDraft,
@@ -141,7 +136,7 @@ export default function LoyaltyCardModal({
 
   useEffect(() => {
     setRenderFailed(false);
-    if (scannedDraft?.number !== undefined && scannedDraft?.number !== null) {
+    if (canEdit && scannedDraft?.number !== undefined && scannedDraft?.number !== null) {
       const restoredNum = restoreLeadingZeroIfNeeded(
         scannedDraft.number,
         scannedDraft.format
@@ -166,13 +161,14 @@ export default function LoyaltyCardModal({
     } else {
       setManualNumber('');
       setSelectedFormat('CODE128');
-      setEditMode(true);
+      setEditMode(canEdit);
     }
-  }, [visible, activeCard, scannedDraft]);
+  }, [visible, activeCard, scannedDraft, canEdit]);
 
   if (!store) return null;
 
   const handleSave = () => {
+    if (!canEdit) return;
     const cleanNum = String(manualNumber ?? '').trim();
     if (!cleanNum) {
       Alert.alert(
@@ -190,6 +186,7 @@ export default function LoyaltyCardModal({
   };
 
   const handleDelete = () => {
+    if (!canEdit) return;
     Alert.alert(
       t(language, 'deleteCardTitle'),
       t(language, 'deleteCardConfirm', {
@@ -228,7 +225,6 @@ export default function LoyaltyCardModal({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.modalShell}>
-          {/* Top bar */}
           <View style={styles.topModalBar}>
             <View style={styles.scopeBadge}>
               <Ionicons
@@ -247,7 +243,6 @@ export default function LoyaltyCardModal({
             </TouchableOpacity>
           </View>
 
-          {/* Body: Physical-style Loyalty Card OR Edit/Scan form */}
           {!editMode && safeCardNumber ? (
             <View style={styles.barcodeDisplayBox}>
               <Text style={styles.brightnessHint}>
@@ -255,14 +250,12 @@ export default function LoyaltyCardModal({
                 {t(language, 'brightnessHint')}
               </Text>
 
-              {/* Realistic Physical Card */}
               <View
                 style={[
                   styles.physicalCard,
                   { backgroundColor: store.color },
                 ]}
               >
-                {/* Decorative brand accent stripe */}
                 <View
                   style={[
                     styles.cardAccentStripe,
@@ -270,7 +263,6 @@ export default function LoyaltyCardModal({
                   ]}
                 />
 
-                {/* Card Header: Logo + Store Name + Program Name */}
                 <View style={styles.physicalCardHeader}>
                   <View style={styles.physicalCardBrand}>
                     <StoreLogo storeId={store.id} size={34} />
@@ -291,7 +283,6 @@ export default function LoyaltyCardModal({
                   )}
                 </View>
 
-                {/* Crisp White Barcode Well */}
                 <View style={styles.codeWhiteBox}>
                   {displayFormat === 'QR' ? (
                     <QRCode value={safeCardNumber} size={175} />
@@ -309,7 +300,6 @@ export default function LoyaltyCardModal({
                   )}
                 </View>
 
-                {/* Formatted Card Number & Format */}
                 <Text
                   style={[styles.cardNumberText, { color: cardTextColor }]}
                   selectable
@@ -326,24 +316,26 @@ export default function LoyaltyCardModal({
                 </Text>
               </View>
 
-              <View style={styles.displayActions}>
-                <TouchableOpacity
-                  style={styles.secondaryActionBtn}
-                  onPress={() => setEditMode(true)}
-                >
-                  <Ionicons name="create-outline" size={16} color="#0F172A" />
-                  <Text style={styles.secondaryActionText}>{t(language, 'edit')}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.secondaryActionBtn, { backgroundColor: '#FEE2E2' }]}
-                  onPress={handleDelete}
-                >
-                  <Ionicons name="trash-outline" size={16} color="#DC2626" />
-                  <Text style={[styles.secondaryActionText, { color: '#DC2626' }]}>
-                    {t(language, 'remove')}
-                  </Text>
-                </TouchableOpacity>
-              </View>
+              {canEdit && (
+                <View style={styles.displayActions}>
+                  <TouchableOpacity
+                    style={styles.secondaryActionBtn}
+                    onPress={() => setEditMode(true)}
+                  >
+                    <Ionicons name="create-outline" size={16} color="#0F172A" />
+                    <Text style={styles.secondaryActionText}>{t(language, 'edit')}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.secondaryActionBtn, { backgroundColor: '#FEE2E2' }]}
+                    onPress={handleDelete}
+                  >
+                    <Ionicons name="trash-outline" size={16} color="#DC2626" />
+                    <Text style={[styles.secondaryActionText, { color: '#DC2626' }]}>
+                      {t(language, 'remove')}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
             </View>
           ) : (
             <View style={styles.editBox}>

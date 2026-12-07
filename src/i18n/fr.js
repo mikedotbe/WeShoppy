@@ -120,6 +120,16 @@ export default {
   listSharedTitle: 'Liste partagée !',
   listSharedMsg: 'Accessible à {email} sur WeShoppy.',
   shareErrorMsg: 'Impossible de partager la liste.',
+  ownerBadge: 'Propriétaire',
+  coManagerBadge: 'Co-gestionnaire',
+  leave: 'Quitter',
+  leaveThisList: 'Quitter cette liste',
+  memberManageHint: 'Seuls le propriétaire et les co-gestionnaires peuvent modifier le nom ou l’enseigne de cette liste.',
+  removeMemberTitle: 'Retirer un membre',
+  removeMemberConfirm: 'Retirer {email} de cette liste partagée ?',
+  leaveListTitle: 'Quitter la liste',
+  leaveListConfirm: 'Ne plus accéder à la liste « {name} » ?',
+  removeMemberErrorMsg: 'Impossible de retirer ce membre.',
 
   // EditItemModal
   editItemTitle: "Modifier l'article",

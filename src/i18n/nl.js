@@ -120,7 +120,16 @@ export default {
   listSharedTitle: 'Lijst gedeeld!',
   listSharedMsg: 'Nu toegankelijk voor {email} op WeShoppy.',
   shareErrorMsg: 'Kan de lijst niet delen.',
-
+  ownerBadge: 'Eigenaar',
+  coManagerBadge: 'Medebeheerder',
+  leave: 'Verlaten',
+  leaveThisList: 'Deze lijst verlaten',
+  memberManageHint: 'Alleen de eigenaar en medebeheerders kunnen de naam of winkel van deze lijst wijzigen.',
+  removeMemberTitle: 'Lid verwijderen',
+  removeMemberConfirm: '{email} verwijderen uit deze gedeelde lijst?',
+  leaveListTitle: 'Lijst verlaten',
+  leaveListConfirm: 'Geen toegang meer tot de lijst « {name} »?',
+  removeMemberErrorMsg: 'Kan dit lid niet verwijderen.',
   // EditItemModal
   editItemTitle: 'Artikel bewerken',
   barcodeBadge: 'Streepjescode: {barcode}',

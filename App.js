@@ -119,6 +119,9 @@ export default function App() {
 
   const [shareModalVisible, setShareModalVisible] = useState(false);
   const [shareEmail, setShareEmail] = useState('');
+  const [sharedMembers, setSharedMembers] = useState([]);
+  const [loadingMembers, setLoadingMembers] = useState(false);
+
   const [newListModalVisible, setNewListModalVisible] = useState(false);
   const [newListName, setNewListName] = useState('');
   const [newListStore, setNewListStore] = useState(null);
@@ -246,6 +249,7 @@ export default function App() {
               name: 'Home groceries',
               storeId: null,
               ownerUid: user.uid,
+              adminUids: [],
               memberUids: [user.uid],
               createdAt: serverTimestamp(),
             });
@@ -297,11 +301,63 @@ export default function App() {
 
   const activeList = lists.find((l) => l.id === activeListId);
   const isSharedList = (activeList?.memberUids?.length || 1) > 1;
+  const isListOwner = Boolean(activeList && activeList.ownerUid === user?.uid);
+  const isListAdmin = Boolean(
+    isListOwner || (activeList?.adminUids || []).includes(user?.uid)
+  );
+
+  useEffect(() => {
+    if (!shareModalVisible || !activeList?.memberUids?.length) {
+      setSharedMembers([]);
+      return;
+    }
+
+    let cancelled = false;
+    const loadMembers = async () => {
+      setLoadingMembers(true);
+      try {
+        const results = await Promise.all(
+          activeList.memberUids.map(async (uid) => {
+            if (uid === user?.uid && user?.email) {
+              return { uid, email: user.email };
+            }
+            try {
+              const snap = await getDoc(doc(db, 'users', uid));
+              return {
+                uid,
+                email: snap.exists() ? snap.data().email || uid : uid,
+              };
+            } catch {
+              return { uid, email: uid };
+            }
+          })
+        );
+        if (!cancelled) setSharedMembers(results);
+      } finally {
+        if (!cancelled) setLoadingMembers(false);
+      }
+    };
+
+    loadMembers();
+    return () => {
+      cancelled = true;
+    };
+  }, [shareModalVisible, activeList?.memberUids, user?.uid, user?.email]);
 
   const cardModalStoreId = walletTarget ? walletTarget.storeId : activeList?.storeId;
   const cardModalIsShared = walletTarget ? walletTarget.isSharedList : isSharedList;
   const cardModalListId = walletTarget ? walletTarget.listId : activeListId;
   const cardModalStore = getStoreById(cardModalStoreId);
+
+  const cardModalCanEdit = useMemo(() => {
+    if (!cardModalIsShared) return true;
+    const targetList = lists.find((l) => l.id === cardModalListId);
+    if (!targetList || !user?.uid) return false;
+    return (
+      targetList.ownerUid === user.uid ||
+      (targetList.adminUids || []).includes(user.uid)
+    );
+  }, [cardModalIsShared, cardModalListId, lists, user?.uid]);
 
   const activePersonalCard = cardModalStoreId
     ? personalLoyaltyCards[cardModalStoreId] || null
@@ -337,6 +393,7 @@ export default function App() {
 
   const handleSaveLoyaltyCard = async (cardData) => {
     if (!cardModalStoreId || !user?.uid) return;
+    if (cardModalIsShared && !cardModalCanEdit) return;
 
     await setDoc(
       doc(db, 'users', user.uid),
@@ -364,6 +421,7 @@ export default function App() {
 
   const handleDeleteLoyaltyCard = async () => {
     if (!cardModalStoreId || !user?.uid) return;
+    if (cardModalIsShared && !cardModalCanEdit) return;
 
     if (cardModalIsShared && cardModalListId) {
       await updateDoc(doc(db, 'lists', cardModalListId), {
@@ -684,6 +742,7 @@ export default function App() {
       name,
       storeId: finalStoreId,
       ownerUid: user.uid,
+      adminUids: [],
       memberUids: [user.uid],
       createdAt: serverTimestamp(),
     });
@@ -694,6 +753,7 @@ export default function App() {
   };
 
   const handleRenameList = async () => {
+    if (!isListAdmin) return;
     const trimmed = renameListInput.trim();
     if (!trimmed || !activeListId) return;
 
@@ -718,7 +778,7 @@ export default function App() {
   };
 
   const handleDeleteList = () => {
-    if (!activeListId || !activeList) return;
+    if (!activeListId || !activeList || !isListOwner) return;
     if (lists.length <= 1) {
       Alert.alert(
         t(language, 'actionImpossibleTitle'),
@@ -743,6 +803,36 @@ export default function App() {
             batch.delete(doc(db, 'lists', activeListId));
             await batch.commit();
             setManageListModalVisible(false);
+          },
+        },
+      ]
+    );
+  };
+
+  const handleLeaveActiveList = () => {
+    if (!activeListId || !activeList || isListOwner || !user?.uid) return;
+    Alert.alert(
+      t(language, 'leaveListTitle'),
+      t(language, 'leaveListConfirm', { name: activeList.name }),
+      [
+        { text: t(language, 'cancel'), style: 'cancel' },
+        {
+          text: t(language, 'leave'),
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await updateDoc(doc(db, 'lists', activeListId), {
+                memberUids: arrayRemove(user.uid),
+                adminUids: arrayRemove(user.uid),
+              });
+              setManageListModalVisible(false);
+              setShareModalVisible(false);
+            } catch (err) {
+              Alert.alert(
+                t(language, 'errorTitle'),
+                t(language, 'removeMemberErrorMsg')
+              );
+            }
           },
         },
       ]
@@ -774,6 +864,7 @@ export default function App() {
   };
 
   const handleShareList = async () => {
+    if (!isListAdmin) return;
     const targetEmail = shareEmail.trim().toLowerCase();
     if (!targetEmail || !targetEmail.includes('@') || !activeListId) {
       Alert.alert(
@@ -804,10 +895,56 @@ export default function App() {
         t(language, 'listSharedMsg', { email: targetEmail })
       );
       setShareEmail('');
-      setShareModalVisible(false);
     } catch (err) {
       Alert.alert(t(language, 'errorTitle'), t(language, 'shareErrorMsg'));
     }
+  };
+
+  const handleToggleAdmin = async (member) => {
+    if (!activeListId || !isListOwner || !member?.uid || member.uid === user?.uid) return;
+    const isCurrentlyAdmin = (activeList?.adminUids || []).includes(member.uid);
+    try {
+      await updateDoc(doc(db, 'lists', activeListId), {
+        adminUids: isCurrentlyAdmin
+          ? arrayRemove(member.uid)
+          : arrayUnion(member.uid),
+      });
+    } catch (err) {
+      Alert.alert(t(language, 'errorTitle'), t(language, 'shareErrorMsg'));
+    }
+  };
+
+  const handleRemoveMember = (member) => {
+    if (!activeListId || !member?.uid) return;
+    const isSelf = member.uid === user?.uid;
+
+    Alert.alert(
+      isSelf ? t(language, 'leaveListTitle') : t(language, 'removeMemberTitle'),
+      isSelf
+        ? t(language, 'leaveListConfirm', { name: activeList?.name || '' })
+        : t(language, 'removeMemberConfirm', { email: member.email }),
+      [
+        { text: t(language, 'cancel'), style: 'cancel' },
+        {
+          text: isSelf ? t(language, 'leave') : t(language, 'remove'),
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await updateDoc(doc(db, 'lists', activeListId), {
+                memberUids: arrayRemove(member.uid),
+                adminUids: arrayRemove(member.uid),
+              });
+              if (isSelf) setShareModalVisible(false);
+            } catch (err) {
+              Alert.alert(
+                t(language, 'errorTitle'),
+                t(language, 'removeMemberErrorMsg')
+              );
+            }
+          },
+        },
+      ]
+    );
   };
 
   const resolveCategoryWithMemory = async (productName, apiTags = []) => {
@@ -1053,7 +1190,14 @@ export default function App() {
     );
   }
 
-  if (!user) return <AuthScreen language={language} />;
+  if (!user) {
+    return (
+      <AuthScreen
+        language={language}
+        debugModeEnabled={canDebug && debugMode}
+      />
+    );
+  }
 
   const activeProgressItem = pickProgressItem
     ? items.find((i) => i.id === pickProgressItem.id) || pickProgressItem
@@ -1105,7 +1249,10 @@ export default function App() {
                 <Text style={styles.headerTitle} numberOfLines={1}>
                   {activeList?.name || 'WeShoppy'}
                 </Text>
-                <Ionicons name="pencil" size={16} color="#94A3B8" />
+                {activeList && !isListOwner && (
+                  <Ionicons name="people" size={18} color="#34D399" />
+                )}
+                {isListAdmin && <Ionicons name="pencil" size={16} color="#94A3B8" />}
               </View>
               <Text style={styles.headerSubtitle}>
                 {filteredItems.filter((i) => !i.checked).length} {t(language, 'remaining')} •{' '}
@@ -1130,33 +1277,44 @@ export default function App() {
               showsHorizontalScrollIndicator={false}
               data={lists}
               keyExtractor={(l) => l.id}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={[
-                    styles.listChip,
-                    { flexDirection: 'row', alignItems: 'center', gap: 6 },
-                    item.id === activeListId && styles.listChipActive,
-                  ]}
-                  onPress={() => setActiveListId(item.id)}
-                  onLongPress={() => {
-                    setActiveListId(item.id);
-                    setRenameListInput(item.name);
-                    setEditListStore(item.storeId || null);
-                    setManageListModalVisible(true);
-                  }}
-                >
-                  <StoreLogo storeId={item.storeId} size={18} />
-                  <Text
+              renderItem={({ item }) => {
+                const isActive = item.id === activeListId;
+                const isInvited = Boolean(item.ownerUid && item.ownerUid !== user?.uid);
+                return (
+                  <TouchableOpacity
                     style={[
-                      styles.listChipText,
-                      item.id === activeListId && styles.listChipTextActive,
+                      styles.listChip,
+                      { flexDirection: 'row', alignItems: 'center', gap: 6 },
+                      isActive && styles.listChipActive,
                     ]}
+                    onPress={() => setActiveListId(item.id)}
+                    onLongPress={() => {
+                      setActiveListId(item.id);
+                      setRenameListInput(item.name);
+                      setEditListStore(item.storeId || null);
+                      setManageListModalVisible(true);
+                    }}
                   >
-                    {item.name}
-                    {item.memberUids?.length > 1 ? ` (${item.memberUids.length})` : ''}
-                  </Text>
-                </TouchableOpacity>
-              )}
+                    <StoreLogo storeId={item.storeId} size={18} />
+                    {isInvited && (
+                      <Ionicons
+                        name="people"
+                        size={14}
+                        color={isActive ? '#34D399' : '#059669'}
+                      />
+                    )}
+                    <Text
+                      style={[
+                        styles.listChipText,
+                        isActive && styles.listChipTextActive,
+                      ]}
+                    >
+                      {item.name}
+                      {item.memberUids?.length > 1 ? ` (${item.memberUids.length})` : ''}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              }}
               ListFooterComponent={
                 <TouchableOpacity
                   style={styles.newListChip}
@@ -1513,7 +1671,7 @@ export default function App() {
           )}
 
           <View style={styles.bottomContextBar}>
-            {activeList?.storeId && (
+            {activeList?.storeId && (currentListHasCard || !isSharedList || isListAdmin) && (
               <TouchableOpacity
                 style={[
                   styles.bottomActionBtn,
@@ -1579,7 +1737,7 @@ export default function App() {
                   </Text>
                 </View>
 
-                {user?.isAnonymous && (
+                {(user?.isAnonymous || (canDebug && debugMode)) && (
                   <>
                     <TouchableOpacity
                       style={styles.globalMenuItem}
@@ -1593,10 +1751,14 @@ export default function App() {
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.globalMenuItemTitle, { color: '#16A34A' }]}>
-                          {t(language, 'saveAccountTitle')}
+                          {user?.isAnonymous
+                            ? t(language, 'saveAccountTitle')
+                            : 'Lier un mot de passe (Debug)'}
                         </Text>
                         <Text style={styles.globalMenuItemSub}>
-                          {t(language, 'saveAccountSub')}
+                          {user?.isAnonymous
+                            ? t(language, 'saveAccountSub')
+                            : `Ajouter une connexion email à ${user?.email || ''}`}
                         </Text>
                       </View>
                     </TouchableOpacity>
@@ -1819,44 +1981,75 @@ export default function App() {
                 <Text style={styles.modalTitle}>
                   {t(language, 'manageListTitle')}
                 </Text>
-                <TextInput
-                  style={styles.authInput}
-                  placeholder={t(language, 'listNamePlaceholder')}
-                  placeholderTextColor="#94A3B8"
-                  value={renameListInput}
-                  onChangeText={(txt) => {
-                    setRenameListInput(txt);
-                    const detected = detectStoreFromListName(txt);
-                    if (detected) setEditListStore(detected);
-                  }}
-                />
 
-                <StoreDropdownPicker
-                  selectedStoreId={editListStore}
-                  onSelectStore={setEditListStore}
-                  currentListName={renameListInput}
-                  language={language}
-                  onAutoFillName={setRenameListInput}
-                />
+                {isListAdmin ? (
+                  <>
+                    <TextInput
+                      style={styles.authInput}
+                      placeholder={t(language, 'listNamePlaceholder')}
+                      placeholderTextColor="#94A3B8"
+                      value={renameListInput}
+                      onChangeText={(txt) => {
+                        setRenameListInput(txt);
+                        const detected = detectStoreFromListName(txt);
+                        if (detected) setEditListStore(detected);
+                      }}
+                    />
 
-                <View style={styles.modalBtnsRight}>
+                    <StoreDropdownPicker
+                      selectedStoreId={editListStore}
+                      onSelectStore={setEditListStore}
+                      currentListName={renameListInput}
+                      language={language}
+                      onAutoFillName={setRenameListInput}
+                    />
+
+                    <View style={styles.modalBtnsRight}>
+                      <TouchableOpacity
+                        style={styles.cancelBtn}
+                        onPress={() => setManageListModalVisible(false)}
+                      >
+                        <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={styles.confirmBtn} onPress={handleRenameList}>
+                        <Text style={styles.confirmBtnText}>{t(language, 'save')}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.modalSub}>
+                      {t(language, 'memberManageHint')}
+                    </Text>
+                    <View style={styles.modalBtnsRight}>
+                      <TouchableOpacity
+                        style={styles.cancelBtn}
+                        onPress={() => setManageListModalVisible(false)}
+                      >
+                        <Text style={styles.cancelBtnText}>{t(language, 'close')}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </>
+                )}
+
+                {isListOwner ? (
+                  <TouchableOpacity style={styles.deleteListFullBtn} onPress={handleDeleteList}>
+                    <Ionicons name="trash-outline" size={17} color="#EF4444" />
+                    <Text style={styles.deleteListBtnText}>
+                      {t(language, 'deleteThisList')}
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
                   <TouchableOpacity
-                    style={styles.cancelBtn}
-                    onPress={() => setManageListModalVisible(false)}
+                    style={styles.deleteListFullBtn}
+                    onPress={handleLeaveActiveList}
                   >
-                    <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
+                    <Ionicons name="exit-outline" size={17} color="#EF4444" />
+                    <Text style={styles.deleteListBtnText}>
+                      {t(language, 'leaveThisList')}
+                    </Text>
                   </TouchableOpacity>
-                  <TouchableOpacity style={styles.confirmBtn} onPress={handleRenameList}>
-                    <Text style={styles.confirmBtnText}>{t(language, 'save')}</Text>
-                  </TouchableOpacity>
-                </View>
-
-                <TouchableOpacity style={styles.deleteListFullBtn} onPress={handleDeleteList}>
-                  <Ionicons name="trash-outline" size={17} color="#EF4444" />
-                  <Text style={styles.deleteListBtnText}>
-                    {t(language, 'deleteThisList')}
-                  </Text>
-                </TouchableOpacity>
+                )}
               </View>
             </View>
           </Modal>
@@ -1872,26 +2065,118 @@ export default function App() {
                     count: activeList?.memberUids?.length || 1,
                   })}
                 </Text>
-                <TextInput
-                  style={styles.authInput}
-                  placeholder={t(language, 'shareEmailPlaceholder')}
-                  placeholderTextColor="#94A3B8"
-                  autoCapitalize="none"
-                  keyboardType="email-address"
-                  value={shareEmail}
-                  onChangeText={setShareEmail}
-                />
-                <View style={styles.modalBtnsRight}>
-                  <TouchableOpacity
-                    style={styles.cancelBtn}
-                    onPress={() => setShareModalVisible(false)}
-                  >
-                    <Text style={styles.cancelBtnText}>{t(language, 'cancel')}</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={styles.confirmBtn} onPress={handleShareList}>
-                    <Text style={styles.confirmBtnText}>{t(language, 'share')}</Text>
-                  </TouchableOpacity>
-                </View>
+
+                {isListAdmin && (
+                  <>
+                    <TextInput
+                      style={styles.authInput}
+                      placeholder={t(language, 'shareEmailPlaceholder')}
+                      placeholderTextColor="#94A3B8"
+                      autoCapitalize="none"
+                      keyboardType="email-address"
+                      value={shareEmail}
+                      onChangeText={setShareEmail}
+                    />
+                    <View style={styles.modalBtnsRight}>
+                      <TouchableOpacity
+                        style={styles.cancelBtn}
+                        onPress={() => setShareModalVisible(false)}
+                      >
+                        <Text style={styles.cancelBtnText}>{t(language, 'close')}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={styles.confirmBtn} onPress={handleShareList}>
+                        <Text style={styles.confirmBtnText}>{t(language, 'share')}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </>
+                )}
+
+                <View style={styles.sharedMembersDivider} />
+
+                {loadingMembers ? (
+                  <ActivityIndicator
+                    size="small"
+                    color="#10B981"
+                    style={{ marginVertical: 10 }}
+                  />
+                ) : (
+                  <ScrollView style={styles.sharedMembersList}>
+                    {sharedMembers.map((member) => {
+                      const isOwner = member.uid === activeList?.ownerUid;
+                      const isCoManager =
+                        !isOwner && (activeList?.adminUids || []).includes(member.uid);
+                      const isSelf = member.uid === user?.uid;
+
+                      const canToggleAdmin = isListOwner && !isSelf;
+                      const canRemove =
+                        (isListOwner && !isSelf) ||
+                        (!isListOwner && isListAdmin && !isOwner && !isCoManager && !isSelf) ||
+                        (!isListOwner && isSelf);
+
+                      return (
+                        <View key={member.uid} style={styles.sharedMemberRow}>
+                          <Ionicons
+                            name="person-circle-outline"
+                            size={20}
+                            color="#64748B"
+                          />
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.sharedMemberEmail} numberOfLines={1}>
+                              {member.email}
+                            </Text>
+                            {isOwner && (
+                              <Text style={styles.ownerRoleText}>
+                                {t(language, 'ownerBadge')}
+                              </Text>
+                            )}
+                            {isCoManager && (
+                              <Text style={styles.coManagerRoleText}>
+                                {t(language, 'coManagerBadge')}
+                              </Text>
+                            )}
+                          </View>
+
+                          {canToggleAdmin && (
+                            <TouchableOpacity
+                              style={styles.roleActionBtn}
+                              onPress={() => handleToggleAdmin(member)}
+                            >
+                              <Ionicons
+                                name={isCoManager ? 'shield-checkmark' : 'shield-outline'}
+                                size={18}
+                                color={isCoManager ? '#4338CA' : '#94A3B8'}
+                              />
+                            </TouchableOpacity>
+                          )}
+
+                          {canRemove && (
+                            <TouchableOpacity
+                              style={styles.removeMemberBtn}
+                              onPress={() => handleRemoveMember(member)}
+                            >
+                              <Ionicons
+                                name={isSelf ? 'exit-outline' : 'trash-outline'}
+                                size={18}
+                                color="#EF4444"
+                              />
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      );
+                    })}
+                  </ScrollView>
+                )}
+
+                {!isListAdmin && (
+                  <View style={styles.modalBtnsRight}>
+                    <TouchableOpacity
+                      style={styles.cancelBtn}
+                      onPress={() => setShareModalVisible(false)}
+                    >
+                      <Text style={styles.cancelBtnText}>{t(language, 'close')}</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
               </View>
             </View>
           </Modal>
@@ -1943,6 +2228,7 @@ export default function App() {
             <AuthScreen
               isLinkingGuest={true}
               language={language}
+              debugModeEnabled={canDebug && debugMode}
               onCancelLink={() => setLinkingGuestModal(false)}
             />
           </Modal>
@@ -1971,6 +2257,7 @@ export default function App() {
         visible={loyaltyModalVisible}
         storeId={cardModalStoreId}
         isSharedList={cardModalIsShared}
+        canEdit={cardModalCanEdit}
         activeCard={activeLoyaltyCard}
         personalCard={activePersonalCard}
         scannedDraft={scannedCardDraft}
@@ -2414,6 +2701,47 @@ const styles = StyleSheet.create({
   modalCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 20 },
   modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#0F172A', marginBottom: 10 },
   modalSub: { fontSize: 13, color: '#64748B', marginBottom: 10 },
+  sharedMembersDivider: {
+    height: 1,
+    backgroundColor: '#E2E8F0',
+    marginVertical: 14,
+  },
+  sharedMembersList: {
+    maxHeight: 180,
+  },
+  sharedMemberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 6,
+    gap: 8,
+  },
+  sharedMemberEmail: {
+    fontSize: 13,
+    color: '#0F172A',
+    fontWeight: '500',
+  },
+  ownerRoleText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#059669',
+    marginTop: 1,
+  },
+  coManagerRoleText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#4338CA',
+    marginTop: 1,
+  },
+  roleActionBtn: {
+    padding: 4,
+  },
+  removeMemberBtn: {
+    padding: 4,
+  },
   authInput: {
     backgroundColor: '#F1F5F9',
     borderRadius: 12,

@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "1027420491627-u4h0r8ce8e3makr0gafqng59qapjnk7j.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "eu.weshoppy.app",
+            "certificate_hash": "e37cb27d8f5d80c7effe556fb159158cf411723c"
+          }
+        },
+        {
           "client_id": "1027420491627-sj83dpvc8ji9k2fbsl754snd3vr4fv60.apps.googleusercontent.com",
           "client_type": 3
         }
@@ -29,6 +37,13 @@
             {
               "client_id": "1027420491627-sj83dpvc8ji9k2fbsl754snd3vr4fv60.apps.googleusercontent.com",
               "client_type": 3
+            },
+            {
+              "client_id": "1027420491627-in2af2f6ks03oc9bmjuq4jmjddlkdmj5.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "eu.weshoppy.app"
+              }
             }
           ]
         }

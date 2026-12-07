@@ -2,23 +2,24 @@
   "expo": {
     "name": "WeShoppy",
     "slug": "weshoppy-eu",
-    "version": "0.0.1",
+    "version": "0.0.3",
     "scheme": "weshoppy",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "eu.weshoppy.app",
+      "buildNumber": "3",
       "usesAppleSignIn": true,
       "supportsTablet": true,
       "infoPlist": {}
     },
     "android": {
       "package": "eu.weshoppy.app",
+      "versionCode": 3,
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#113127",
         "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       }
     },

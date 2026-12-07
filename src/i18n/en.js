@@ -120,7 +120,16 @@ export default {
   listSharedTitle: 'List shared!',
   listSharedMsg: 'Now accessible to {email} on WeShoppy.',
   shareErrorMsg: 'Unable to share the list.',
-
+  ownerBadge: 'Owner',
+  coManagerBadge: 'Co-manager',
+  leave: 'Leave',
+  leaveThisList: 'Leave this list',
+  memberManageHint: 'Only the owner and co-managers can edit the name or store of this list.',
+  removeMemberTitle: 'Remove member',
+  removeMemberConfirm: 'Remove {email} from this shared list?',
+  leaveListTitle: 'Leave list',
+  leaveListConfirm: 'Stop accessing the list "{name}"?',
+  removeMemberErrorMsg: 'Unable to remove this member.',
   // EditItemModal
   editItemTitle: 'Edit item',
   barcodeBadge: 'Barcode: {barcode}',

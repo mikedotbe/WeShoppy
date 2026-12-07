@@ -52,26 +52,37 @@ function GoogleLogo({ size = 20 }) {
   );
 }
 
-// Safe import to prevent crash if occasionally launched inside Expo Go
 let GoogleSignin = null;
 try {
   GoogleSignin = require('@react-native-google-signin/google-signin').GoogleSignin;
 } catch (e) {}
 
-// PASTE YOUR WEB CLIENT ID HERE (found in google-services.json under client_type: 3)
-const GOOGLE_WEB_CLIENT_ID = '1027420491627-sj83dpvc8ji9k2fbsl754snd3vr4fv60.apps.googleusercontent.com';
+const GOOGLE_WEB_CLIENT_ID =
+  '1027420491627-sj83dpvc8ji9k2fbsl754snd3vr4fv60.apps.googleusercontent.com';
 
 export default function AuthScreen({
   isLinkingGuest = false,
   language = null,
+  debugModeEnabled = false,
   onCancelLink = null,
 }) {
   const activeLang = language || detectDeviceLanguage();
+  const currentUser = auth.currentUser;
+  const isDebugLinkingExistingAccount = Boolean(
+    isLinkingGuest && currentUser && !currentUser.isAnonymous && debugModeEnabled
+  );
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isRegistering, setIsRegistering] = useState(false);
   const [loading, setLoading] = useState(false);
   const [appleAvailable, setAppleAvailable] = useState(false);
+
+  useEffect(() => {
+    if (isDebugLinkingExistingAccount && currentUser?.email) {
+      setEmail(currentUser.email.toLowerCase());
+    }
+  }, [isDebugLinkingExistingAccount, currentUser?.email]);
 
   useEffect(() => {
     if (GoogleSignin) {
@@ -99,10 +110,14 @@ export default function AuthScreen({
     }
   };
 
-  // 1. Email Sign-In / Sign-Up
+  // 1. Email Sign-In / Sign-Up / Debug Password Link on existing account
   const handleEmailAuth = async () => {
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !password) {
+    const activeCurrentUser = auth.currentUser;
+    const targetEmail = isDebugLinkingExistingAccount
+      ? (activeCurrentUser?.email || email).trim().toLowerCase()
+      : email.trim().toLowerCase();
+
+    if (!targetEmail || !password) {
       Alert.alert(
         t(activeLang, 'requiredFieldsTitle'),
         t(activeLang, 'requiredFieldsMsg')
@@ -112,18 +127,26 @@ export default function AuthScreen({
 
     setLoading(true);
     try {
-      if (isLinkingGuest && auth.currentUser?.isAnonymous) {
-        const cred = EmailAuthProvider.credential(cleanEmail, password);
-        await linkWithCredential(auth.currentUser, cred);
+      if (isDebugLinkingExistingAccount && activeCurrentUser && !activeCurrentUser.isAnonymous) {
+        const cred = EmailAuthProvider.credential(targetEmail, password);
+        await linkWithCredential(activeCurrentUser, cred);
+        Alert.alert(
+          t(activeLang, 'accountSavedTitle'),
+          t(activeLang, 'accountSavedEmailMsg')
+        );
+        if (onCancelLink) onCancelLink();
+      } else if (isLinkingGuest && activeCurrentUser?.isAnonymous) {
+        const cred = EmailAuthProvider.credential(targetEmail, password);
+        await linkWithCredential(activeCurrentUser, cred);
         Alert.alert(
           t(activeLang, 'accountSavedTitle'),
           t(activeLang, 'accountSavedEmailMsg')
         );
         if (onCancelLink) onCancelLink();
       } else if (isRegistering) {
-        await createUserWithEmailAndPassword(auth, cleanEmail, password);
+        await createUserWithEmailAndPassword(auth, targetEmail, password);
       } else {
-        await signInWithEmailAndPassword(auth, cleanEmail, password);
+        await signInWithEmailAndPassword(auth, targetEmail, password);
       }
     } catch (error) {
       let message = error.message;
@@ -244,51 +267,58 @@ export default function AuthScreen({
             {isLinkingGuest ? t(activeLang, 'authLinkTitle') : 'WeShoppy'}
           </Text>
           <Text style={styles.subtitle}>
-            {isLinkingGuest
+            {isDebugLinkingExistingAccount
+              ? `Debug: ${currentUser?.email || ''}`
+              : isLinkingGuest
               ? t(activeLang, 'authLinkSubtitle')
               : isRegistering
               ? t(activeLang, 'authRegisterSubtitle')
               : t(activeLang, 'authLoginSubtitle')}
           </Text>
 
-          {/* Google Button */}
-          <TouchableOpacity
-            style={styles.googleBtn}
-            onPress={handleGoogleSignIn}
-            disabled={loading}
-          >
-            <GoogleLogo size={20} />
-            <Text style={styles.googleBtnText}>
-              {t(activeLang, 'continueWithGoogle')}
-            </Text>
-          </TouchableOpacity>
+          {!isDebugLinkingExistingAccount && (
+            <>
+              {/* Google Button */}
+              <TouchableOpacity
+                style={styles.googleBtn}
+                onPress={handleGoogleSignIn}
+                disabled={loading}
+              >
+                <GoogleLogo size={20} />
+                <Text style={styles.googleBtnText}>
+                  {t(activeLang, 'continueWithGoogle')}
+                </Text>
+              </TouchableOpacity>
 
-          {/* Apple Button (iOS only) */}
-          {Platform.OS === 'ios' && appleAvailable && (
-            <AppleAuthentication.AppleAuthenticationButton
-              buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-              buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
-              cornerRadius={12}
-              style={styles.appleBtn}
-              onPress={handleAppleSignIn}
-            />
+              {/* Apple Button (iOS only) */}
+              {Platform.OS === 'ios' && appleAvailable && (
+                <AppleAuthentication.AppleAuthenticationButton
+                  buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+                  buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+                  cornerRadius={12}
+                  style={styles.appleBtn}
+                  onPress={handleAppleSignIn}
+                />
+              )}
+
+              <View style={styles.dividerRow}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerText}>{t(activeLang, 'orByEmail')}</Text>
+                <View style={styles.dividerLine} />
+              </View>
+
+              <TextInput
+                style={styles.input}
+                placeholder={t(activeLang, 'emailPlaceholder')}
+                placeholderTextColor="#94A3B8"
+                autoCapitalize="none"
+                keyboardType="email-address"
+                value={email}
+                onChangeText={setEmail}
+              />
+            </>
           )}
 
-          <View style={styles.dividerRow}>
-            <View style={styles.dividerLine} />
-            <Text style={styles.dividerText}>{t(activeLang, 'orByEmail')}</Text>
-            <View style={styles.dividerLine} />
-          </View>
-
-          <TextInput
-            style={styles.input}
-            placeholder={t(activeLang, 'emailPlaceholder')}
-            placeholderTextColor="#94A3B8"
-            autoCapitalize="none"
-            keyboardType="email-address"
-            value={email}
-            onChangeText={setEmail}
-          />
           <TextInput
             style={styles.input}
             placeholder={t(activeLang, 'passwordPlaceholder')}
