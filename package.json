@@ -1,6 +1,6 @@
 {
   "name": "weshoppy",
-  "version": "0.1.2",
+  "version": "0.2.0-bofrost-0.1",
   "main": "index.js",
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",

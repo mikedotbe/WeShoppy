@@ -2,7 +2,7 @@
   "expo": {
     "name": "WeShoppy",
     "slug": "weshoppy-eu",
-    "version": "0.1.2",
+    "version": "0.2.0-bofrost-0.1",
     "scheme": "weshoppy",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
