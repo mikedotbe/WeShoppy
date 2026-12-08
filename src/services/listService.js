@@ -23,15 +23,15 @@ import {
   getGenericImageUrl,
 } from './productService';
 
-export const normalizeRecipientKey = (name) =>
+export const normalizeTagKey = (name) =>
   String(name || '').trim().toLowerCase();
 
-export const dedupeRecipients = (namesList = []) => {
+export const dedupeTags = (namesList = []) => {
   const seen = new Map();
   namesList.forEach((raw) => {
     const clean = String(raw || '').trim();
     if (!clean) return;
-    const key = normalizeRecipientKey(clean);
+    const key = normalizeTagKey(clean);
     if (!seen.has(key)) {
       seen.set(key, clean);
     }
@@ -126,11 +126,11 @@ export const deleteLoyaltyCardDoc = async ({
   }
 };
 
-export const createListDoc = async ({ uid, name, storeId }) => {
+export const createListDoc = async ({ uid, name, storeId, tags = [] }) => {
   const docRef = await addDoc(collection(db, 'lists'), {
     name,
     storeId: storeId || null,
-    recipients: [],
+    tags: dedupeTags(tags),
     ownerUid: uid,
     adminUids: [],
     memberUids: [uid],
@@ -139,11 +139,15 @@ export const createListDoc = async ({ uid, name, storeId }) => {
   return docRef.id;
 };
 
-export const renameListDoc = async ({ listId, name, storeId }) => {
-  await updateDoc(doc(db, 'lists', listId), {
+export const updateListDoc = async ({ listId, name, storeId, tags }) => {
+  const payload = {
     name,
     storeId: storeId || null,
-  });
+  };
+  if (Array.isArray(tags)) {
+    payload.tags = dedupeTags(tags);
+  }
+  await updateDoc(doc(db, 'lists', listId), payload);
 };
 
 export const deleteListWithItemsDoc = async ({ uid, listId, clearPersonalColor }) => {

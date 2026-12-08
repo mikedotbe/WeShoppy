@@ -12,7 +12,7 @@ import { UNIT_OPTIONS } from '../constants/units';
 import { getContrastTextColor } from '../constants/colors';
 import { t } from '../i18n/translations';
 
-const normalizeRecipientKey = (name) =>
+const normalizeTagKey = (name) =>
   String(name || '').trim().toLowerCase();
 
 export default function AddItemPanel({
@@ -23,14 +23,14 @@ export default function AddItemPanel({
   onSelectUnit,
   newItemNoteInput,
   onChangeNoteInput,
-  selectedRecipient,
-  onSelectRecipient,
-  allRecipients = [],
+  selectedTag,
+  onSelectTag,
+  allTags = [],
   selfColor = '#0F172A',
-  getColorForPerson,
+  getColorForTag,
   onAddManualItem,
   onOpenScanner,
-  onOpenPeopleManager,
+  onOpenTagsManager,
   onClose,
 }) {
   return (
@@ -47,8 +47,8 @@ export default function AddItemPanel({
         <TextInput
           style={styles.input}
           placeholder={
-            selectedRecipient
-              ? `${t(language, 'inputPlaceholder')} (${selectedRecipient})`
+            selectedTag
+              ? `${t(language, 'inputPlaceholder')} (${selectedTag})`
               : t(language, 'inputPlaceholder')
           }
           placeholderTextColor="#94A3B8"
@@ -71,7 +71,7 @@ export default function AddItemPanel({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.unitBarContent}
       >
-        <Text style={styles.recipientBarLabel}>{t(language, 'unit')}</Text>
+        <Text style={styles.tagBarLabel}>{t(language, 'unit')}</Text>
         {UNIT_OPTIONS.map((u) => {
           const isSelected = selectedUnit === u.id;
           return (
@@ -108,22 +108,22 @@ export default function AddItemPanel({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.recipientBarContent}
+        contentContainerStyle={styles.tagBarContent}
       >
-        <Text style={styles.recipientBarLabel}>{t(language, 'forWho')}</Text>
+        <Text style={styles.tagBarLabel}>{t(language, 'forTag')}</Text>
         <TouchableOpacity
           style={[
-            styles.personChip,
-            selectedRecipient === ''
+            styles.tagChip,
+            selectedTag === ''
               ? { backgroundColor: selfColor }
               : { borderWidth: 1.5, borderColor: selfColor },
           ]}
-          onPress={() => onSelectRecipient('')}
+          onPress={() => onSelectTag('')}
         >
           <Text
             style={[
-              styles.personChipText,
-              selectedRecipient === '' && {
+              styles.tagChipText,
+              selectedTag === '' && {
                 color: getContrastTextColor(selfColor),
                 fontWeight: 'bold',
               },
@@ -133,43 +133,42 @@ export default function AddItemPanel({
           </Text>
         </TouchableOpacity>
 
-        {allRecipients.map((person) => {
-          const pColor = getColorForPerson(person);
+        {allTags.map((tagName) => {
+          const tColor = getColorForTag ? getColorForTag(tagName) : '#4338CA';
           const isSelected =
-            normalizeRecipientKey(selectedRecipient) ===
-            normalizeRecipientKey(person);
+            normalizeTagKey(selectedTag) === normalizeTagKey(tagName);
           return (
             <TouchableOpacity
-              key={normalizeRecipientKey(person)}
+              key={normalizeTagKey(tagName)}
               style={[
-                styles.personChip,
+                styles.tagChip,
                 isSelected
-                  ? { backgroundColor: pColor }
-                  : { borderWidth: 1.5, borderColor: pColor },
+                  ? { backgroundColor: tColor }
+                  : { borderWidth: 1.5, borderColor: tColor },
               ]}
-              onPress={() => onSelectRecipient(person)}
+              onPress={() => onSelectTag(tagName)}
             >
               <Text
                 style={[
-                  styles.personChipText,
+                  styles.tagChipText,
                   isSelected && {
-                    color: getContrastTextColor(pColor),
+                    color: getContrastTextColor(tColor),
                     fontWeight: 'bold',
                   },
                 ]}
               >
-                {person}
+                {tagName}
               </Text>
             </TouchableOpacity>
           );
         })}
 
         <TouchableOpacity
-          style={styles.addPersonChip}
-          onPress={onOpenPeopleManager}
+          style={styles.manageTagsChip}
+          onPress={onOpenTagsManager}
         >
           <Ionicons name="settings-outline" size={13} color="#4338CA" />
-          <Text style={styles.addPersonChipText}>{t(language, 'manage')}</Text>
+          <Text style={styles.manageTagsChipText}>{t(language, 'manage')}</Text>
         </TouchableOpacity>
       </ScrollView>
     </View>
@@ -286,26 +285,26 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   noteInputInline: { flex: 1, fontSize: 13, color: '#0F172A' },
-  recipientBarContent: {
+  tagBarContent: {
     paddingHorizontal: 14,
     paddingTop: 10,
     alignItems: 'center',
     gap: 6,
   },
-  recipientBarLabel: {
+  tagBarLabel: {
     fontSize: 12,
     fontWeight: '700',
     color: '#64748B',
     marginRight: 2,
   },
-  personChip: {
+  tagChip: {
     backgroundColor: '#F1F5F9',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,
   },
-  personChipText: { fontSize: 12, fontWeight: '600', color: '#475569' },
-  addPersonChip: {
+  tagChipText: { fontSize: 12, fontWeight: '600', color: '#475569' },
+  manageTagsChip: {
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
@@ -316,5 +315,5 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     gap: 4,
   },
-  addPersonChipText: { fontSize: 12, fontWeight: '600', color: '#4338CA' },
+  manageTagsChipText: { fontSize: 12, fontWeight: '600', color: '#4338CA' },
 });

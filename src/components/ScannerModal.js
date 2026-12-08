@@ -16,7 +16,8 @@ export default function ScannerModal({
   visible,
   scanned,
   loadingProduct,
-  selectedRecipient,
+  selectedTag = '',
+  selectedRecipient = '',
   scanMode = 'product', // 'product' | 'loyaltyCard'
   storeName = '',
   language = 'en',
@@ -27,6 +28,7 @@ export default function ScannerModal({
   const [mountError, setMountError] = useState(null);
 
   const isCardMode = scanMode === 'loyaltyCard';
+  const activeTag = selectedTag || selectedRecipient || '';
 
   useEffect(() => {
     if (!visible) {
@@ -98,14 +100,14 @@ export default function ScannerModal({
               <Ionicons name="close" size={26} color="#FFFFFF" />
             </TouchableOpacity>
 
-            <View style={styles.recipientBadge}>
-              <Text style={styles.recipientBadgeText}>
+            <View style={styles.tagBadge}>
+              <Text style={styles.tagBadgeText}>
                 {isCardMode
                   ? t(language, 'cardScanBadge', {
                       store: storeName || t(language, 'loyaltyDefaultName'),
                     })
-                  : t(language, 'forScanBadge', {
-                      recipient: selectedRecipient || t(language, 'me'),
+                  : t(language, 'tagScanBadge', {
+                      tag: activeTag || t(language, 'me'),
                     })}
               </Text>
             </View>
@@ -214,13 +216,13 @@ const styles = StyleSheet.create({
   iconBtnActive: {
     backgroundColor: '#FACC15',
   },
-  recipientBadge: {
+  tagBadge: {
     backgroundColor: 'rgba(15, 23, 42, 0.75)',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 20,
   },
-  recipientBadgeText: {
+  tagBadgeText: {
     color: '#FFFFFF',
     fontWeight: 'bold',
     fontSize: 13,

@@ -1,4 +1,4 @@
-export const PERSON_COLOR_OPTIONS = [
+export const TAG_COLOR_OPTIONS = [
   {
     labels: { en: 'Slate (Me default)', fr: 'Ardoise (défaut Moi)', nl: 'Leisteen (standaard Ik)' },
     hex: '#0F172A',
@@ -45,7 +45,11 @@ export const PERSON_COLOR_OPTIONS = [
   },
 ];
 
-export const PERSON_COLORS = PERSON_COLOR_OPTIONS.map((c) => c.hex);
+export const TAG_COLORS = TAG_COLOR_OPTIONS.map((c) => c.hex);
+
+// Temporary aliases for backwards compatibility during refactor
+export const PERSON_COLOR_OPTIONS = TAG_COLOR_OPTIONS;
+export const PERSON_COLORS = TAG_COLORS;
 
 export const LIST_COLOR_OPTIONS = [
   // Ligne 1 : Neutres & tons chauds (8 couleurs)
@@ -127,13 +131,15 @@ export function getColorLabel(hexColor, lang = 'en') {
   };
   if (!hexColor) return fallbackByLang[lang] || fallbackByLang.en;
 
-  const allOptions = [...PERSON_COLOR_OPTIONS, ...LIST_COLOR_OPTIONS];
+  const allOptions = [...TAG_COLOR_OPTIONS, ...LIST_COLOR_OPTIONS];
   const found = allOptions.find(
     (c) => c.hex.toLowerCase() === hexColor.toLowerCase()
   );
   if (!found) return hexColor;
   return found.labels?.[lang] || found.labels?.en || hexColor;
 }
+
+export const getTagColorLabel = getColorLabel;
 
 export function getContrastTextColor(hexColor) {
   if (!hexColor || typeof hexColor !== 'string') return '#FFFFFF';

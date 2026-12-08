@@ -20,7 +20,6 @@ import {
 } from '../constants/categories';
 import { getUnitConfig, roundQuantity } from '../constants/units';
 import { detectDeviceLanguage } from '../i18n/translations';
-import { dedupeRecipients } from '../services/listService';
 
 export default function useFirestoreSync() {
   const [user, setUser] = useState(null);
@@ -34,9 +33,8 @@ export default function useFirestoreSync() {
   const [activeListId, setActiveListId] = useState(null);
   const [items, setItems] = useState([]);
 
-  const [legacyUserRecipients, setLegacyUserRecipients] = useState([]);
-  const [recipientsScope, setRecipientsScope] = useState('global');
-  const [recipientColors, setRecipientColors] = useState({});
+  const [tagsScope, setTagsScope] = useState('global');
+  const [tagColors, setTagColors] = useState({});
   const [personalLoyaltyCards, setPersonalLoyaltyCards] = useState({});
   const [listColors, setListColors] = useState({});
   const [listOrder, setListOrder] = useState([]);
@@ -117,9 +115,8 @@ export default function useFirestoreSync() {
         if (snap.exists()) {
           const data = snap.data();
           const allowedDebug = Boolean(data.canDebug);
-          setLegacyUserRecipients(Array.isArray(data.recipients) ? data.recipients : []);
-          setRecipientsScope(data.recipientsScope === 'list' ? 'list' : 'global');
-          setRecipientColors(data.recipientColors || {});
+          setTagsScope(data.tagsScope === 'list' ? 'list' : 'global');
+          setTagColors(data.tagColors || {});
           setListColors(data.listColors || {});
           setPersonalLoyaltyCards(data.loyaltyCards || {});
           setCanDebug(allowedDebug);
@@ -129,9 +126,8 @@ export default function useFirestoreSync() {
           }
           setListOrder(Array.isArray(data.listOrder) ? data.listOrder : []);
         } else {
-          setLegacyUserRecipients([]);
-          setRecipientsScope('global');
-          setRecipientColors({});
+          setTagsScope('global');
+          setTagColors({});
           setListColors({});
           setPersonalLoyaltyCards({});
           setCanDebug(false);
@@ -165,7 +161,7 @@ export default function useFirestoreSync() {
             await addDoc(collection(db, 'lists'), {
               name: 'Home groceries',
               storeId: null,
-              recipients: [],
+              tags: [],
               ownerUid: user.uid,
               adminUids: [],
               memberUids: [user.uid],
@@ -183,30 +179,7 @@ export default function useFirestoreSync() {
     );
   }, [user]);
 
-  // 5. One-time migration of legacy user recipients -> active list
-  useEffect(() => {
-    if (!user?.uid || !activeListId || legacyUserRecipients.length === 0) return;
-    const targetList = lists.find((l) => l.id === activeListId);
-    if (!targetList) return;
-
-    const migrate = async () => {
-      try {
-        const merged = dedupeRecipients([
-          ...(targetList.recipients || []),
-          ...legacyUserRecipients,
-        ]);
-        await updateDoc(doc(db, 'lists', activeListId), {
-          recipients: merged,
-        });
-        await updateDoc(doc(db, 'users', user.uid), {
-          recipients: deleteField(),
-        });
-      } catch (err) {}
-    };
-    migrate();
-  }, [user?.uid, activeListId, legacyUserRecipients, lists]);
-
-  // 6. Active list items
+  // 5. Active list items
   useEffect(() => {
     if (!activeListId) {
       setItems([]);
@@ -229,7 +202,7 @@ export default function useFirestoreSync() {
                 data.pickedQuantity ?? (data.checked ? qty : 0)
               ),
               category: 'Autres',
-              recipient: '',
+              tag: '',
               note: '',
               ...data,
             };
@@ -254,9 +227,9 @@ export default function useFirestoreSync() {
     activeListId,
     setActiveListId,
     items,
-    recipientsScope,
-    setRecipientsScope,
-    recipientColors,
+    tagsScope,
+    setTagsScope,
+    tagColors,
     personalLoyaltyCards,
     listColors,
     listOrder,

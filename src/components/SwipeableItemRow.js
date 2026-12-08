@@ -17,6 +17,7 @@ import { t } from '../i18n/translations';
 
 export default function SwipeableItemRow({
   item,
+  tagColor,
   recipientColor,
   language = 'en',
   onCheckPress,
@@ -76,8 +77,9 @@ export default function SwipeableItemRow({
   ).current;
 
   const displayImage = item.image || getGenericImageUrl(item.name);
-  const hasRecipient = !!(item.recipient && item.recipient.trim());
-  const badgeBg = recipientColor || (hasRecipient ? '#4338CA' : '#0F172A');
+  const hasTag = !!(item.tag && item.tag.trim());
+  const resolvedColor = tagColor || recipientColor;
+  const badgeBg = resolvedColor || (hasTag ? '#4338CA' : '#0F172A');
   const badgeTextColor = getContrastTextColor(badgeBg);
 
   const numberPart = isPartial ? `${picked}/${qty}` : `${qty}`;
@@ -109,15 +111,15 @@ export default function SwipeableItemRow({
       >
         <View style={styles.checkColumn}>
           <TouchableOpacity
-            style={[styles.topPersonPill, { backgroundColor: badgeBg }]}
+            style={[styles.topTagPill, { backgroundColor: badgeBg }]}
             onPress={() => (isOpen.current ? closeSwipe() : onEditPress(item))}
           >
             <Text
-              style={[styles.topPersonText, { color: badgeTextColor }]}
+              style={[styles.topTagText, { color: badgeTextColor }]}
               numberOfLines={1}
               ellipsizeMode="tail"
             >
-              {hasRecipient ? item.recipient : t(language, 'me')}
+              {hasTag ? item.tag : t(language, 'me')}
             </Text>
           </TouchableOpacity>
 
@@ -309,14 +311,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 6,
   },
-  topPersonPill: {
+  topTagPill: {
     maxWidth: 58,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
     marginBottom: 2,
   },
-  topPersonText: {
+  topTagText: {
     fontSize: 10,
     fontWeight: '700',
     textAlign: 'center',
@@ -401,4 +403,4 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#64748B',
   },
-});
+}); 

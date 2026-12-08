@@ -28,8 +28,8 @@ const normalizeKey = (val) => String(val || '').trim().toLowerCase();
 export default function EditItemModal({
   item,
   categories,
-  allRecipients,
-  recipientColors = {},
+  allTags = [],
+  tagColors = {},
   language = 'en',
   debugMode = false,
   onClose,
@@ -38,7 +38,7 @@ export default function EditItemModal({
   const [name, setName] = useState('');
   const [category, setCategory] = useState('Autres');
   const [orderedCategories, setOrderedCategories] = useState([]);
-  const [recipient, setRecipient] = useState('');
+  const [tag, setTag] = useState('');
   const [note, setNote] = useState('');
   const [imageUri, setImageUri] = useState(null);
   const [resetting, setResetting] = useState(false);
@@ -49,7 +49,7 @@ export default function EditItemModal({
       const initialCategory = item.category || 'Autres';
       setName(item.name || '');
       setCategory(initialCategory);
-      setRecipient(item.recipient || '');
+      setTag(item.tag || '');
       setNote(item.note || '');
       setImageUri(item.image || null);
       setResetting(false);
@@ -65,7 +65,7 @@ export default function EditItemModal({
   if (!item) return null;
 
   const hasBarcode = Boolean(item.barcode);
-  const selfColor = recipientColors?.['self'] || '#0F172A';
+  const selfColor = tagColors?.['self'] || '#0F172A';
 
   const resizeToThumbnailBase64 = async (uri) => {
     const manipulated = await ImageManipulator.manipulateAsync(
@@ -173,7 +173,7 @@ export default function EditItemModal({
     onSave(item.id, {
       name: cleanName,
       category,
-      recipient: recipient.trim(),
+      tag: tag.trim(),
       note: note.trim(),
       image: imageUri,
       resetBarcodePref: wasReset,
@@ -330,8 +330,8 @@ export default function EditItemModal({
               })}
             </ScrollView>
 
-            {/* Recipient */}
-            <Text style={styles.label}>{t(language, 'recipientLabel')}</Text>
+            {/* Tag */}
+            <Text style={styles.label}>{t(language, 'tagLabel')}</Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -340,16 +340,16 @@ export default function EditItemModal({
               <TouchableOpacity
                 style={[
                   styles.chip,
-                  recipient === ''
+                  tag === ''
                     ? { backgroundColor: selfColor, borderColor: selfColor }
                     : { borderWidth: 1.5, borderColor: selfColor },
                 ]}
-                onPress={() => setRecipient('')}
+                onPress={() => setTag('')}
               >
                 <Text
                   style={[
                     styles.chipText,
-                    recipient === '' && {
+                    tag === '' && {
                       color: getContrastTextColor(selfColor),
                       fontWeight: 'bold',
                     },
@@ -359,30 +359,30 @@ export default function EditItemModal({
                 </Text>
               </TouchableOpacity>
 
-              {allRecipients.map((person) => {
-                const pColor = recipientColors?.[person] || '#4338CA';
-                const isSelected = normalizeKey(recipient) === normalizeKey(person);
+              {allTags.map((tagName) => {
+                const tColor = tagColors?.[tagName] || '#4338CA';
+                const isSelected = normalizeKey(tag) === normalizeKey(tagName);
                 return (
                   <TouchableOpacity
-                    key={normalizeKey(person)}
+                    key={normalizeKey(tagName)}
                     style={[
                       styles.chip,
                       isSelected
-                        ? { backgroundColor: pColor, borderColor: pColor }
-                        : { borderWidth: 1.5, borderColor: pColor },
+                        ? { backgroundColor: tColor, borderColor: tColor }
+                        : { borderWidth: 1.5, borderColor: tColor },
                     ]}
-                    onPress={() => setRecipient(person)}
+                    onPress={() => setTag(tagName)}
                   >
                     <Text
                       style={[
                         styles.chipText,
                         isSelected && {
-                          color: getContrastTextColor(pColor),
+                          color: getContrastTextColor(tColor),
                           fontWeight: 'bold',
                         },
                       ]}
                     >
-                      {person}
+                      {tagName}
                     </Text>
                   </TouchableOpacity>
                 );

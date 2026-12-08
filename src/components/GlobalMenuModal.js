@@ -21,11 +21,21 @@ export default function GlobalMenuModal({
   onClose,
   onOpenLinkingGuest,
   onOpenWallet,
+  onOpenTagsManager,
   onOpenPeopleManager,
   onChangeLanguage,
   onToggleDebugMode,
   onLogout,
 }) {
+  const handleOpenTags = () => {
+    onClose();
+    if (onOpenTagsManager) {
+      onOpenTagsManager();
+    } else if (onOpenPeopleManager) {
+      onOpenPeopleManager();
+    }
+  };
+
   return (
     <Modal
       visible={visible}
@@ -98,20 +108,17 @@ export default function GlobalMenuModal({
 
           <TouchableOpacity
             style={styles.globalMenuItem}
-            onPress={() => {
-              onClose();
-              onOpenPeopleManager();
-            }}
+            onPress={handleOpenTags}
           >
             <View style={[styles.menuIconCircle, { backgroundColor: '#EEF2FF' }]}>
-              <Ionicons name="people-outline" size={20} color="#4338CA" />
+              <Ionicons name="pricetag-outline" size={20} color="#4338CA" />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.globalMenuItemTitle}>
-                {t(language, 'peopleTitle')}
+                {t(language, 'tagsTitle')}
               </Text>
               <Text style={styles.globalMenuItemSub}>
-                {t(language, 'peopleSub')}
+                {t(language, 'tagsSub')}
               </Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
