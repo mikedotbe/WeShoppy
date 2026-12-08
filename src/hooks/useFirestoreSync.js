@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
   collection,
@@ -21,6 +21,17 @@ import {
 import { getUnitConfig, roundQuantity } from '../constants/units';
 import { detectDeviceLanguage } from '../i18n/translations';
 
+const sortListsByOrder = (rawLists, orderIds) => {
+  if (!Array.isArray(rawLists)) return [];
+  if (!Array.isArray(orderIds) || orderIds.length === 0) return [...rawLists];
+  const orderMap = new Map(orderIds.map((id, idx) => [id, idx]));
+  return [...rawLists].sort((a, b) => {
+    const idxA = orderMap.has(a.id) ? orderMap.get(a.id) : Number.MAX_SAFE_INTEGER;
+    const idxB = orderMap.has(b.id) ? orderMap.get(b.id) : Number.MAX_SAFE_INTEGER;
+    return idxA - idxB;
+  });
+};
+
 export default function useFirestoreSync() {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -28,9 +39,14 @@ export default function useFirestoreSync() {
   const [language, setLanguage] = useState(() => detectDeviceLanguage());
   const [canDebug, setCanDebug] = useState(false);
   const [debugMode, setDebugMode] = useState(false);
+  const [rememberLastList, setRememberLastList] = useState(true);
 
   const [lists, setLists] = useState([]);
-  const [activeListId, setActiveListId] = useState(null);
+  const [listsLoaded, setListsLoaded] = useState(false);
+  const [userDocLoaded, setUserDocLoaded] = useState(false);
+  const [activeListId, setActiveListIdState] = useState(null);
+  const [activeListReady, setActiveListReady] = useState(false);
+  const [lastActiveListId, setLastActiveListId] = useState(null);
   const [items, setItems] = useState([]);
 
   const [tagsScope, setTagsScope] = useState('global');
@@ -39,9 +55,23 @@ export default function useFirestoreSync() {
   const [listColors, setListColors] = useState({});
   const [listOrder, setListOrder] = useState([]);
 
+  const userPickedListRef = useRef(false);
+
+  const orderedLists = useMemo(
+    () => sortListsByOrder(lists, listOrder),
+    [lists, listOrder]
+  );
+
   // 1. Auth + migration legacy members -> memberUids
   useEffect(() => {
     return onAuthStateChanged(auth, async (currentUser) => {
+      userPickedListRef.current = false;
+      setListsLoaded(false);
+      setUserDocLoaded(false);
+      setActiveListReady(false);
+      setLastActiveListId(null);
+      setActiveListIdState(null);
+      setRememberLastList(true);
       setUser(currentUser);
       setAuthLoading(false);
 
@@ -125,6 +155,14 @@ export default function useFirestoreSync() {
             setLanguage(data.language);
           }
           setListOrder(Array.isArray(data.listOrder) ? data.listOrder : []);
+          setRememberLastList(
+            typeof data.rememberLastList === 'boolean' ? data.rememberLastList : true
+          );
+          setLastActiveListId(
+            typeof data.lastActiveListId === 'string' && data.lastActiveListId.trim()
+              ? data.lastActiveListId.trim()
+              : null
+          );
         } else {
           setTagsScope('global');
           setTagColors({});
@@ -133,9 +171,14 @@ export default function useFirestoreSync() {
           setCanDebug(false);
           setDebugMode(false);
           setListOrder([]);
+          setRememberLastList(true);
+          setLastActiveListId(null);
         }
+        setUserDocLoaded(true);
       },
-      () => {}
+      () => {
+        setUserDocLoaded(true);
+      }
     );
   }, [user]);
 
@@ -143,7 +186,9 @@ export default function useFirestoreSync() {
   useEffect(() => {
     if (!user?.uid) {
       setLists([]);
-      setActiveListId(null);
+      setListsLoaded(false);
+      setActiveListReady(false);
+      setActiveListIdState(null);
       return;
     }
 
@@ -168,20 +213,101 @@ export default function useFirestoreSync() {
               createdAt: serverTimestamp(),
             });
           } catch (err) {}
-        } else {
-          setLists(userLists);
-          setActiveListId((prev) =>
-            prev && userLists.some((l) => l.id === prev) ? prev : userLists[0].id
-          );
+          return;
         }
+
+        setLists(userLists);
+        setListsLoaded(true);
       },
-      () => {}
+      () => {
+        setListsLoaded(true);
+      }
     );
   }, [user]);
 
-  // 5. Active list items
+  // 5. Résolution silencieuse de la liste active avant affichage/chargement des items
   useEffect(() => {
-    if (!activeListId) {
+    if (!user?.uid || !userDocLoaded || !listsLoaded) return;
+
+    if (orderedLists.length === 0) {
+      setActiveListIdState(null);
+      setActiveListReady(true);
+      return;
+    }
+
+    const matchingSaved =
+      rememberLastList && lastActiveListId
+        ? orderedLists.find((l) => l.id === lastActiveListId)?.id || null
+        : null;
+
+    const targetId = matchingSaved || orderedLists[0].id;
+
+    if (!userPickedListRef.current) {
+      if (activeListId !== targetId) {
+        setActiveListIdState(targetId);
+      }
+      setActiveListReady(true);
+      return;
+    }
+
+    if (activeListId && !orderedLists.some((l) => l.id === activeListId)) {
+      setActiveListIdState(targetId);
+    }
+    setActiveListReady(true);
+  }, [
+    user?.uid,
+    userDocLoaded,
+    listsLoaded,
+    orderedLists,
+    rememberLastList,
+    lastActiveListId,
+    activeListId,
+  ]);
+
+  const selectActiveList = useCallback(
+    async (listId) => {
+      if (!listId) return;
+      userPickedListRef.current = true;
+      setActiveListIdState(listId);
+      setActiveListReady(true);
+
+      if (rememberLastList) {
+        setLastActiveListId(listId);
+        if (user?.uid) {
+          await setDoc(
+            doc(db, 'users', user.uid),
+            { lastActiveListId: listId },
+            { merge: true }
+          ).catch(() => {});
+        }
+      }
+    },
+    [user?.uid, rememberLastList]
+  );
+
+  const updateRememberLastList = useCallback(
+    async (nextValue) => {
+      const boolVal = Boolean(nextValue);
+      setRememberLastList(boolVal);
+
+      if (boolVal && activeListId) {
+        setLastActiveListId(activeListId);
+      }
+
+      if (user?.uid) {
+        const payload = { rememberLastList: boolVal };
+        if (boolVal && activeListId) {
+          payload.lastActiveListId = activeListId;
+        }
+        await setDoc(doc(db, 'users', user.uid), payload, { merge: true }).catch(() => {});
+      }
+    },
+    [user?.uid, activeListId]
+  );
+
+  // 6. Active list items (uniquement une fois activeListReady et activeListId prêts)
+  useEffect(() => {
+    if (!activeListReady || !activeListId) {
       setItems([]);
       return;
     }
@@ -212,7 +338,7 @@ export default function useFirestoreSync() {
       },
       () => {}
     );
-  }, [activeListId]);
+  }, [activeListReady, activeListId]);
 
   return {
     user,
@@ -223,9 +349,13 @@ export default function useFirestoreSync() {
     canDebug,
     debugMode,
     setDebugMode,
+    rememberLastList,
+    setRememberLastList: updateRememberLastList,
     lists,
+    orderedLists,
     activeListId,
-    setActiveListId,
+    activeListReady,
+    setActiveListId: selectActiveList,
     items,
     tagsScope,
     setTagsScope,

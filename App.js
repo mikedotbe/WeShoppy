@@ -93,8 +93,11 @@ export default function App() {
     canDebug,
     debugMode,
     setDebugMode,
+    rememberLastList,
+    setRememberLastList,
     lists,
     activeListId,
+    activeListReady,
     setActiveListId,
     items,
     tagsScope,
@@ -1069,7 +1072,7 @@ export default function App() {
     setManageListModalVisible(true);
   };
 
-  if (authLoading) {
+  if (authLoading || (user && !activeListReady)) {
     return (
       <View style={styles.centered}>
         <ActivityIndicator size="large" color="#10B981" />
@@ -1531,6 +1534,7 @@ export default function App() {
             language={language}
             canDebug={canDebug}
             debugMode={debugMode}
+            rememberLastList={rememberLastList}
             totalSavedCardsCount={totalSavedCardsCount}
             appVersion={appConfig.expo.version}
             onClose={() => setGlobalMenuVisible(false)}
@@ -1541,6 +1545,7 @@ export default function App() {
               setLanguage(code);
               await updateUserDoc(user?.uid, { language: code });
             }}
+            onToggleRememberLastList={() => setRememberLastList(!rememberLastList)}
             onToggleDebugMode={async () => {
               const nextDebug = !debugMode;
               setDebugMode(nextDebug);
@@ -1872,7 +1877,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   bottomActionBtnCardActive: {
-    backgroundColor: '#10B981', 
+    backgroundColor: '#10B981',
   },
   bottomActionText: {
     color: '#E2E8F0',
