@@ -7,11 +7,22 @@ import {
   TouchableOpacity,
   Modal,
   ScrollView,
+  Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LIST_COLORS, getContrastTextColor } from '../constants/colors';
 import { detectStoreFromListName } from '../constants/stores';
 import { t } from '../i18n/translations';
+import {
+  BOFROST_PRESET_LIST,
+  getBofrostPreset,
+} from '../services/bofrostService';
+import {
+  DEFAULT_BOFROST_PRESET,
+  isBofrostStoreId,
+  clearAllItemsDoc,
+} from '../services/listService';
 import StoreDropdownPicker from './StoreDropdownPicker';
 
 const normalizeTagKey = (name) => String(name || '').trim().toLowerCase();
@@ -27,6 +38,10 @@ export default function ManageListModal({
   onChangeRenameListInput,
   editListStore,
   onSelectStore,
+  itemCount = 0,
+  editListSitePresetId = DEFAULT_BOFROST_PRESET,
+  onSelectSitePreset,
+  onListCleared,
   availableTags = [],
   selectedTags = [],
   onChangeSelectedTags,
@@ -41,10 +56,15 @@ export default function ManageListModal({
   onLeaveList,
 }) {
   const [newTagText, setNewTagText] = useState('');
+  const [clearingItems, setClearingItems] = useState(false);
 
   const activeIdx = orderedLists.findIndex((l) => l.id === activeListId);
   const canMoveLeft = activeIdx > 0;
   const canMoveRight = activeIdx >= 0 && activeIdx < orderedLists.length - 1;
+
+  const bofrostSelected = isBofrostStoreId(editListStore);
+  const isBofrostLocked = bofrostSelected && itemCount > 0;
+  const activePreset = getBofrostPreset(editListSitePresetId);
 
   const handleToggleTag = (tagName) => {
     if (!onChangeSelectedTags) return;
@@ -70,6 +90,61 @@ export default function ManageListModal({
     setNewTagText('');
   };
 
+  const handleNameChange = (txt) => {
+    onChangeRenameListInput?.(txt);
+    if (isBofrostLocked) return;
+    const detected = detectStoreFromListName(txt);
+    if (detected) {
+      onSelectStore?.(detected);
+      if (isBofrostStoreId(detected) && !editListSitePresetId) {
+        onSelectSitePreset?.(DEFAULT_BOFROST_PRESET);
+      }
+    }
+  };
+
+  const handleStoreChange = (nextStoreId) => {
+    if (isBofrostLocked) return;
+    onSelectStore?.(nextStoreId);
+    if (isBofrostStoreId(nextStoreId) && !editListSitePresetId) {
+      onSelectSitePreset?.(DEFAULT_BOFROST_PRESET);
+    }
+  };
+
+  const handlePresetChange = (nextPresetId) => {
+    if (isBofrostLocked) return;
+    onSelectSitePreset?.(nextPresetId);
+  };
+
+  const handleClearList = () => {
+    if (!activeListId || clearingItems) return;
+
+    Alert.alert(
+      'Vider la liste',
+      `Supprimer les ${itemCount} article(s) de cette liste ? Cela déverrouillera l'enseigne et le site bofrost*.`,
+      [
+        { text: t(language, 'cancel'), style: 'cancel' },
+        {
+          text: 'Vider la liste',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setClearingItems(true);
+              await clearAllItemsDoc(activeListId);
+              onListCleared?.();
+            } catch (err) {
+              Alert.alert(
+                t(language, 'errorTitle'),
+                err?.message || 'Impossible de vider la liste.'
+              );
+            } finally {
+              setClearingItems(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const mergedTagOptions = Array.from(
     new Map(
       [...availableTags, ...selectedTags].map((raw) => [
@@ -93,20 +168,78 @@ export default function ManageListModal({
                   placeholder={t(language, 'listNamePlaceholder')}
                   placeholderTextColor="#94A3B8"
                   value={renameListInput}
-                  onChangeText={(txt) => {
-                    onChangeRenameListInput(txt);
-                    const detected = detectStoreFromListName(txt);
-                    if (detected) onSelectStore(detected);
-                  }}
+                  onChangeText={handleNameChange}
                 />
 
-                <StoreDropdownPicker
-                  selectedStoreId={editListStore}
-                  onSelectStore={onSelectStore}
-                  currentListName={renameListInput}
-                  language={language}
-                  onAutoFillName={onChangeRenameListInput}
-                />
+                <View pointerEvents={isBofrostLocked ? 'none' : 'auto'}>
+                  <View style={isBofrostLocked && styles.lockedBlock}>
+                    <StoreDropdownPicker
+                      selectedStoreId={editListStore}
+                      onSelectStore={handleStoreChange}
+                      currentListName={renameListInput}
+                      language={language}
+                      onAutoFillName={onChangeRenameListInput}
+                    />
+                  </View>
+                </View>
+
+                {bofrostSelected && (
+                  <View style={styles.bofrostBox}>
+                    <Text style={styles.bofrostLabel}>Site / Langue bofrost*</Text>
+                    <View style={styles.presetGrid}>
+                      {BOFROST_PRESET_LIST.map((preset) => {
+                        const isSelected = preset.id === editListSitePresetId;
+                        return (
+                          <TouchableOpacity
+                            key={preset.id}
+                            disabled={isBofrostLocked || clearingItems}
+                            style={[
+                              styles.presetChip,
+                              isSelected && styles.presetChipActive,
+                              isBofrostLocked && styles.lockedBlock,
+                            ]}
+                            onPress={() => handlePresetChange(preset.id)}
+                          >
+                            <Text
+                              style={[
+                                styles.presetChipText,
+                                isSelected && styles.presetChipTextActive,
+                              ]}
+                            >
+                              {preset.label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+
+                    {isBofrostLocked && (
+                      <View style={styles.lockCard}>
+                        <Text style={styles.lockTitle}>
+                          Enseigne et site verrouillés ({itemCount}{' '}
+                          {itemCount === 1 ? 'article' : 'articles'})
+                        </Text>
+                        <Text style={styles.lockDesc}>
+                          Catalogue actif : {activePreset.label}. Videz la liste
+                          entièrement pour modifier l&apos;enseigne ou le site.
+                        </Text>
+                        <TouchableOpacity
+                          disabled={clearingItems}
+                          style={styles.clearItemsBtn}
+                          onPress={handleClearList}
+                        >
+                          {clearingItems ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <Text style={styles.clearItemsBtnText}>
+                              Vider la liste
+                            </Text>
+                          )}
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
+                )}
 
                 <Text style={styles.tagsSectionLabel}>{t(language, 'listTagsLabel')}</Text>
                 <View style={styles.newTagRow}>
@@ -289,6 +422,80 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#0F172A',
     marginBottom: 12,
+  },
+  lockedBlock: {
+    opacity: 0.45,
+  },
+  bofrostBox: {
+    marginTop: 10,
+    marginBottom: 4,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  bofrostLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#475569',
+    marginBottom: 8,
+  },
+  presetGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  presetChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+  },
+  presetChipActive: {
+    backgroundColor: '#00417A',
+    borderColor: '#00417A',
+  },
+  presetChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  presetChipTextActive: {
+    color: '#FFFFFF',
+  },
+  lockCard: {
+    marginTop: 10,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  lockTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#991B1B',
+  },
+  lockDesc: {
+    fontSize: 11,
+    color: '#7F1D1D',
+    marginTop: 3,
+    lineHeight: 16,
+  },
+  clearItemsBtn: {
+    marginTop: 8,
+    backgroundColor: '#EF4444',
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  clearItemsBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
   },
   tagsSectionLabel: {
     fontSize: 12,

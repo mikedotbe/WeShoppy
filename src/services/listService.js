@@ -23,6 +23,14 @@ import {
   getGenericImageUrl,
 } from './productService';
 
+export const DEFAULT_BOFROST_PRESET = 'be-fr';
+
+export const isBofrostStoreId = (storeId) =>
+  String(storeId || '').trim().toLowerCase() === 'bofrost';
+
+export const isBofrostList = (listData) =>
+  listData?.listType === 'bofrost' || isBofrostStoreId(listData?.storeId);
+
 export const normalizeTagKey = (name) =>
   String(name || '').trim().toLowerCase();
 
@@ -37,6 +45,30 @@ export const dedupeTags = (namesList = []) => {
     }
   });
   return Array.from(seen.values());
+};
+
+export const getListItemCountDoc = async (listId) => {
+  if (!listId) return 0;
+  const snap = await getDocs(collection(db, 'lists', listId, 'items'));
+  return snap.size;
+};
+
+export const isBofrostListLockedDoc = async (listId, listData = null) => {
+  if (!listId) return false;
+
+  let current = listData;
+  if (!current) {
+    const snap = await getDoc(doc(db, 'lists', listId));
+    if (!snap.exists()) return false;
+    current = snap.data();
+  }
+
+  if (!isBofrostList(current)) {
+    return false;
+  }
+
+  const count = await getListItemCountDoc(listId);
+  return count > 0;
 };
 
 export const updateUserDoc = async (uid, data) => {
@@ -126,11 +158,25 @@ export const deleteLoyaltyCardDoc = async ({
   }
 };
 
-export const createListDoc = async ({ uid, name, storeId, tags = [] }) => {
+export const createListDoc = async ({
+  uid,
+  name,
+  storeId,
+  tags = [],
+  sitePresetId = DEFAULT_BOFROST_PRESET,
+}) => {
+  const bofrostSelected = isBofrostStoreId(storeId);
+
   const docRef = await addDoc(collection(db, 'lists'), {
     name,
     storeId: storeId || null,
     tags: dedupeTags(tags),
+    ...(bofrostSelected
+      ? {
+          listType: 'bofrost',
+          sitePresetId: String(sitePresetId || DEFAULT_BOFROST_PRESET).trim(),
+        }
+      : {}),
     ownerUid: uid,
     adminUids: [],
     memberUids: [uid],
@@ -139,15 +185,64 @@ export const createListDoc = async ({ uid, name, storeId, tags = [] }) => {
   return docRef.id;
 };
 
-export const updateListDoc = async ({ listId, name, storeId, tags }) => {
+export const updateListDoc = async ({
+  listId,
+  name,
+  storeId,
+  tags,
+  sitePresetId,
+}) => {
+  const listRef = doc(db, 'lists', listId);
+  const currentSnap = await getDoc(listRef);
+  const currentData = currentSnap.exists() ? currentSnap.data() : {};
+
+  const prevStoreId = currentData?.storeId || null;
+  const nextStoreId = storeId || null;
+  const wasBofrost = isBofrostList(currentData);
+  const willBeBofrost = isBofrostStoreId(nextStoreId);
+
+  const nextPreset = willBeBofrost
+    ? String(
+        sitePresetId || currentData?.sitePresetId || DEFAULT_BOFROST_PRESET
+      ).trim()
+    : null;
+
+  const isStoreChanging = prevStoreId !== nextStoreId;
+  const isBofrostPresetChanging =
+    wasBofrost &&
+    willBeBofrost &&
+    sitePresetId !== undefined &&
+    nextPreset !== (currentData?.sitePresetId || null);
+
+  if (isStoreChanging || isBofrostPresetChanging) {
+    const itemCount = await getListItemCountDoc(listId);
+    if (itemCount > 0) {
+      const err = new Error(
+        'L’enseigne et le site bofrost sont verrouillés tant que la liste contient des articles. Videz entièrement la liste pour les modifier.'
+      );
+      err.code = 'LIST_TYPE_LOCKED';
+      throw err;
+    }
+  }
+
   const payload = {
     name,
-    storeId: storeId || null,
+    storeId: nextStoreId,
   };
+
   if (Array.isArray(tags)) {
     payload.tags = dedupeTags(tags);
   }
-  await updateDoc(doc(db, 'lists', listId), payload);
+
+  if (willBeBofrost) {
+    payload.listType = 'bofrost';
+    payload.sitePresetId = nextPreset;
+  } else if (wasBofrost) {
+    payload.listType = deleteField();
+    payload.sitePresetId = deleteField();
+  }
+
+  await updateDoc(listRef, payload);
 };
 
 export const deleteListWithItemsDoc = async ({ uid, listId, clearPersonalColor }) => {
@@ -205,6 +300,17 @@ export const clearCheckedItemsDoc = async (listId, checkedItems) => {
   await batch.commit();
 };
 
+export const clearAllItemsDoc = async (listId) => {
+  const itemsSnap = await getDocs(collection(db, 'lists', listId, 'items'));
+  const batch = writeBatch(db);
+  itemsSnap.forEach((itemDoc) => batch.delete(itemDoc.ref));
+  await batch.commit();
+  return {
+    deletedCount: itemsSnap.size,
+    unlockedListType: true,
+  };
+};
+
 export const resolveCategoryWithMemoryDoc = async (
   activeListId,
   productName,
@@ -233,13 +339,21 @@ export const saveEditedItemDoc = async ({
   language,
   resetBarcodePref,
   hasImageProp,
+  isBofrost = false,
 }) => {
   const finalUpdates = { ...updates };
 
-  if (
+  if (isBofrost) {
+    // Photo non éditable et commentaires désactivés sur une liste bofrost
+    delete finalUpdates.image;
+    delete finalUpdates.detailImage;
+    finalUpdates.comment = null;
+    finalUpdates.unit = 'p';
+  } else if (
     !hasImageProp &&
     targetItem &&
     !targetItem.barcode &&
+    finalUpdates.name &&
     finalUpdates.name.toLowerCase() !== targetItem.name.toLowerCase()
   ) {
     const localGeneric = getGenericImageUrl(finalUpdates.name);
@@ -254,7 +368,10 @@ export const saveEditedItemDoc = async ({
   await updateDoc(doc(db, 'lists', activeListId, 'items', targetId), finalUpdates);
 
   try {
-    const cleanKey = finalUpdates.name.toLowerCase().trim().replace(/\//g, '-');
+    const cleanKey = String(finalUpdates.name || '')
+      .toLowerCase()
+      .trim()
+      .replace(/\//g, '-');
     if (cleanKey) {
       await setDoc(doc(db, 'lists', activeListId, 'preferences', cleanKey), {
         category: finalUpdates.category,

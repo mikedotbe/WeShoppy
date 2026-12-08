@@ -42,9 +42,11 @@ import {
   lookupBarcode,
 } from './src/services/productService';
 import { extractOpenFoodFactsNetWeight } from './src/services/unitConversionService';
+import { DEFAULT_BOFROST_PRESET } from './src/services/bofrostService';
 import { t } from './src/i18n/translations';
 import useFirestoreSync from './src/hooks/useFirestoreSync';
 import {
+  isBofrostList,
   normalizeTagKey,
   dedupeTags,
   updateUserDoc,
@@ -67,6 +69,11 @@ import {
   deleteItemDoc,
 } from './src/services/listService';
 import SwipeableItemRow from './src/components/SwipeableItemRow';
+import BofrostItemRow from './src/components/BofrostItemRow';
+import BofrostListHeader from './src/components/BofrostListHeader';
+import BofrostAddModal from './src/components/BofrostAddModal';
+import BofrostProductDetailModal from './src/components/BofrostProductDetailModal';
+import BofrostEditItemModal from './src/components/BofrostEditItemModal';
 import EditItemModal from './src/components/EditItemModal';
 import TagsManagerModal from './src/components/TagsManagerModal';
 import ScannerModal from './src/components/ScannerModal';
@@ -114,6 +121,8 @@ export default function App() {
   const [selectedUnit, setSelectedUnit] = useState('p');
   const [newItemNoteInput, setNewItemNoteInput] = useState('');
   const [addPanelOpen, setAddPanelOpen] = useState(false);
+  const [bofrostAddVisible, setBofrostAddVisible] = useState(false);
+  const [bofrostDetailItem, setBofrostDetailItem] = useState(null);
 
   const [tagFilter, setTagFilter] = useState(null);
   const [groupMode, setGroupMode] = useState('category');
@@ -144,6 +153,9 @@ export default function App() {
   const [manageListModalVisible, setManageListModalVisible] = useState(false);
   const [renameListInput, setRenameListInput] = useState('');
   const [editListStore, setEditListStore] = useState(null);
+  const [editListSitePresetId, setEditListSitePresetId] = useState(
+    DEFAULT_BOFROST_PRESET
+  );
   const [editListTags, setEditListTags] = useState([]);
   const [editListColor, setEditListColor] = useState(null);
 
@@ -152,6 +164,9 @@ export default function App() {
   const [tagsManagerVisible, setTagsManagerVisible] = useState(false);
 
   const activeList = lists.find((l) => l.id === activeListId);
+  const activeIsBofrost = isBofrostList(activeList);
+  const activeBofrostPresetId =
+    activeList?.sitePresetId || DEFAULT_BOFROST_PRESET;
   const isSharedList = (activeList?.memberUids?.length || 1) > 1;
   const isListOwner = Boolean(activeList && activeList.ownerUid === user?.uid);
   const isListAdmin = Boolean(
@@ -416,12 +431,12 @@ export default function App() {
         const tKey = normalizeTagKey(canonicalTag);
         if (!groupsMap.has(tKey)) {
           groupsMap.set(tKey, {
-  id: `tag_${tKey}`,
-  displayTitle: canonicalTag,
-  icon: 'pricetag-outline',
-  color: getColorForTag(canonicalTag),
-  data: [],
-});
+            id: `tag_${tKey}`,
+            displayTitle: canonicalTag,
+            icon: 'pricetag-outline',
+            color: getColorForTag(canonicalTag),
+            data: [],
+          });
         }
         groupsMap.get(tKey).data.push(item);
       });
@@ -645,7 +660,7 @@ export default function App() {
     const cleanName = String(payload.name ?? targetItem?.name ?? '').trim();
     if (!cleanName) return;
 
-    const newUnit = payload.unit || targetItem?.unit || 'p';
+    const newUnit = activeIsBofrost ? 'p' : payload.unit || targetItem?.unit || 'p';
     const uCfg = getUnitConfig(newUnit);
     const parsedQty = parseFloat(
       String(payload.quantity ?? targetItem?.quantity ?? uCfg.min).replace(',', '.')
@@ -662,18 +677,21 @@ export default function App() {
     const rawTag = payload.tag ?? targetItem?.tag ?? '';
     const canonicalTag = await ensureTagInActiveList(rawTag);
 
-    const hasImageProp = Object.prototype.hasOwnProperty.call(payload, 'image');
+    const hasImageProp =
+      !activeIsBofrost && Object.prototype.hasOwnProperty.call(payload, 'image');
+
     const updates = {
       name: cleanName,
       quantity: validQty,
       unit: newUnit,
-      unitWeight: validUnitWeight,
-      unitWeightType: validUnitWeight
-        ? payload.unitWeightType || targetItem?.unitWeightType || 'g'
-        : null,
+      unitWeight: activeIsBofrost ? null : validUnitWeight,
+      unitWeightType:
+        !activeIsBofrost && validUnitWeight
+          ? payload.unitWeightType || targetItem?.unitWeightType || 'g'
+          : null,
       category: payload.category || targetItem?.category || 'Autres',
       tag: canonicalTag,
-      note: String(payload.note ?? targetItem?.note ?? '').trim(),
+      note: activeIsBofrost ? '' : String(payload.note ?? targetItem?.note ?? '').trim(),
       ...(hasImageProp ? { image: payload.image } : {}),
     };
 
@@ -686,6 +704,7 @@ export default function App() {
       language,
       resetBarcodePref: payload.resetBarcodePref,
       hasImageProp,
+      isBofrost: activeIsBofrost,
     });
   };
 
@@ -711,6 +730,7 @@ export default function App() {
       name,
       storeId: finalStoreId,
       tags: cleanedTags,
+      sitePresetId: DEFAULT_BOFROST_PRESET,
     });
     setActiveListId(newId);
     setNewListName('');
@@ -721,32 +741,41 @@ export default function App() {
 
   const handleSaveManagedList = async () => {
     if (!activeListId) return;
-    if (isListAdmin) {
-      const trimmed = renameListInput.trim();
-      if (!trimmed) return;
+    try {
+      if (isListAdmin) {
+        const trimmed = renameListInput.trim();
+        if (!trimmed) return;
 
-      const alreadyExists = lists.some(
-        (l) =>
-          l.id !== activeListId &&
-          (l.name || '').trim().toLowerCase() === trimmed.toLowerCase()
-      );
-      if (alreadyExists) {
-        Alert.alert(
-          t(language, 'nameAlreadyUsedTitle'),
-          t(language, 'otherListNameExistsMsg', { name: trimmed })
+        const alreadyExists = lists.some(
+          (l) =>
+            l.id !== activeListId &&
+            (l.name || '').trim().toLowerCase() === trimmed.toLowerCase()
         );
-        return;
-      }
+        if (alreadyExists) {
+          Alert.alert(
+            t(language, 'nameAlreadyUsedTitle'),
+            t(language, 'otherListNameExistsMsg', { name: trimmed })
+          );
+          return;
+        }
 
-      await updateListDoc({
-        listId: activeListId,
-        name: trimmed,
-        storeId: editListStore,
-        tags: dedupeTags(editListTags),
-      });
+        await updateListDoc({
+          listId: activeListId,
+          name: trimmed,
+          storeId: editListStore,
+          tags: dedupeTags(editListTags),
+          sitePresetId: editListSitePresetId,
+        });
+      }
+      await savePersonalListColorDoc(user?.uid, activeListId, editListColor);
+      setManageListModalVisible(false);
+    } catch (err) {
+      if (err?.code === 'LIST_TYPE_LOCKED') {
+        Alert.alert(t(language, 'actionImpossibleTitle'), err.message);
+      } else {
+        Alert.alert(t(language, 'errorTitle'), err?.message || '');
+      }
     }
-    await savePersonalListColorDoc(user?.uid, activeListId, editListColor);
-    setManageListModalVisible(false);
   };
 
   const handleDeleteList = () => {
@@ -892,6 +921,70 @@ export default function App() {
         },
       ]
     );
+  };
+
+  const handleAddBofrostProduct = async (product) => {
+    if (!activeListId || !product) return;
+
+    const presetId = product.sitePresetId || activeBofrostPresetId;
+    const code =
+      product.bofrostCode != null && String(product.bofrostCode).trim() !== ''
+        ? String(product.bofrostCode).trim()
+        : null;
+    const canonicalTag = await ensureTagInActiveList(selectedTag);
+
+    const existing = items.find(
+      (i) =>
+        !i.checked &&
+        code &&
+        String(i.bofrostCode || '').trim() === code &&
+        (i.sitePresetId || DEFAULT_BOFROST_PRESET) === presetId &&
+        normalizeTagKey(i.tag) === normalizeTagKey(canonicalTag)
+    );
+
+    if (existing) {
+      await changeItemQuantityDoc(activeListId, existing, 1);
+      return;
+    }
+
+    const authorName = user?.email ? user.email.split('@')[0] : t(language, 'me');
+    await addDoc(collection(db, 'lists', activeListId, 'items'), {
+      name: String(product.name || '').trim(),
+      brand: t(language, 'addedBy', { name: authorName }),
+      source: 'bofrost',
+      bofrostCode: code,
+      sitePresetId: presetId,
+      productUrl: product.productUrl || null,
+      image: product.image || null,
+      detailImage: product.detailImage || product.image || null,
+      quantity: 1,
+      unit: 'p',
+      unitPrice:
+        product.unitPrice !== null && product.unitPrice !== undefined
+          ? Number(product.unitPrice)
+          : null,
+      formattedPrice: product.formattedPrice || null,
+      grammage: product.grammage || null,
+      basePriceText: product.basePriceText || null,
+      pickedQuantity: 0,
+      category: product.category || 'Surgelés',
+      categoryPath: product.categoryPath || null,
+      tag: canonicalTag,
+      note: '',
+      checked: false,
+      createdAtMs: Date.now(),
+    });
+  };
+
+  const handleOpenAddModal = () => {
+    if (tagFilter === '__SELF__') setSelectedTag('');
+    else if (tagFilter) setSelectedTag(tagFilter);
+
+    if (activeIsBofrost) {
+      setBofrostAddVisible(true);
+    } else {
+      setAddPanelOpen(true);
+    }
   };
 
   const addManualItem = async () => {
@@ -1067,6 +1160,7 @@ export default function App() {
     if (!activeList) return;
     setRenameListInput(activeList.name);
     setEditListStore(activeList.storeId || null);
+    setEditListSitePresetId(activeList.sitePresetId || DEFAULT_BOFROST_PRESET);
     setEditListTags(dedupeTags(activeList.tags || []));
     setEditListColor(listColors[activeList.id] || null);
     setManageListModalVisible(true);
@@ -1202,6 +1296,9 @@ export default function App() {
                       setActiveListId(item.id);
                       setRenameListInput(item.name);
                       setEditListStore(item.storeId || null);
+                      setEditListSitePresetId(
+                        item.sitePresetId || DEFAULT_BOFROST_PRESET
+                      );
                       setEditListTags(dedupeTags(item.tags || []));
                       setEditListColor(listColors[item.id] || null);
                       setManageListModalVisible(true);
@@ -1253,7 +1350,14 @@ export default function App() {
             />
           </View>
 
-          {addPanelOpen && (
+          {activeIsBofrost && (
+            <BofrostListHeader
+              items={filteredItems}
+              sitePresetId={activeBofrostPresetId}
+            />
+          )}
+
+          {!activeIsBofrost && addPanelOpen && (
             <AddItemPanel
               language={language}
               textInput={textInput}
@@ -1404,20 +1508,38 @@ export default function App() {
           <SectionList
             sections={sections}
             keyExtractor={(item) => item.id}
-            renderItem={({ item }) => (
-              <SwipeableItemRow
-                item={item}
-                tagColor={getColorForTag((item.tag || '').trim())}
-                language={language}
-                onCheckPress={(it) => activeListId && toggleItemCheckedDoc(activeListId, it)}
-                onPartialPress={(it) => setPickProgressItem(it)}
-                onEditPress={setEditingItem}
-                onChangeQty={(it, dir) =>
-                  activeListId && changeItemQuantityDoc(activeListId, it, dir)
-                }
-                onDelete={(id) => activeListId && deleteItemDoc(activeListId, id)}
-              />
-            )}
+            renderItem={({ item }) =>
+              activeIsBofrost ? (
+                <BofrostItemRow
+                  item={item}
+                  onToggleChecked={(it) =>
+                    activeListId && toggleItemCheckedDoc(activeListId, it)
+                  }
+                  onChangeQuantity={(it, dir) =>
+                    activeListId && changeItemQuantityDoc(activeListId, it, dir)
+                  }
+                  onOpenDetail={(it) => setBofrostDetailItem(it)}
+                  onDelete={(it) =>
+                    activeListId && deleteItemDoc(activeListId, it.id)
+                  }
+                />
+              ) : (
+                <SwipeableItemRow
+                  item={item}
+                  tagColor={getColorForTag((item.tag || '').trim())}
+                  language={language}
+                  onCheckPress={(it) =>
+                    activeListId && toggleItemCheckedDoc(activeListId, it)
+                  }
+                  onPartialPress={(it) => setPickProgressItem(it)}
+                  onEditPress={setEditingItem}
+                  onChangeQty={(it, dir) =>
+                    activeListId && changeItemQuantityDoc(activeListId, it, dir)
+                  }
+                  onDelete={(id) => activeListId && deleteItemDoc(activeListId, id)}
+                />
+              )
+            }
             renderSectionHeader={({ section }) => (
               <View style={styles.sectionHeader}>
                 <View style={styles.sectionHeaderLeft}>
@@ -1467,11 +1589,7 @@ export default function App() {
             <TouchableOpacity
               style={[styles.fabAddButton, { backgroundColor: activeListColor }]}
               activeOpacity={0.85}
-              onPress={() => {
-                if (tagFilter === '__SELF__') setSelectedTag('');
-                else if (tagFilter) setSelectedTag(tagFilter);
-                setAddPanelOpen(true);
-              }}
+              onPress={handleOpenAddModal}
             >
               <Ionicons name="add" size={22} color={activeHeaderTextColor} />
               <Text style={[styles.fabAddText, { color: activeHeaderTextColor }]}>
@@ -1528,6 +1646,25 @@ export default function App() {
             </TouchableOpacity>
           </View>
 
+          <BofrostAddModal
+            visible={bofrostAddVisible}
+            sitePresetId={activeBofrostPresetId}
+            onClose={() => setBofrostAddVisible(false)}
+            onAddProduct={handleAddBofrostProduct}
+            onInspectProduct={(prod) => setBofrostDetailItem(prod)}
+          />
+
+          <BofrostProductDetailModal
+            visible={Boolean(bofrostDetailItem)}
+            item={bofrostDetailItem}
+            sitePresetId={activeBofrostPresetId}
+            onClose={() => setBofrostDetailItem(null)}
+            onAddOrIncrement={async (prod) => {
+              await handleAddBofrostProduct(prod);
+              setBofrostDetailItem(null);
+            }}
+          />
+
           <GlobalMenuModal
             visible={globalMenuVisible}
             user={user}
@@ -1554,16 +1691,28 @@ export default function App() {
             onLogout={() => signOut(auth)}
           />
 
-          <EditItemModal
-            item={editingItem}
-            categories={safeCategories}
-            allTags={allTags}
-            tagColors={resolvedTagColors}
-            language={language}
-            debugMode={canDebug && debugMode}
-            onClose={() => setEditingItem(null)}
-            onSave={handleSaveEditedItem}
-          />
+          {activeIsBofrost ? (
+            <BofrostEditItemModal
+              item={editingItem}
+              categories={safeCategories}
+              allTags={allTags}
+              tagColors={resolvedTagColors}
+              language={language}
+              onClose={() => setEditingItem(null)}
+              onSave={handleSaveEditedItem}
+            />
+          ) : (
+            <EditItemModal
+              item={editingItem}
+              categories={safeCategories}
+              allTags={allTags}
+              tagColors={resolvedTagColors}
+              language={language}
+              debugMode={canDebug && debugMode}
+              onClose={() => setEditingItem(null)}
+              onSave={handleSaveEditedItem}
+            />
+          )}
 
           <TagsManagerModal
             visible={tagsManagerVisible}
@@ -1615,6 +1764,10 @@ export default function App() {
             onChangeRenameListInput={setRenameListInput}
             editListStore={editListStore}
             onSelectStore={setEditListStore}
+            itemCount={items.length}
+            editListSitePresetId={editListSitePresetId}
+            onSelectSitePreset={setEditListSitePresetId}
+            onListCleared={() => setEditListSitePresetId(DEFAULT_BOFROST_PRESET)}
             availableTags={allTags}
             selectedTags={editListTags}
             onChangeSelectedTags={setEditListTags}
