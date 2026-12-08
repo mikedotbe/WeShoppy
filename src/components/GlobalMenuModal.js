@@ -16,6 +16,7 @@ export default function GlobalMenuModal({
   language = 'en',
   canDebug = false,
   debugMode = false,
+  rememberLastList = true,
   totalSavedCardsCount = 0,
   appVersion = '',
   onClose,
@@ -24,6 +25,7 @@ export default function GlobalMenuModal({
   onOpenTagsManager,
   onOpenPeopleManager,
   onChangeLanguage,
+  onToggleRememberLastList,
   onToggleDebugMode,
   onLogout,
 }) {
@@ -35,6 +37,26 @@ export default function GlobalMenuModal({
       onOpenPeopleManager();
     }
   };
+
+  const rememberLabel =
+    language === 'nl'
+      ? 'Laatste lijst onthouden'
+      : language === 'en'
+      ? 'Remember last list'
+      : 'Mémoriser la dernière liste';
+
+  const rememberSub =
+    language === 'nl'
+      ? rememberLastList
+        ? 'Opent opnieuw de laatst gebruikte lijst'
+        : 'Opent de eerste lijst in de volgorde'
+      : language === 'en'
+      ? rememberLastList
+        ? 'Reopens the last used list on launch'
+        : 'Opens the first list in order on launch'
+      : rememberLastList
+      ? 'Rouvre la dernière liste utilisée au lancement'
+      : 'Ouvre la première liste selon l’ordre défini';
 
   return (
     <Modal
@@ -123,6 +145,35 @@ export default function GlobalMenuModal({
             </View>
             <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
           </TouchableOpacity>
+
+          {onToggleRememberLastList && (
+            <TouchableOpacity
+              style={styles.globalMenuItem}
+              onPress={onToggleRememberLastList}
+            >
+              <View
+                style={[
+                  styles.menuIconCircle,
+                  { backgroundColor: rememberLastList ? '#E0F2FE' : '#F1F5F9' },
+                ]}
+              >
+                <Ionicons
+                  name="bookmark-outline"
+                  size={20}
+                  color={rememberLastList ? '#0284C7' : '#64748B'}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.globalMenuItemTitle}>{rememberLabel}</Text>
+                <Text style={styles.globalMenuItemSub}>{rememberSub}</Text>
+              </View>
+              <Ionicons
+                name={rememberLastList ? 'checkmark-circle' : 'ellipse-outline'}
+                size={20}
+                color={rememberLastList ? '#10B981' : '#CBD5E1'}
+              />
+            </TouchableOpacity>
+          )}
 
           <View style={styles.menuDivider} />
 

@@ -171,7 +171,7 @@ export const removeMemberDoc = async ({ listId, memberUid, isSelf, clearPersonal
   }
 };
 
-export const shareListByEmailDoc = async (listId, targetEmail) => {
+export const shareListByEmailDoc = async (listId, targetEmail, grantAdmin = false) => {
   const userSnap = await getDocs(
     query(collection(db, 'users'), where('email', '==', targetEmail))
   );
@@ -179,9 +179,13 @@ export const shareListByEmailDoc = async (listId, targetEmail) => {
     return { ok: false, reason: 'not_found' };
   }
   const targetUid = userSnap.docs[0].id;
-  await updateDoc(doc(db, 'lists', listId), {
+  const updates = {
     memberUids: arrayUnion(targetUid),
-  });
+  };
+  if (grantAdmin) {
+    updates.adminUids = arrayUnion(targetUid);
+  }
+  await updateDoc(doc(db, 'lists', listId), updates);
   return { ok: true };
 };
 

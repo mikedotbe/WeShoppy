@@ -6,6 +6,13 @@ const OFF_ENDPOINTS = [
   'https://world.openproductsfacts.org',
 ];
 
+const GENERIC_OFF_TAGS = new Set([
+  'en:plant-based-foods-and-beverages',
+  'en:plant-based-foods',
+  'en:foods',
+  'en:groceries',
+]);
+
 // Extended multilingual ingredient catalog (EN / FR / NL) verified against TheMealDB
 const GENERIC_INGREDIENTS = [
   // =========================================================================
@@ -629,38 +636,76 @@ export async function fetchGenericProductImage(queryText) {
 }
 
 export function detectCategory(productName, categories = [], apiTags = []) {
+  if (!Array.isArray(categories) || categories.length === 0) {
+    return 'Autres';
+  }
+
   const cleanName = normalizeText(productName);
-  const tagsJoined = Array.isArray(apiTags) ? apiTags.join(' ').toLowerCase() : '';
+  const nameWords = cleanName ? cleanName.split(' ') : [];
 
-  if (Array.isArray(categories)) {
-    for (const cat of categories) {
-      const multilingualWords = cat.words
-        ? [
-            ...(Array.isArray(cat.words.en) ? cat.words.en : []),
-            ...(Array.isArray(cat.words.fr) ? cat.words.fr : []),
-            ...(Array.isArray(cat.words.nl) ? cat.words.nl : []),
-          ]
-        : [];
-      const legacyKeywords = Array.isArray(cat.keywords) ? cat.keywords : [];
-      const offTags = Array.isArray(cat.offTags) ? cat.offTags : [];
-      const keywords = [...multilingualWords, ...legacyKeywords, ...offTags];
+  // Open Food Facts ordonne les tags du plus général au plus précis
+  const normalizedApiTags = Array.isArray(apiTags)
+    ? apiTags
+        .map((t) => String(t || '').toLowerCase().trim())
+        .filter((t) => t && !GENERIC_OFF_TAGS.has(t))
+    : [];
 
-      for (const kw of keywords) {
-        const normKw = normalizeText(kw);
-        if (!normKw) continue;
-        if (
-          cleanName === normKw ||
-          cleanName.split(' ').includes(normKw) ||
-          (normKw.length >= 4 && cleanName.includes(normKw)) ||
-          (normKw.length >= 4 && tagsJoined.includes(normKw))
-        ) {
-          return cat.id;
-        }
+  let bestCatId = 'Autres';
+  let bestScore = 0;
+
+  for (const cat of categories) {
+    let score = 0;
+
+    const multilingualWords = cat.words
+      ? [
+          ...(Array.isArray(cat.words.en) ? cat.words.en : []),
+          ...(Array.isArray(cat.words.fr) ? cat.words.fr : []),
+          ...(Array.isArray(cat.words.nl) ? cat.words.nl : []),
+        ]
+      : [];
+    const legacyKeywords = Array.isArray(cat.keywords) ? cat.keywords : [];
+    const offTags = Array.isArray(cat.offTags) ? cat.offTags : [];
+
+    // 1. Score sur les tags Open Food Facts officiels de la catégorie
+    for (const rawTag of offTags) {
+      const cleanTag = String(rawTag || '').toLowerCase().trim();
+      if (!cleanTag) continue;
+
+      const tagIdx = normalizedApiTags.findIndex(
+        (apiTag) =>
+          apiTag === cleanTag ||
+          apiTag.endsWith(`:${cleanTag.replace(/^[a-z]{2}:/, '')}`)
+      );
+
+      if (tagIdx !== -1) {
+        score += 15 + tagIdx * 2;
       }
+    }
+
+    // 2. Score sur les mots-clés (nom du produit uniquement, jamais en sous-chaîne dans les tags OFF)
+    const keywords = [...multilingualWords, ...legacyKeywords];
+    for (const kw of keywords) {
+      const normKw = normalizeText(kw);
+      if (!normKw) continue;
+
+      if (cleanName === normKw) {
+        score += 20;
+      } else if (normKw.includes(' ') && ` ${cleanName} `.includes(` ${normKw} `)) {
+        score += 14 + Math.min(normKw.length, 12);
+      } else if (nameWords.includes(normKw)) {
+        score += 6 + Math.min(normKw.length, 8);
+      } else if (normKw.length >= 5 && cleanName.includes(normKw)) {
+        score += 4;
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestCatId = cat.id;
     }
   }
 
-  return 'Autres';
+  return bestCatId;
 }
 
 export async function lookupBarcode(barcode, lang = 'en') {

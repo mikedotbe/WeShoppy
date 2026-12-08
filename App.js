@@ -416,12 +416,12 @@ export default function App() {
         const tKey = normalizeTagKey(canonicalTag);
         if (!groupsMap.has(tKey)) {
           groupsMap.set(tKey, {
-            id: `tag_${tKey}`,
-            displayTitle: `${t(language, 'forTagPrefix')} ${canonicalTag}`,
-            icon: 'pricetag-outline',
-            color: getColorForTag(canonicalTag),
-            data: [],
-          });
+  id: `tag_${tKey}`,
+  displayTitle: canonicalTag,
+  icon: 'pricetag-outline',
+  color: getColorForTag(canonicalTag),
+  data: [],
+});
         }
         groupsMap.get(tKey).data.push(item);
       });

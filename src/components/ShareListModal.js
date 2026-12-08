@@ -21,6 +21,8 @@ export default function ShareListModal({
   isListOwner = false,
   shareEmail,
   onChangeShareEmail,
+  shareAsAdmin = false,
+  onToggleShareAsAdmin,
   sharedMembers = [],
   loadingMembers = false,
   onClose,
@@ -52,6 +54,24 @@ export default function ShareListModal({
                 value={shareEmail}
                 onChangeText={onChangeShareEmail}
               />
+
+              {isListOwner && onToggleShareAsAdmin && (
+                <TouchableOpacity
+                  style={styles.adminOptionRow}
+                  activeOpacity={0.7}
+                  onPress={onToggleShareAsAdmin}
+                >
+                  <Ionicons
+                    name={shareAsAdmin ? 'checkbox' : 'square-outline'}
+                    size={20}
+                    color={shareAsAdmin ? '#4338CA' : '#64748B'}
+                  />
+                  <Text style={styles.adminOptionText}>
+                    {t(language, 'coManagerBadge')}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
               <View style={styles.modalBtnsRight}>
                 <TouchableOpacity style={styles.cancelBtn} onPress={onClose}>
                   <Text style={styles.cancelBtnText}>{t(language, 'close')}</Text>
@@ -169,7 +189,19 @@ const styles = StyleSheet.create({
     height: 48,
     fontSize: 15,
     color: '#0F172A',
-    marginBottom: 12,
+    marginBottom: 10,
+  },
+  adminOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+    paddingVertical: 2,
+  },
+  adminOptionText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#334155',
   },
   modalBtnsRight: {
     flexDirection: 'row',
