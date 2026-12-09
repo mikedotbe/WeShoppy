@@ -16,6 +16,9 @@ const COLLECT_AND_GO_CONFIG = {
   },
 };
 
+// Facettes transversales (promos / fêtes) à ignorer si un vrai rayon est présent
+const NON_DEPARTMENT_FACET_IDS = new Set(["133007", "51501"]);
+
 function resolveLangId(language) {
   if (language === "nl") return "-1";
   return COLLECT_AND_GO_CONFIG.langId;
@@ -34,6 +37,28 @@ function getAllBarcodes(attributes) {
   return barcodeAttr.values
     .map((v) => String(v.identifier || "").replace("-GTIN", "").trim())
     .filter(Boolean);
+}
+
+function extractCategoryFacets(facetView) {
+  if (!Array.isArray(facetView)) return [];
+  const catFacet = facetView.find(
+    (f) => f?.value === "parentCatgroup_id_search"
+  );
+  if (!catFacet?.entry) return [];
+
+  const entries = Array.isArray(catFacet.entry)
+    ? catFacet.entry
+    : [catFacet.entry];
+
+  const mapped = entries
+    .map((e) => ({
+      id: String(e?.value ?? "").trim(),
+      label: String(e?.label ?? "").trim(),
+    }))
+    .filter((e) => e.id || e.label);
+
+  const departments = mapped.filter((e) => !NON_DEPARTMENT_FACET_IDS.has(e.id));
+  return departments.length > 0 ? departments : mapped;
 }
 
 function parseEuroPrice(rawPrice) {
@@ -96,16 +121,27 @@ function matchesBarcode(product, targetBarcode) {
   });
 }
 
-function normalizeProduct(item) {
+function normalizeProduct(item, categoryFacets = []) {
   const priceObj = Array.isArray(item.xprice) ? item.xprice[0] : null;
   const defaultBarcode = getAttributeValue(item.attributes, "DefaultBarcode");
   const allBarcodes = getAllBarcodes(item.attributes);
+  const functionalName =
+    getAttributeValue(item.attributes, "SEOFunctionalName") || "";
+  const variantDescription =
+    getAttributeValue(item.attributes, "SEOVariantDescription") || "";
 
   return {
     source: "collectandgo",
     uniqueId: String(item.uniqueID ?? ""),
     partNumber: String(item.partNumber ?? ""),
     name: item.productLongName || item.name || "",
+    functionalName,
+    variantDescription,
+    categoryFacets,
+    categoryLabel: categoryFacets[0]?.label || functionalName || "",
+    parentCatalogGroupIds: Array.isArray(item.parentCatalogGroupID)
+      ? item.parentCatalogGroupID.map(String)
+      : [],
     content: getAttributeValue(item.attributes, "LongNameContent") || "",
     brand:
       getAttributeValue(item.attributes, "SEOBrandName") ||
@@ -180,8 +216,12 @@ export async function searchCollectAndGo(
     ? data.catalogEntryView
     : [];
 
+  // Les facettes parentCatgroup_id_search correspondent exactement à l'article lorsqu'il y a 1 seul résultat
+  const categoryFacets =
+    rawItems.length === 1 ? extractCategoryFacets(data.facetView) : [];
+
   return {
-    items: rawItems.map(normalizeProduct),
+    items: rawItems.map((item) => normalizeProduct(item, categoryFacets)),
     totalMatches: Number(data.recordSetTotalMatches ?? rawItems.length),
     pageNumber,
     pageSize,
@@ -227,14 +267,24 @@ export async function lookupCollectAndGoBarcodeWithDebug(
         (items.length === 1 ? items[0] : null);
 
       if (matched && matched.name) {
+        const catInfo = [
+          matched.categoryLabel,
+          matched.functionalName &&
+          matched.functionalName !== matched.categoryLabel
+            ? `Type : ${matched.functionalName}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" | ");
+
         return {
           product: {
             ...matched,
             image: matched.thumbnailUrl || null,
             netWeight: parseContentWeight(matched.content),
           },
-          debugReason: `OK (${term}) : ${matched.name}\nImage : ${
-            matched.thumbnailUrl || matched.thumbnailRelPath || "aucune"
+          debugReason: `OK (${term}) : ${matched.name}${
+            catInfo ? `\nRayon C&G : ${catInfo}` : ""
           }`,
         };
       }

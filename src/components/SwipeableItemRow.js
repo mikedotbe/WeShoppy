@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useEffect } from 'react';
 import {
   StyleSheet,
   Text,
@@ -15,19 +15,42 @@ import { getCategoryLabel } from '../constants/categories';
 import { getUnitConfig, roundQuantity } from '../constants/units';
 import { t } from '../i18n/translations';
 
+const ACTION_WIDTH = 88;
+
 export default function SwipeableItemRow({
   item,
   tagColor,
   recipientColor,
   language = 'en',
+  canMove = false,
   onCheckPress,
   onPartialPress,
   onEditPress,
   onChangeQty,
   onDelete,
+  onMove,
 }) {
   const translateX = useRef(new Animated.Value(0)).current;
-  const isOpen = useRef(false);
+  const openDirection = useRef(null); // 'left' (supprimer) | 'right' (déplacer) | null
+  const canMoveRef = useRef(canMove);
+  const onMoveRef = useRef(onMove);
+
+  canMoveRef.current = canMove;
+  onMoveRef.current = onMove;
+
+  const closeSwipe = () => {
+    openDirection.current = null;
+    Animated.spring(translateX, {
+      toValue: 0,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  useEffect(() => {
+    if (!canMove && openDirection.current === 'right') {
+      closeSwipe();
+    }
+  }, [canMove]);
 
   const unit = item.unit || 'p';
   const unitCfg = getUnitConfig(unit);
@@ -38,35 +61,52 @@ export default function SwipeableItemRow({
   const canDecrease = qty > unitCfg.min;
 
   const deleteActionOpacity = translateX.interpolate({
-    inputRange: [-88, -10, 0],
+    inputRange: [-ACTION_WIDTH, -10, 0],
     outputRange: [1, 0.3, 0],
     extrapolate: 'clamp',
   });
 
-  const closeSwipe = () => {
-    isOpen.current = false;
-    Animated.spring(translateX, {
-      toValue: 0,
-      useNativeDriver: true,
-    }).start();
-  };
+  const moveActionOpacity = translateX.interpolate({
+    inputRange: [0, 10, ACTION_WIDTH],
+    outputRange: [0, 0.3, 1],
+    extrapolate: 'clamp',
+  });
 
   const panResponder = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, gesture) =>
-        Math.abs(gesture.dx) > 12 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
+        Math.abs(gesture.dx) > 12 &&
+        Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
       onPanResponderMove: (_, gesture) => {
-        const base = isOpen.current ? -88 : 0;
-        const nextX = Math.min(0, Math.max(-110, base + gesture.dx));
+        const base =
+          openDirection.current === 'left'
+            ? -ACTION_WIDTH
+            : openDirection.current === 'right'
+            ? ACTION_WIDTH
+            : 0;
+        const maxRight = canMoveRef.current ? 110 : 0;
+        const nextX = Math.min(maxRight, Math.max(-110, base + gesture.dx));
         translateX.setValue(nextX);
       },
       onPanResponderRelease: (_, gesture) => {
-        const base = isOpen.current ? -88 : 0;
+        const base =
+          openDirection.current === 'left'
+            ? -ACTION_WIDTH
+            : openDirection.current === 'right'
+            ? ACTION_WIDTH
+            : 0;
         const finalX = base + gesture.dx;
+
         if (finalX < -45) {
-          isOpen.current = true;
+          openDirection.current = 'left';
           Animated.spring(translateX, {
-            toValue: -88,
+            toValue: -ACTION_WIDTH,
+            useNativeDriver: true,
+          }).start();
+        } else if (canMoveRef.current && finalX > 45) {
+          openDirection.current = 'right';
+          Animated.spring(translateX, {
+            toValue: ACTION_WIDTH,
             useNativeDriver: true,
           }).start();
         } else {
@@ -85,18 +125,43 @@ export default function SwipeableItemRow({
   const numberPart = isPartial ? `${picked}/${qty}` : `${qty}`;
   const showUnit = !(unit === 'p' && qty === 1 && !isPartial);
 
+  const rawMoveLabel = t(language, 'moveShort');
+  const moveLabel =
+    rawMoveLabel && rawMoveLabel !== 'moveShort'
+      ? rawMoveLabel
+      : language === 'nl'
+      ? 'Verplaats'
+      : language === 'en'
+      ? 'Move'
+      : 'Déplacer';
+
   return (
     <View style={styles.swipeWrapper}>
+      {canMove && (
+        <Animated.View style={[styles.swipeMoveAction, { opacity: moveActionOpacity }]}>
+          <TouchableOpacity
+            style={styles.swipeActionTouchable}
+            onPress={() => {
+              closeSwipe();
+              onMoveRef.current?.(item);
+            }}
+          >
+            <Ionicons name="swap-horizontal-outline" size={20} color="#FFFFFF" />
+            <Text style={styles.swipeActionText}>{moveLabel}</Text>
+          </TouchableOpacity>
+        </Animated.View>
+      )}
+
       <Animated.View style={[styles.swipeDeleteAction, { opacity: deleteActionOpacity }]}>
         <TouchableOpacity
-          style={styles.swipeDeleteTouchable}
+          style={styles.swipeActionTouchable}
           onPress={() => {
             closeSwipe();
             onDelete(item.id);
           }}
         >
           <Ionicons name="trash-outline" size={20} color="#FFFFFF" />
-          <Text style={styles.swipeDeleteText}>{t(language, 'deleteShort')}</Text>
+          <Text style={styles.swipeActionText}>{t(language, 'deleteShort')}</Text>
         </TouchableOpacity>
       </Animated.View>
 
@@ -112,7 +177,7 @@ export default function SwipeableItemRow({
         <View style={styles.checkColumn}>
           <TouchableOpacity
             style={[styles.topTagPill, { backgroundColor: badgeBg }]}
-            onPress={() => (isOpen.current ? closeSwipe() : onEditPress(item))}
+            onPress={() => (openDirection.current ? closeSwipe() : onEditPress(item))}
           >
             <Text
               style={[styles.topTagText, { color: badgeTextColor }]}
@@ -127,9 +192,9 @@ export default function SwipeableItemRow({
             style={styles.checkTouchArea}
             activeOpacity={0.6}
             delayLongPress={350}
-            onPress={() => (isOpen.current ? closeSwipe() : onCheckPress(item))}
+            onPress={() => (openDirection.current ? closeSwipe() : onCheckPress(item))}
             onLongPress={() => {
-              if (!isOpen.current && qty > unitCfg.step) {
+              if (!openDirection.current && qty > unitCfg.step) {
                 onPartialPress(item);
               }
             }}
@@ -151,7 +216,7 @@ export default function SwipeableItemRow({
         <TouchableOpacity
           style={styles.itemCenterZone}
           activeOpacity={0.7}
-          onPress={() => (isOpen.current ? closeSwipe() : onEditPress(item))}
+          onPress={() => (openDirection.current ? closeSwipe() : onEditPress(item))}
         >
           {displayImage ? (
             <Image source={{ uri: displayImage }} style={styles.productImage} />
@@ -262,24 +327,35 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     justifyContent: 'center',
   },
+  swipeMoveAction: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: ACTION_WIDTH,
+    backgroundColor: '#2563EB',
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   swipeDeleteAction: {
     position: 'absolute',
     right: 0,
     top: 0,
     bottom: 0,
-    width: 88,
+    width: ACTION_WIDTH,
     backgroundColor: '#EF4444',
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  swipeDeleteTouchable: {
+  swipeActionTouchable: {
     flex: 1,
     width: '100%',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  swipeDeleteText: {
+  swipeActionText: {
     color: '#FFFFFF',
     fontSize: 11,
     fontWeight: 'bold',
@@ -403,4 +479,4 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#64748B',
   },
-}); 
+});

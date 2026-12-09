@@ -31,6 +31,9 @@ export const isBofrostStoreId = (storeId) =>
 export const isBofrostList = (listData) =>
   listData?.listType === 'bofrost' || isBofrostStoreId(listData?.storeId);
 
+export const isClassicList = (listData) =>
+  Boolean(listData) && !isBofrostList(listData);
+
 export const normalizeTagKey = (name) =>
   String(name || '').trim().toLowerCase();
 
@@ -448,4 +451,116 @@ export const updateItemPickedProgressDoc = async (
 
 export const deleteItemDoc = async (activeListId, itemId) => {
   await deleteDoc(doc(db, 'lists', activeListId, 'items', itemId));
+};
+
+export const moveItemToListDoc = async ({
+  sourceListId,
+  targetListId,
+  item,
+}) => {
+  if (!sourceListId || !targetListId || sourceListId === targetListId || !item?.id) {
+    throw new Error('Paramètres de déplacement invalides.');
+  }
+
+  const sourceListRef = doc(db, 'lists', sourceListId);
+  const targetListRef = doc(db, 'lists', targetListId);
+
+  const [sourceListSnap, targetListSnap] = await Promise.all([
+    getDoc(sourceListRef),
+    getDoc(targetListRef),
+  ]);
+
+  if (!sourceListSnap.exists() || !targetListSnap.exists()) {
+    throw new Error('Liste source ou destination introuvable.');
+  }
+
+  const sourceListData = sourceListSnap.data();
+  const targetListData = targetListSnap.data();
+
+  if (isBofrostList(sourceListData) || isBofrostList(targetListData)) {
+    const err = new Error(
+      'Le déplacement d’articles n’est autorisé qu’entre listes classiques.'
+    );
+    err.code = 'BOFROST_MOVE_FORBIDDEN';
+    throw err;
+  }
+
+  const cleanTag = String(item.tag || '').trim();
+  const cleanNote = String(item.note || '').trim();
+  const itemUnit = item.unit || 'p';
+  const unitCfg = getUnitConfig(itemUnit);
+  const itemQty = roundQuantity(item.quantity || unitCfg.min);
+  const itemPicked = roundQuantity(
+    item.pickedQuantity ?? (item.checked ? itemQty : 0)
+  );
+
+  const targetItemsSnap = await getDocs(
+    collection(db, 'lists', targetListId, 'items')
+  );
+
+  const existingDoc = targetItemsSnap.docs.find((d) => {
+    const data = d.data();
+    if (data.checked) return false;
+    if ((data.unit || 'p') !== itemUnit) return false;
+    if (normalizeTagKey(data.tag) !== normalizeTagKey(cleanTag)) return false;
+    if (String(data.note || '').trim() !== cleanNote) return false;
+
+    if (item.barcode && data.barcode) {
+      return String(data.barcode) === String(item.barcode);
+    }
+    return (
+      String(data.name || '').trim().toLowerCase() ===
+      String(item.name || '').trim().toLowerCase()
+    );
+  });
+
+  const batch = writeBatch(db);
+  const sourceItemRef = doc(db, 'lists', sourceListId, 'items', item.id);
+
+  if (existingDoc) {
+    const existingData = existingDoc.data();
+    const existingQty = roundQuantity(existingData.quantity || unitCfg.min);
+    const existingPicked = roundQuantity(existingData.pickedQuantity || 0);
+    const mergedQty = roundQuantity(existingQty + itemQty);
+    const mergedPicked = roundQuantity(
+      Math.min(mergedQty, existingPicked + itemPicked)
+    );
+
+    batch.update(existingDoc.ref, {
+      quantity: mergedQty,
+      pickedQuantity: mergedPicked,
+      checked: mergedPicked >= mergedQty,
+    });
+  } else {
+    const { id: _ignoredId, ...itemFields } = item;
+    const newTargetItemRef = doc(collection(db, 'lists', targetListId, 'items'));
+    batch.set(newTargetItemRef, {
+      ...itemFields,
+      tag: cleanTag,
+      note: cleanNote,
+      unit: itemUnit,
+      quantity: itemQty,
+      pickedQuantity: itemPicked,
+      checked: Boolean(item.checked) || itemPicked >= itemQty,
+      createdAtMs: Date.now(),
+    });
+  }
+
+  batch.delete(sourceItemRef);
+  await batch.commit();
+
+  // Mise à jour non bloquante : un simple membre n'a pas le droit d'écrire sur /lists/{id}
+  if (cleanTag) {
+    const currentTargetTags = Array.isArray(targetListData.tags)
+      ? targetListData.tags
+      : [];
+    const alreadyInTarget = currentTargetTags.some(
+      (tName) => normalizeTagKey(tName) === normalizeTagKey(cleanTag)
+    );
+    if (!alreadyInTarget) {
+      await updateDoc(targetListRef, {
+        tags: arrayUnion(cleanTag),
+      }).catch(() => {});
+    }
+  }
 };

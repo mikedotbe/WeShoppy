@@ -48,6 +48,7 @@ import useFirestoreSync from './src/hooks/useFirestoreSync';
 import {
   isBofrostList,
   isBofrostStoreId,
+  isClassicList,
   normalizeTagKey,
   dedupeTags,
   updateUserDoc,
@@ -68,6 +69,7 @@ import {
   toggleItemCheckedDoc,
   updateItemPickedProgressDoc,
   deleteItemDoc,
+  moveItemToListDoc,
 } from './src/services/listService';
 import SwipeableItemRow from './src/components/SwipeableItemRow';
 import BofrostItemRow from './src/components/BofrostItemRow';
@@ -76,6 +78,7 @@ import BofrostAddModal from './src/components/BofrostAddModal';
 import BofrostProductDetailModal from './src/components/BofrostProductDetailModal';
 import BofrostEditItemModal from './src/components/BofrostEditItemModal';
 import EditItemModal from './src/components/EditItemModal';
+import MoveItemModal from './src/components/MoveItemModal';
 import TagsManagerModal from './src/components/TagsManagerModal';
 import ScannerModal from './src/components/ScannerModal';
 import PickQuantityModal from './src/components/PickQuantityModal';
@@ -162,6 +165,8 @@ export default function App() {
   const [editListColor, setEditListColor] = useState(null);
 
   const [editingItem, setEditingItem] = useState(null);
+  const [itemToMove, setItemToMove] = useState(null);
+  const [movingItem, setMovingItem] = useState(false);
   const [pickProgressItem, setPickProgressItem] = useState(null);
   const [tagsManagerVisible, setTagsManagerVisible] = useState(false);
 
@@ -185,6 +190,18 @@ export default function App() {
       return idxA - idxB;
     });
   }, [lists, listOrder]);
+
+  const eligibleMoveTargetLists = useMemo(
+    () => orderedLists.filter((l) => l.id !== activeListId && isClassicList(l)),
+    [orderedLists, activeListId]
+  );
+
+  const canMoveCurrentListItems =
+    isClassicList(activeList) && eligibleMoveTargetLists.length > 0;
+
+  useEffect(() => {
+    setItemToMove(null);
+  }, [activeListId]);
 
   const handleMoveList = async (listId, direction) => {
     const currentIds = orderedLists.map((l) => l.id);
@@ -777,6 +794,26 @@ export default function App() {
     });
   };
 
+  const handleConfirmMoveItem = async (targetListId) => {
+    if (!itemToMove || !activeListId || movingItem) return;
+    setMovingItem(true);
+    try {
+      await moveItemToListDoc({
+        sourceListId: activeListId,
+        targetListId,
+        item: itemToMove,
+      });
+      setItemToMove(null);
+    } catch (err) {
+      Alert.alert(
+        t(language, 'errorTitle'),
+        err?.message || t(language, 'productReadErrorMsg')
+      );
+    } finally {
+      setMovingItem(false);
+    }
+  };
+
   const handleCreateList = async () => {
     const name = newListName.trim();
     if (!name || !user?.uid) return;
@@ -1142,7 +1179,7 @@ export default function App() {
     setScannerVisible(true);
   };
 
-const handleBarCodeScanned = async ({ data, type }) => {
+  const handleBarCodeScanned = async ({ data, type }) => {
     if (scanned || !activeListId) return;
     setScanned(true);
 
@@ -1644,6 +1681,8 @@ const handleBarCodeScanned = async ({ data, type }) => {
                   item={item}
                   tagColor={getColorForTag((item.tag || '').trim())}
                   language={language}
+                  canMove={canMoveCurrentListItems}
+                  onMove={(it) => setItemToMove(it)}
                   onCheckPress={(it) =>
                     activeListId && toggleItemCheckedDoc(activeListId, it)
                   }
@@ -1834,6 +1873,20 @@ const handleBarCodeScanned = async ({ data, type }) => {
               onSave={handleSaveEditedItem}
             />
           )}
+
+          <MoveItemModal
+            visible={Boolean(itemToMove)}
+            item={itemToMove}
+            lists={orderedLists}
+            activeListId={activeListId}
+            listColors={listColors}
+            moving={movingItem}
+            language={language}
+            onClose={() => {
+              if (!movingItem) setItemToMove(null);
+            }}
+            onSelectTargetList={handleConfirmMoveItem}
+          />
 
           <TagsManagerModal
             visible={tagsManagerVisible}
