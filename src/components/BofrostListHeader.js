@@ -11,15 +11,21 @@ import {
   formatEuroPrice,
 } from '../utils/bofrostTotals';
 import { getBofrostPreset } from '../services/bofrostService';
+import { t } from '../i18n/translations';
 
 export default function BofrostListHeader({
   items = [],
   sitePresetId = 'be-fr',
-  locale = 'fr-BE',
+  language = 'fr',
+  locale = null,
   onPressMissingPrices = null,
   style = null,
 }) {
   const [expanded, setExpanded] = useState(false);
+
+  const resolvedLocale =
+    locale ||
+    (language === 'nl' ? 'nl-BE' : language === 'en' ? 'en-BE' : 'fr-BE');
 
   const preset = useMemo(() => getBofrostPreset(sitePresetId), [sitePresetId]);
   const totals = useMemo(() => computeBofrostTotals(items), [items]);
@@ -32,9 +38,11 @@ export default function BofrostListHeader({
         style={styles.topRow}
       >
         <View style={styles.titleBlock}>
-          <Text style={styles.totalLabel}>Total bofrost*</Text>
+          <Text style={styles.totalLabel}>
+            {t(language, 'bofrostTotalLabel')}
+          </Text>
           <Text style={styles.totalValue}>
-            {formatEuroPrice(totals.totalAmount, locale)}
+            {formatEuroPrice(totals.totalAmount, resolvedLocale)}
           </Text>
         </View>
 
@@ -54,24 +62,34 @@ export default function BofrostListHeader({
       {expanded && (
         <View style={styles.breakdownRow}>
           <View style={styles.metricBox}>
-            <Text style={styles.metricLabel}>Restant</Text>
+            <Text style={styles.metricLabel}>
+              {t(language, 'bofrostRemainingLabel')}
+            </Text>
             <Text style={styles.remainingValue}>
-              {formatEuroPrice(totals.remainingAmount, locale)}
+              {formatEuroPrice(totals.remainingAmount, resolvedLocale)}
             </Text>
             <Text style={styles.piecesSubtext}>
-              {totals.remainingPieces} {totals.remainingPieces === 1 ? 'pièce' : 'pièces'}
+              {totals.remainingPieces}{' '}
+              {totals.remainingPieces === 1
+                ? t(language, 'bofrostPieceSingular')
+                : t(language, 'bofrostPiecePlural')}
             </Text>
           </View>
 
           <View style={styles.divider} />
 
           <View style={styles.metricBox}>
-            <Text style={styles.metricLabel}>Coché</Text>
+            <Text style={styles.metricLabel}>
+              {t(language, 'bofrostCheckedLabel')}
+            </Text>
             <Text style={styles.checkedValue}>
-              {formatEuroPrice(totals.checkedAmount, locale)}
+              {formatEuroPrice(totals.checkedAmount, resolvedLocale)}
             </Text>
             <Text style={styles.piecesSubtext}>
-              {totals.checkedPieces} {totals.checkedPieces === 1 ? 'pièce' : 'pièces'}
+              {totals.checkedPieces}{' '}
+              {totals.checkedPieces === 1
+                ? t(language, 'bofrostPieceSingular')
+                : t(language, 'bofrostPiecePlural')}
             </Text>
           </View>
         </View>
@@ -85,14 +103,18 @@ export default function BofrostListHeader({
           style={styles.warningBanner}
         >
           <Text style={styles.warningText}>
-            {totals.missingPriceCount}{' '}
-            {totals.missingPriceCount === 1
-              ? 'article sans prix'
-              : 'articles sans prix'}{' '}
-            — total partiel
+            {t(
+              language,
+              totals.missingPriceCount === 1
+                ? 'bofrostMissingPriceSingle'
+                : 'bofrostMissingPricePlural',
+              { count: totals.missingPriceCount }
+            )}
           </Text>
           {onPressMissingPrices && (
-            <Text style={styles.warningAction}>Voir</Text>
+            <Text style={styles.warningAction}>
+              {t(language, 'bofrostViewAction')}
+            </Text>
           )}
         </TouchableOpacity>
       )}

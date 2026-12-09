@@ -722,6 +722,32 @@ export default function App() {
     const hasImageProp =
       !activeIsBofrost && Object.prototype.hasOwnProperty.call(payload, 'image');
 
+    const bofrostFieldUpdates = activeIsBofrost
+      ? {
+          bofrostCode: Object.prototype.hasOwnProperty.call(payload, 'bofrostCode')
+            ? payload.bofrostCode
+              ? String(payload.bofrostCode).trim()
+              : null
+            : targetItem?.bofrostCode ?? null,
+          unitPrice: Object.prototype.hasOwnProperty.call(payload, 'unitPrice')
+            ? payload.unitPrice !== null && payload.unitPrice !== undefined
+              ? Number(payload.unitPrice)
+              : null
+            : targetItem?.unitPrice ?? null,
+          formattedPrice: Object.prototype.hasOwnProperty.call(
+            payload,
+            'formattedPrice'
+          )
+            ? payload.formattedPrice || null
+            : targetItem?.formattedPrice ?? null,
+          grammage: Object.prototype.hasOwnProperty.call(payload, 'grammage')
+            ? payload.grammage
+              ? String(payload.grammage).trim()
+              : null
+            : targetItem?.grammage ?? null,
+        }
+      : {};
+
     const updates = {
       name: cleanName,
       quantity: validQty,
@@ -735,6 +761,7 @@ export default function App() {
       tag: canonicalTag,
       note: activeIsBofrost ? '' : String(payload.note ?? targetItem?.note ?? '').trim(),
       ...(hasImageProp ? { image: payload.image } : {}),
+      ...bofrostFieldUpdates,
     };
 
     setEditingItem(null);
@@ -1409,6 +1436,7 @@ export default function App() {
             <BofrostListHeader
               items={filteredItems}
               sitePresetId={activeBofrostPresetId}
+              language={language}
             />
           )}
 
@@ -1432,89 +1460,91 @@ export default function App() {
               onClose={() => setAddPanelOpen(false)}
             />
           )}
-{showSortToggleBar && (
-          <View style={styles.filterBarContainer}>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filterBarContent}
-            >
-              <Ionicons
-                name="filter-outline"
-                size={15}
-                color="#64748B"
-                style={{ marginRight: 4 }}
-              />
-              <TouchableOpacity
-                style={[
-                  styles.filterChip,
-                  tagFilter === '__SELF__'
-                    ? { backgroundColor: selfColor, borderColor: selfColor }
-                    : { borderColor: selfColor, borderWidth: 1.5 },
-                ]}
-                onPress={() => toggleTagFilter('__SELF__')}
+
+          {showSortToggleBar && (
+            <View style={styles.filterBarContainer}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filterBarContent}
               >
-                <View style={styles.filterChipInner}>
-                  {tagFilter !== '__SELF__' && (
-                    <View style={[styles.filterDot, { backgroundColor: selfColor }]} />
-                  )}
-                  <Text
-                    style={[
-                      styles.filterChipText,
-                      tagFilter === '__SELF__' && {
-                        color: getContrastTextColor(selfColor),
-                        fontWeight: '700',
-                      },
-                    ]}
-                  >
-                    {t(language, 'me')} (
-                    {items.filter((i) => !i.tag || !i.tag.trim()).length})
-                  </Text>
-                </View>
-              </TouchableOpacity>
-              {allTags.map((tagName) => {
-                const tKey = normalizeTagKey(tagName);
-                const count = items.filter(
-                  (i) => normalizeTagKey(i.tag) === tKey
-                ).length;
-                const isSelected =
-                  tagFilter &&
-                  tagFilter !== '__SELF__' &&
-                  normalizeTagKey(tagFilter) === tKey;
-                const tColor = getColorForTag(tagName);
-                return (
-                  <TouchableOpacity
-                    key={tKey}
-                    style={[
-                      styles.filterChip,
-                      isSelected
-                        ? { backgroundColor: tColor, borderColor: tColor }
-                        : { borderColor: tColor, borderWidth: 1.5 },
-                    ]}
-                    onPress={() => toggleTagFilter(tagName)}
-                  >
-                    <View style={styles.filterChipInner}>
-                      {!isSelected && (
-                        <View style={[styles.filterDot, { backgroundColor: tColor }]} />
-                      )}
-                      <Text
-                        style={[
-                          styles.filterChipText,
-                          isSelected && {
-                            color: getContrastTextColor(tColor),
-                            fontWeight: '700',
-                          },
-                        ]}
-                      >
-                        {tagName} ({count})
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
- )}
+                <Ionicons
+                  name="filter-outline"
+                  size={15}
+                  color="#64748B"
+                  style={{ marginRight: 4 }}
+                />
+                <TouchableOpacity
+                  style={[
+                    styles.filterChip,
+                    tagFilter === '__SELF__'
+                      ? { backgroundColor: selfColor, borderColor: selfColor }
+                      : { borderColor: selfColor, borderWidth: 1.5 },
+                  ]}
+                  onPress={() => toggleTagFilter('__SELF__')}
+                >
+                  <View style={styles.filterChipInner}>
+                    {tagFilter !== '__SELF__' && (
+                      <View style={[styles.filterDot, { backgroundColor: selfColor }]} />
+                    )}
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        tagFilter === '__SELF__' && {
+                          color: getContrastTextColor(selfColor),
+                          fontWeight: '700',
+                        },
+                      ]}
+                    >
+                      {t(language, 'me')} (
+                      {items.filter((i) => !i.tag || !i.tag.trim()).length})
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+                {allTags.map((tagName) => {
+                  const tKey = normalizeTagKey(tagName);
+                  const count = items.filter(
+                    (i) => normalizeTagKey(i.tag) === tKey
+                  ).length;
+                  const isSelected =
+                    tagFilter &&
+                    tagFilter !== '__SELF__' &&
+                    normalizeTagKey(tagFilter) === tKey;
+                  const tColor = getColorForTag(tagName);
+                  return (
+                    <TouchableOpacity
+                      key={tKey}
+                      style={[
+                        styles.filterChip,
+                        isSelected
+                          ? { backgroundColor: tColor, borderColor: tColor }
+                          : { borderColor: tColor, borderWidth: 1.5 },
+                      ]}
+                      onPress={() => toggleTagFilter(tagName)}
+                    >
+                      <View style={styles.filterChipInner}>
+                        {!isSelected && (
+                          <View style={[styles.filterDot, { backgroundColor: tColor }]} />
+                        )}
+                        <Text
+                          style={[
+                            styles.filterChipText,
+                            isSelected && {
+                              color: getContrastTextColor(tColor),
+                              fontWeight: '700',
+                            },
+                          ]}
+                        >
+                          {tagName} ({count})
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          )}
+
           {showSortToggleBar && (
             <View style={styles.sortToggleBar}>
               <TouchableOpacity
@@ -1569,6 +1599,7 @@ export default function App() {
               activeIsBofrost ? (
                 <BofrostItemRow
                   item={item}
+                  language={language}
                   onToggleChecked={(it) =>
                     activeListId && toggleItemCheckedDoc(activeListId, it)
                   }
@@ -1656,33 +1687,35 @@ export default function App() {
           )}
 
           <View style={[styles.bottomContextBar, { backgroundColor: activeListColor }]}>
-            {activeList?.storeId && (currentListHasCard || !isSharedList || isListAdmin) && (
-              <TouchableOpacity
-                style={[
-                  styles.bottomActionBtn,
-                  currentListHasCard && styles.bottomActionBtnCardActive,
-                ]}
-                onPress={() => {
-                  setWalletTarget(null);
-                  setScannedCardDraft(null);
-                  setLoyaltyModalVisible(true);
-                }}
-              >
-                <Ionicons
-                  name="barcode-outline"
-                  size={20}
-                  color={currentListHasCard ? '#FFFFFF' : '#34D399'}
-                />
-                <Text
+            {activeList?.storeId &&
+              (!activeIsBofrost || (canDebug && debugMode)) &&
+              (currentListHasCard || !isSharedList || isListAdmin) && (
+                <TouchableOpacity
                   style={[
-                    styles.bottomActionText,
-                    currentListHasCard && { color: '#FFFFFF', fontWeight: 'bold' },
+                    styles.bottomActionBtn,
+                    currentListHasCard && styles.bottomActionBtnCardActive,
                   ]}
+                  onPress={() => {
+                    setWalletTarget(null);
+                    setScannedCardDraft(null);
+                    setLoyaltyModalVisible(true);
+                  }}
                 >
-                  {currentListHasCard ? t(language, 'card') : t(language, 'addCard')}
-                </Text>
-              </TouchableOpacity>
-            )}
+                  <Ionicons
+                    name="barcode-outline"
+                    size={20}
+                    color={currentListHasCard ? '#FFFFFF' : '#34D399'}
+                  />
+                  <Text
+                    style={[
+                      styles.bottomActionText,
+                      currentListHasCard && { color: '#FFFFFF', fontWeight: 'bold' },
+                    ]}
+                  >
+                    {currentListHasCard ? t(language, 'card') : t(language, 'addCard')}
+                  </Text>
+                </TouchableOpacity>
+              )}
 
             <TouchableOpacity
               style={styles.bottomActionBtn}
@@ -1706,6 +1739,7 @@ export default function App() {
           <BofrostAddModal
             visible={bofrostAddVisible}
             sitePresetId={activeBofrostPresetId}
+            language={language}
             onClose={() => setBofrostAddVisible(false)}
             onAddProduct={handleAddBofrostProduct}
             onInspectProduct={(prod) => setBofrostDetailItem(prod)}
@@ -1715,6 +1749,7 @@ export default function App() {
             visible={Boolean(bofrostDetailItem)}
             item={bofrostDetailItem}
             sitePresetId={activeBofrostPresetId}
+            language={language}
             onClose={() => setBofrostDetailItem(null)}
             onAddOrIncrement={async (prod) => {
               await handleAddBofrostProduct(prod);
@@ -1754,6 +1789,7 @@ export default function App() {
               categories={safeCategories}
               allTags={allTags}
               tagColors={resolvedTagColors}
+              showTagSort={showSortToggleBar}
               language={language}
               onClose={() => setEditingItem(null)}
               onSave={handleSaveEditedItem}

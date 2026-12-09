@@ -1,4 +1,6 @@
 const DEFAULT_TIMEOUT_MS = 7000;
+const GENERIC_CHROME_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 export const BOFROST_PRESETS = {
   'be-nl': {
@@ -291,7 +293,7 @@ async function fetchWithTimeout(url, timeoutMs = DEFAULT_TIMEOUT_MS) {
       method: 'GET',
       headers: {
         Accept: 'application/json, text/html, */*',
-        'User-Agent': 'WeShoppy/1.0 (Android; contact@weshoppy.app)',
+        'User-Agent': GENERIC_CHROME_USER_AGENT,
       },
       signal: controller.signal,
     });

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   View,
@@ -17,17 +17,38 @@ import { formatEuroPrice } from '../utils/bofrostTotals';
 
 const normalizeTagKey = (name) => String(name || '').trim().toLowerCase();
 
+function parsePriceInput(rawPrice) {
+  const cleaned = String(rawPrice ?? '')
+    .replace(/\s+/g, '')
+    .replace(/€/g, '')
+    .replace(',', '.')
+    .trim();
+  if (!cleaned) return null;
+  const parsed = Number.parseFloat(cleaned);
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  return Math.round(parsed * 100) / 100;
+}
+
 export default function BofrostEditItemModal({
   item = null,
   categories = [],
   allTags = [],
   tagColors = {},
+  showTagSort = true,
   language = 'fr',
+  locale = null,
   onClose,
   onSave,
 }) {
+  const resolvedLocale =
+    locale ||
+    (language === 'nl' ? 'nl-BE' : language === 'en' ? 'en-BE' : 'fr-BE');
+
   const [name, setName] = useState('');
   const [quantity, setQuantity] = useState('1');
+  const [bofrostCode, setBofrostCode] = useState('');
+  const [unitPriceInput, setUnitPriceInput] = useState('');
+  const [grammage, setGrammage] = useState('');
   const [category, setCategory] = useState('Surgelés');
   const [tag, setTag] = useState('');
 
@@ -35,9 +56,34 @@ export default function BofrostEditItemModal({
     if (!item) return;
     setName(item.name || '');
     setQuantity(String(item.quantity ?? 1));
+    setBofrostCode(item.bofrostCode ? String(item.bofrostCode) : '');
+    setUnitPriceInput(
+      item.unitPrice !== null &&
+        item.unitPrice !== undefined &&
+        !Number.isNaN(Number(item.unitPrice))
+        ? String(Number(item.unitPrice)).replace('.', ',')
+        : ''
+    );
+    setGrammage(item.grammage || '');
     setCategory(item.category || 'Surgelés');
     setTag(item.tag || '');
   }, [item]);
+
+  const categoryOptions = useMemo(() => {
+    const base = Array.isArray(categories) ? [...categories] : [];
+    const currentCat = String(item?.category || '').trim();
+    if (
+      currentCat &&
+      !base.some((c) => c.id.toLowerCase() === currentCat.toLowerCase())
+    ) {
+      base.unshift({
+        id: currentCat,
+        customLabel: currentCat,
+        color: '#00417A',
+      });
+    }
+    return base;
+  }, [categories, item?.category]);
 
   if (!item) return null;
 
@@ -49,28 +95,36 @@ export default function BofrostEditItemModal({
     setQuantity(String(next));
   };
 
+  const parsedPrice = parsePriceInput(unitPriceInput);
+
   const handleConfirm = () => {
     const cleanName = String(name || '').trim();
     if (!cleanName) return;
+
+    const cleanCode = String(bofrostCode || '').trim() || null;
+    const cleanGrammage = String(grammage || '').trim() || null;
 
     onSave?.(item.id, {
       name: cleanName,
       quantity: currentQtyNum,
       unit: 'p',
+      bofrostCode: cleanCode,
+      unitPrice: parsedPrice,
+      formattedPrice:
+        parsedPrice !== null
+          ? formatEuroPrice(parsedPrice, resolvedLocale)
+          : null,
+      grammage: cleanGrammage,
       unitWeight: null,
       unitWeightType: null,
       category: category || 'Surgelés',
-      tag: String(tag || '').trim(),
+      tag: showTagSort ? String(tag || '').trim() : item.tag || '',
       note: '',
       comment: null,
     });
   };
 
   const thumbUri = item.image || item.detailImage || null;
-  const hasUnitPrice =
-    item.unitPrice !== null &&
-    item.unitPrice !== undefined &&
-    !Number.isNaN(Number(item.unitPrice));
 
   return (
     <Modal
@@ -82,9 +136,11 @@ export default function BofrostEditItemModal({
       <View style={styles.backdrop}>
         <View style={styles.card}>
           <View style={styles.headerRow}>
-            <Text style={styles.title}>Modifier l&apos;article bofrost*</Text>
-            {item.bofrostCode ? (
-              <Text style={styles.codeBadge}>#{String(item.bofrostCode)}</Text>
+            <Text style={styles.title}>
+              {t(language, 'bofrostEditModalTitle')}
+            </Text>
+            {bofrostCode.trim() ? (
+              <Text style={styles.codeBadge}>#{bofrostCode.trim()}</Text>
             ) : null}
           </View>
 
@@ -107,31 +163,34 @@ export default function BofrostEditItemModal({
 
               <View style={styles.previewMeta}>
                 <Text style={styles.previewHint}>
-                  Photo verrouillée • En pièces (p)
+                  {t(language, 'bofrostLockedPhotoHint')}
                 </Text>
-                {item.grammage ? (
+                {grammage.trim() ? (
                   <Text style={styles.metaLine} numberOfLines={1}>
-                    {item.grammage}
+                    {grammage.trim()}
                   </Text>
                 ) : null}
-                {hasUnitPrice ? (
+                {parsedPrice !== null ? (
                   <Text style={styles.priceLine}>
-                    {formatEuroPrice(Number(item.unitPrice))} / pièce
+                    {formatEuroPrice(parsedPrice, resolvedLocale)}{' '}
+                    {t(language, 'bofrostPerPieceFull')}
                   </Text>
                 ) : null}
               </View>
             </View>
 
-            <Text style={styles.label}>{t(language, 'itemName') || 'Nom'}</Text>
+            <Text style={styles.label}>{t(language, 'itemNameLabel')}</Text>
             <TextInput
               style={styles.input}
               value={name}
               onChangeText={setName}
-              placeholder="Nom de l'article"
+              placeholder={t(language, 'productNamePlaceholder')}
               placeholderTextColor="#94A3B8"
             />
 
-            <Text style={styles.label}>Quantité (pièces)</Text>
+            <Text style={styles.label}>
+              {t(language, 'bofrostQtyPiecesLabel')}
+            </Text>
             <View style={styles.qtyRow}>
               <TouchableOpacity
                 style={styles.qtyStepBtn}
@@ -157,18 +216,61 @@ export default function BofrostEditItemModal({
                 <Ionicons name="add" size={20} color="#0F172A" />
               </TouchableOpacity>
 
-              <Text style={styles.unitFixedText}>pièces (p)</Text>
+              <Text style={styles.unitFixedText}>
+                {t(language, 'bofrostPiecesUnitSuffix')}
+              </Text>
+            </View>
+
+            <View style={styles.twoColRow}>
+              <View style={styles.colHalf}>
+                <Text style={styles.label}>
+                  {t(language, 'bofrostManualCodeLabel')}
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  value={bofrostCode}
+                  onChangeText={setBofrostCode}
+                  placeholder={t(language, 'bofrostManualCodePlaceholder')}
+                  placeholderTextColor="#94A3B8"
+                  keyboardType="number-pad"
+                />
+              </View>
+
+              <View style={styles.colHalf}>
+                <Text style={styles.label}>
+                  {t(language, 'bofrostManualPriceLabel')}
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  value={unitPriceInput}
+                  onChangeText={setUnitPriceInput}
+                  placeholder={t(language, 'bofrostManualPricePlaceholder')}
+                  placeholderTextColor="#94A3B8"
+                  keyboardType="decimal-pad"
+                />
+              </View>
             </View>
 
             <Text style={styles.label}>
-              {t(language, 'category') || 'Catégorie'}
+              {t(language, 'bofrostManualGrammageLabel')}
+            </Text>
+            <TextInput
+              style={styles.input}
+              value={grammage}
+              onChangeText={setGrammage}
+              placeholder={t(language, 'bofrostManualGrammagePlaceholder')}
+              placeholderTextColor="#94A3B8"
+            />
+
+            <Text style={styles.label}>
+              {t(language, 'bofrostCategoryLabel')}
             </Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.chipsRow}
             >
-              {categories.map((cat) => {
+              {categoryOptions.map((cat) => {
                 const active = category === cat.id;
                 return (
                   <TouchableOpacity
@@ -188,16 +290,16 @@ export default function BofrostEditItemModal({
                         active && styles.chipTextActive,
                       ]}
                     >
-                      {getCategoryLabel(cat, language)}
+                      {cat.customLabel || getCategoryLabel(cat, language)}
                     </Text>
                   </TouchableOpacity>
                 );
               })}
             </ScrollView>
 
-            {allTags.length > 0 && (
+            {showTagSort && allTags.length > 0 && (
               <>
-                <Text style={styles.label}>{t(language, 'tag') || 'Tag'}</Text>
+                <Text style={styles.label}>{t(language, 'tagLabel')}</Text>
                 <View style={styles.tagsWrap}>
                   <TouchableOpacity
                     style={[
@@ -212,7 +314,7 @@ export default function BofrostEditItemModal({
                         !tag && styles.chipTextActive,
                       ]}
                     >
-                      {t(language, 'me') || 'Moi'}
+                      {t(language, 'me')}
                     </Text>
                   </TouchableOpacity>
 
@@ -254,12 +356,12 @@ export default function BofrostEditItemModal({
           <View style={styles.actionsRow}>
             <TouchableOpacity style={styles.cancelBtn} onPress={onClose}>
               <Text style={styles.cancelText}>
-                {t(language, 'cancel') || 'Annuler'}
+                {t(language, 'cancel')}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.saveBtn} onPress={handleConfirm}>
               <Text style={styles.saveText}>
-                {t(language, 'save') || 'Enregistrer'}
+                {t(language, 'save')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -365,6 +467,13 @@ const styles = StyleSheet.create({
     height: 46,
     fontSize: 15,
     color: '#0F172A',
+  },
+  twoColRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  colHalf: {
+    flex: 1,
   },
   qtyRow: {
     flexDirection: 'row',

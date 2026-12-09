@@ -69,6 +69,11 @@ export default function ManageListModal({
   const isBofrostLocked = bofrostSelected && itemCount > 0;
   const activePreset = getBofrostPreset(editListSitePresetId);
 
+  const leftLabel =
+    language === 'nl' ? 'Links' : language === 'en' ? 'Left' : 'Gauche';
+  const rightLabel =
+    language === 'nl' ? 'Rechts' : language === 'en' ? 'Right' : 'Droite';
+
   const handleToggleTag = (tagName) => {
     if (!onChangeSelectedTags) return;
     const key = normalizeTagKey(tagName);
@@ -122,12 +127,12 @@ export default function ManageListModal({
     if (!activeListId || clearingItems) return;
 
     Alert.alert(
-      'Vider la liste',
-      `Supprimer les ${itemCount} article(s) de cette liste ? Cela déverrouillera l'enseigne et le site bofrost*.`,
+      t(language, 'bofrostClearListBtn'),
+      t(language, 'bofrostClearListConfirm', { count: itemCount }),
       [
         { text: t(language, 'cancel'), style: 'cancel' },
         {
-          text: 'Vider la liste',
+          text: t(language, 'bofrostClearListBtn'),
           style: 'destructive',
           onPress: async () => {
             try {
@@ -137,7 +142,7 @@ export default function ManageListModal({
             } catch (err) {
               Alert.alert(
                 t(language, 'errorTitle'),
-                err?.message || 'Impossible de vider la liste.'
+                err?.message || t(language, 'bofrostClearListError')
               );
             } finally {
               setClearingItems(false);
@@ -188,7 +193,9 @@ export default function ManageListModal({
 
                 {bofrostSelected && (
                   <View style={styles.bofrostBox}>
-                    <Text style={styles.bofrostLabel}>Site / Langue bofrost*</Text>
+                    <Text style={styles.bofrostLabel}>
+                      {t(language, 'bofrostSiteLangLabel')}
+                    </Text>
                     <View style={styles.presetGrid}>
                       {BOFROST_PRESET_LIST.map((preset) => {
                         const isSelected = preset.id === editListSitePresetId;
@@ -219,10 +226,10 @@ export default function ManageListModal({
                     <View style={styles.tagSortOptionRow}>
                       <View style={styles.tagSortTextCol}>
                         <Text style={styles.tagSortLabel}>
-                          Afficher les tags et le tri par tags
+                          {t(language, 'bofrostShowTagsToggleLabel')}
                         </Text>
                         <Text style={styles.tagSortSub}>
-                          Masqué par défaut sur les listes bofrost*
+                          {t(language, 'bofrostShowTagsToggleSub')}
                         </Text>
                       </View>
                       <Switch
@@ -236,12 +243,18 @@ export default function ManageListModal({
                     {isBofrostLocked && (
                       <View style={styles.lockCard}>
                         <Text style={styles.lockTitle}>
-                          Enseigne et site verrouillés ({itemCount}{' '}
-                          {itemCount === 1 ? 'article' : 'articles'})
+                          {t(
+                            language,
+                            itemCount === 1
+                              ? 'bofrostLockedTitleSingle'
+                              : 'bofrostLockedTitlePlural',
+                            { count: itemCount }
+                          )}
                         </Text>
                         <Text style={styles.lockDesc}>
-                          Catalogue actif : {activePreset.label}. Videz la liste
-                          entièrement pour modifier l&apos;enseigne ou le site.
+                          {t(language, 'bofrostLockedDesc', {
+                            label: activePreset.label,
+                          })}
                         </Text>
                         <TouchableOpacity
                           disabled={clearingItems}
@@ -252,7 +265,7 @@ export default function ManageListModal({
                             <ActivityIndicator size="small" color="#FFFFFF" />
                           ) : (
                             <Text style={styles.clearItemsBtnText}>
-                              Vider la liste
+                              {t(language, 'bofrostClearListBtn')}
                             </Text>
                           )}
                         </TouchableOpacity>
@@ -338,7 +351,7 @@ export default function ManageListModal({
                     color={canMoveLeft ? '#0F172A' : '#94A3B8'}
                   />
                   <Text style={[styles.reorderListText, !canMoveLeft && { color: '#94A3B8' }]}>
-                    Gauche
+                    {leftLabel}
                   </Text>
                 </TouchableOpacity>
 
@@ -352,7 +365,7 @@ export default function ManageListModal({
                   onPress={() => onMoveList(activeListId, 1)}
                 >
                   <Text style={[styles.reorderListText, !canMoveRight && { color: '#94A3B8' }]}>
-                    Droite
+                    {rightLabel}
                   </Text>
                   <Ionicons
                     name="arrow-forward"

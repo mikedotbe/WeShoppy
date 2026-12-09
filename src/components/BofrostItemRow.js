@@ -11,15 +11,21 @@ import {
   formatEuroPrice,
   getBofrostLineTotal,
 } from '../utils/bofrostTotals';
+import { t } from '../i18n/translations';
 
 export default function BofrostItemRow({
   item,
-  locale = 'fr-BE',
+  language = 'fr',
+  locale = null,
   onToggleChecked,
   onChangeQuantity,
   onOpenDetail,
   onDelete,
 }) {
+  const resolvedLocale =
+    locale ||
+    (language === 'nl' ? 'nl-BE' : language === 'en' ? 'en-BE' : 'fr-BE');
+
   const qty = Number(item.quantity) || 1;
   const lineTotal = getBofrostLineTotal(item);
   const isChecked = Boolean(item.checked);
@@ -84,12 +90,13 @@ export default function BofrostItemRow({
             <View style={styles.priceBlock}>
               <Text style={styles.priceText}>
                 {lineTotal !== null
-                  ? formatEuroPrice(lineTotal, locale)
-                  : 'Prix N/A'}
+                  ? formatEuroPrice(lineTotal, resolvedLocale)
+                  : t(language, 'bofrostPriceNA')}
               </Text>
               {qty > 1 && hasUnitPrice && (
                 <Text style={styles.unitPriceText}>
-                  {formatEuroPrice(Number(item.unitPrice), locale)} /p
+                  {formatEuroPrice(Number(item.unitPrice), resolvedLocale)}{' '}
+                  {t(language, 'bofrostPerPieceSuffix')}
                 </Text>
               )}
             </View>

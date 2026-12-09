@@ -9,23 +9,62 @@ import {
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import {
   fetchBofrostProductsByCodes,
   getBofrostPreset,
 } from '../services/bofrostService';
 import { formatEuroPrice } from '../utils/bofrostTotals';
+import { t } from '../i18n/translations';
+
+const DETAIL_FALLBACK_LABELS = {
+  fr: {
+    noImage: 'Aucune image',
+    defaultName: 'Article bofrost*',
+    pricePerPiece: 'Prix par pièce (sachet/boîte)',
+    packaging: 'Conditionnement',
+    labelsAndCerts: 'Labels & certifications',
+    unavailableDetail: 'Fiche détaillée indisponible pour cet article.',
+    loadError: 'Impossible de charger les détails bofrost*.',
+  },
+  nl: {
+    noImage: 'Geen afbeelding',
+    defaultName: 'bofrost*-artikel',
+    pricePerPiece: 'Prijs per stuk (zak/doos)',
+    packaging: 'Verpakking',
+    labelsAndCerts: 'Labels & certificeringen',
+    unavailableDetail: 'Gedetailleerde productfiche niet beschikbaar voor dit artikel.',
+    loadError: 'Kan bofrost*-details niet laden.',
+  },
+  en: {
+    noImage: 'No image',
+    defaultName: 'bofrost* item',
+    pricePerPiece: 'Price per piece (bag/box)',
+    packaging: 'Packaging',
+    labelsAndCerts: 'Labels & certifications',
+    unavailableDetail: 'Detailed product sheet unavailable for this item.',
+    loadError: 'Unable to load bofrost* details.',
+  },
+};
 
 export default function BofrostProductDetailModal({
   visible,
   onClose,
   item = null,
   sitePresetId = 'be-fr',
-  locale = 'fr-BE',
+  language = 'fr',
+  locale = null,
   onAddOrIncrement = null,
 }) {
   const [detailData, setDetailData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
+
+  const resolvedLocale =
+    locale ||
+    (language === 'nl' ? 'nl-BE' : language === 'en' ? 'en-BE' : 'fr-BE');
+
+  const labels = DETAIL_FALLBACK_LABELS[language] || DETAIL_FALLBACK_LABELS.fr;
 
   const code = useMemo(() => {
     const raw = item?.bofrostCode ?? item?.code ?? null;
@@ -59,15 +98,13 @@ export default function BofrostProductDetailModal({
         if (!active) return;
         const product = map?.[code] || null;
         if (!product) {
-          setErrorMsg('Fiche détaillée indisponible pour cet article.');
+          setErrorMsg(labels.unavailableDetail);
         }
         setDetailData(product);
       })
       .catch((err) => {
         if (!active) return;
-        setErrorMsg(
-          err?.message || 'Impossible de charger les détails bofrost*.'
-        );
+        setErrorMsg(err?.message || labels.loadError);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -76,7 +113,7 @@ export default function BofrostProductDetailModal({
     return () => {
       active = false;
     };
-  }, [visible, code, effectivePresetId]);
+  }, [visible, code, effectivePresetId, labels.unavailableDetail, labels.loadError]);
 
   const merged = useMemo(() => {
     const base = item || {};
@@ -85,7 +122,7 @@ export default function BofrostProductDetailModal({
       ...base,
       ...extra,
       bofrostCode: extra.bofrostCode || code,
-      name: extra.name || base.name || 'Article bofrost*',
+      name: extra.name || base.name || labels.defaultName,
       category: extra.category || base.category || 'Surgelés',
       categoryPath: extra.categoryPath || extra.category || base.category || null,
       grammage: extra.grammage || base.grammage || null,
@@ -104,12 +141,12 @@ export default function BofrostProductDetailModal({
       badges: Array.isArray(extra.badges) ? extra.badges : [],
       allergens: Array.isArray(extra.allergens) ? extra.allergens : [],
     };
-  }, [item, detailData, code]);
+  }, [item, detailData, code, labels.defaultName]);
 
   const priceDisplay =
     merged.unitPrice !== null && merged.unitPrice !== undefined
-      ? formatEuroPrice(merged.unitPrice, locale)
-      : merged.formattedPrice || 'Prix non renseigné';
+      ? formatEuroPrice(merged.unitPrice, resolvedLocale)
+      : merged.formattedPrice || t(language, 'bofrostPriceNA');
 
   return (
     <Modal
@@ -124,11 +161,17 @@ export default function BofrostProductDetailModal({
             <View style={styles.headerMeta}>
               <Text style={styles.presetPill}>{preset.label}</Text>
               {merged.bofrostCode && (
-                <Text style={styles.codeBadge}>Code #{merged.bofrostCode}</Text>
+                <Text style={styles.codeBadge}>#{merged.bofrostCode}</Text>
               )}
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <Text style={styles.closeBtnText}>Fermer</Text>
+            <TouchableOpacity
+              onPress={onClose}
+              style={styles.closeBtn}
+              accessibilityRole="button"
+              accessibilityLabel={t(language, 'close')}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="close" size={20} color="#475569" />
             </TouchableOpacity>
           </View>
 
@@ -145,7 +188,7 @@ export default function BofrostProductDetailModal({
               />
             ) : (
               <View style={styles.heroPlaceholder}>
-                <Text style={styles.placeholderText}>Aucune image</Text>
+                <Text style={styles.placeholderText}>{labels.noImage}</Text>
               </View>
             )}
 
@@ -157,7 +200,7 @@ export default function BofrostProductDetailModal({
 
             <View style={styles.priceCard}>
               <View>
-                <Text style={styles.priceLabel}>Prix par pièce (sachet/boîte)</Text>
+                <Text style={styles.priceLabel}>{labels.pricePerPiece}</Text>
                 <Text style={styles.priceValue}>{priceDisplay}</Text>
                 {merged.basePriceText && (
                   <Text style={styles.basePriceText}>{merged.basePriceText}</Text>
@@ -165,7 +208,7 @@ export default function BofrostProductDetailModal({
               </View>
               {merged.grammage && (
                 <View style={styles.grammageBox}>
-                  <Text style={styles.grammageLabel}>Conditionnement</Text>
+                  <Text style={styles.grammageLabel}>{labels.packaging}</Text>
                   <Text style={styles.grammageValue}>{merged.grammage}</Text>
                 </View>
               )}
@@ -175,7 +218,7 @@ export default function BofrostProductDetailModal({
               <View style={styles.statusRow}>
                 <ActivityIndicator size="small" color="#00417A" />
                 <Text style={styles.statusText}>
-                  Chargement des informations détaillées...
+                  {t(language, 'bofrostLoadingDetails')}
                 </Text>
               </View>
             )}
@@ -188,7 +231,7 @@ export default function BofrostProductDetailModal({
 
             {merged.badges.length > 0 && (
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Labels & certifications</Text>
+                <Text style={styles.sectionTitle}>{labels.labelsAndCerts}</Text>
                 <View style={styles.badgesWrap}>
                   {merged.badges.map((badge, idx) => (
                     <View
@@ -213,14 +256,18 @@ export default function BofrostProductDetailModal({
 
             {merged.salesInfo ? (
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Description</Text>
+                <Text style={styles.sectionTitle}>
+                  {t(language, 'bofrostDescriptionLabel')}
+                </Text>
                 <Text style={styles.bodyText}>{merged.salesInfo}</Text>
               </View>
             ) : null}
 
             {merged.allergens.length > 0 && (
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Allergènes</Text>
+                <Text style={styles.sectionTitle}>
+                  {t(language, 'bofrostAllergensLabel')}
+                </Text>
                 <View style={styles.allergensWrap}>
                   {merged.allergens.map((allergen) => (
                     <View key={allergen} style={styles.allergenTag}>
@@ -233,22 +280,37 @@ export default function BofrostProductDetailModal({
 
             {merged.ingredientInfo ? (
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Ingrédients</Text>
+                <Text style={styles.sectionTitle}>
+                  {t(language, 'bofrostIngredientsLabel')}
+                </Text>
                 <Text style={styles.bodyText}>{merged.ingredientInfo}</Text>
               </View>
             ) : null}
 
             {merged.productOriginInfo ? (
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Origine</Text>
+                <Text style={styles.sectionTitle}>
+                  {t(language, 'bofrostOriginLabel')}
+                </Text>
                 <Text style={styles.bodyText}>{merged.productOriginInfo}</Text>
               </View>
             ) : null}
 
             {merged.storageInfo ? (
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Conservation</Text>
+                <Text style={styles.sectionTitle}>
+                  {t(language, 'bofrostStorageLabel')}
+                </Text>
                 <Text style={styles.bodyText}>{merged.storageInfo}</Text>
+              </View>
+            ) : null}
+
+            {merged.salesCompany ? (
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>
+                  {t(language, 'bofrostDistributorLabel')}
+                </Text>
+                <Text style={styles.bodyText}>{merged.salesCompany}</Text>
               </View>
             ) : null}
           </ScrollView>
@@ -260,7 +322,7 @@ export default function BofrostProductDetailModal({
                 style={styles.addBtn}
               >
                 <Text style={styles.addBtnText}>
-                  Ajouter (+1 pièce)
+                  {t(language, 'bofrostAddOneMoreBtn')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -292,11 +354,13 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: '#E2E8F0',
+    gap: 8,
   },
   headerMeta: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flex: 1,
   },
   presetPill: {
     backgroundColor: '#E6F4F1',
@@ -317,13 +381,12 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   closeBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  closeBtnText: {
-    color: '#00417A',
-    fontSize: 14,
-    fontWeight: '700',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   scroll: {
     flex: 1,
