@@ -9,6 +9,7 @@ import {
   ScrollView,
   Alert,
   ActivityIndicator,
+  Switch,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LIST_COLORS, getContrastTextColor } from '../constants/colors';
@@ -41,6 +42,8 @@ export default function ManageListModal({
   itemCount = 0,
   editListSitePresetId = DEFAULT_BOFROST_PRESET,
   onSelectSitePreset,
+  editListShowTagSort = false,
+  onToggleShowTagSort,
   onListCleared,
   availableTags = [],
   selectedTags = [],
@@ -213,6 +216,23 @@ export default function ManageListModal({
                       })}
                     </View>
 
+                    <View style={styles.tagSortOptionRow}>
+                      <View style={styles.tagSortTextCol}>
+                        <Text style={styles.tagSortLabel}>
+                          Afficher les tags et le tri par tags
+                        </Text>
+                        <Text style={styles.tagSortSub}>
+                          Masqué par défaut sur les listes bofrost*
+                        </Text>
+                      </View>
+                      <Switch
+                        value={Boolean(editListShowTagSort)}
+                        onValueChange={(val) => onToggleShowTagSort?.(val)}
+                        trackColor={{ false: '#CBD5E1', true: '#00A878' }}
+                        thumbColor="#FFFFFF"
+                      />
+                    </View>
+
                     {isBofrostLocked && (
                       <View style={styles.lockCard}>
                         <Text style={styles.lockTitle}>
@@ -241,60 +261,64 @@ export default function ManageListModal({
                   </View>
                 )}
 
-                <Text style={styles.tagsSectionLabel}>{t(language, 'listTagsLabel')}</Text>
-                <View style={styles.newTagRow}>
-                  <TextInput
-                    style={styles.newTagInput}
-                    placeholder={t(language, 'newListTagPlaceholder')}
-                    placeholderTextColor="#94A3B8"
-                    value={newTagText}
-                    onChangeText={setNewTagText}
-                    onSubmitEditing={handleAddCustomTag}
-                  />
-                  <TouchableOpacity style={styles.addTagBtn} onPress={handleAddCustomTag}>
-                    <Ionicons name="add" size={18} color="#FFFFFF" />
-                    <Text style={styles.addTagBtnText}>{t(language, 'addTagBtn')}</Text>
-                  </TouchableOpacity>
-                </View>
+                {(!bofrostSelected || Boolean(editListShowTagSort)) && (
+                  <>
+                    <Text style={styles.tagsSectionLabel}>{t(language, 'listTagsLabel')}</Text>
+                    <View style={styles.newTagRow}>
+                      <TextInput
+                        style={styles.newTagInput}
+                        placeholder={t(language, 'newListTagPlaceholder')}
+                        placeholderTextColor="#94A3B8"
+                        value={newTagText}
+                        onChangeText={setNewTagText}
+                        onSubmitEditing={handleAddCustomTag}
+                      />
+                      <TouchableOpacity style={styles.addTagBtn} onPress={handleAddCustomTag}>
+                        <Ionicons name="add" size={18} color="#FFFFFF" />
+                        <Text style={styles.addTagBtnText}>{t(language, 'addTagBtn')}</Text>
+                      </TouchableOpacity>
+                    </View>
 
-                {mergedTagOptions.length > 0 && (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.tagsScroll}
-                    contentContainerStyle={styles.tagsScrollContent}
-                  >
-                    {mergedTagOptions.map((tagName) => {
-                      const isSelected = selectedTags.some(
-                        (tName) => normalizeTagKey(tName) === normalizeTagKey(tagName)
-                      );
-                      const tColor = tagColors?.[tagName] || '#4338CA';
-                      return (
-                        <TouchableOpacity
-                          key={normalizeTagKey(tagName)}
-                          style={[
-                            styles.tagChip,
-                            isSelected
-                              ? { backgroundColor: tColor, borderColor: tColor }
-                              : { borderColor: tColor },
-                          ]}
-                          onPress={() => handleToggleTag(tagName)}
-                        >
-                          <Text
-                            style={[
-                              styles.tagChipText,
-                              isSelected && {
-                                color: getContrastTextColor(tColor),
-                                fontWeight: 'bold',
-                              },
-                            ]}
-                          >
-                            {tagName}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
+                    {mergedTagOptions.length > 0 && (
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        style={styles.tagsScroll}
+                        contentContainerStyle={styles.tagsScrollContent}
+                      >
+                        {mergedTagOptions.map((tagName) => {
+                          const isSelected = selectedTags.some(
+                            (tName) => normalizeTagKey(tName) === normalizeTagKey(tagName)
+                          );
+                          const tColor = tagColors?.[tagName] || '#4338CA';
+                          return (
+                            <TouchableOpacity
+                              key={normalizeTagKey(tagName)}
+                              style={[
+                                styles.tagChip,
+                                isSelected
+                                  ? { backgroundColor: tColor, borderColor: tColor }
+                                  : { borderColor: tColor },
+                              ]}
+                              onPress={() => handleToggleTag(tagName)}
+                            >
+                              <Text
+                                style={[
+                                  styles.tagChipText,
+                                  isSelected && {
+                                    color: getContrastTextColor(tColor),
+                                    fontWeight: 'bold',
+                                  },
+                                ]}
+                              >
+                                {tagName}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </ScrollView>
+                    )}
+                  </>
                 )}
               </>
             ) : (
@@ -465,6 +489,29 @@ const styles = StyleSheet.create({
   },
   presetChipTextActive: {
     color: '#FFFFFF',
+  },
+  tagSortOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    gap: 10,
+  },
+  tagSortTextCol: {
+    flex: 1,
+  },
+  tagSortLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#0F172A',
+  },
+  tagSortSub: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 2,
   },
   lockCard: {
     marginTop: 10,

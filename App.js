@@ -47,6 +47,7 @@ import { t } from './src/i18n/translations';
 import useFirestoreSync from './src/hooks/useFirestoreSync';
 import {
   isBofrostList,
+  isBofrostStoreId,
   normalizeTagKey,
   dedupeTags,
   updateUserDoc,
@@ -156,6 +157,7 @@ export default function App() {
   const [editListSitePresetId, setEditListSitePresetId] = useState(
     DEFAULT_BOFROST_PRESET
   );
+  const [editListShowTagSort, setEditListShowTagSort] = useState(false);
   const [editListTags, setEditListTags] = useState([]);
   const [editListColor, setEditListColor] = useState(null);
 
@@ -167,6 +169,7 @@ export default function App() {
   const activeIsBofrost = isBofrostList(activeList);
   const activeBofrostPresetId =
     activeList?.sitePresetId || DEFAULT_BOFROST_PRESET;
+  const showSortToggleBar = !activeIsBofrost || Boolean(activeList?.showTagSort);
   const isSharedList = (activeList?.memberUids?.length || 1) > 1;
   const isListOwner = Boolean(activeList && activeList.ownerUid === user?.uid);
   const isListAdmin = Boolean(
@@ -385,13 +388,13 @@ export default function App() {
   };
 
   const filteredItems = useMemo(() => {
-    if (!tagFilter) return items;
+    if (!tagFilter || !showSortToggleBar) return items;
     if (tagFilter === '__SELF__') {
       return items.filter((i) => !i.tag || !i.tag.trim());
     }
     const filterKey = normalizeTagKey(tagFilter);
     return items.filter((i) => normalizeTagKey(i.tag) === filterKey);
-  }, [items, tagFilter]);
+  }, [items, tagFilter, showSortToggleBar]);
 
   const checkedCount = filteredItems.filter((i) => i.checked).length;
 
@@ -410,9 +413,10 @@ export default function App() {
     const pendingItems = filteredItems.filter((i) => !isItemCompleted(i));
     const completedItems = filteredItems.filter((i) => isItemCompleted(i));
 
+    const effectiveGroupMode = showSortToggleBar ? groupMode : 'category';
     let resultSections = [];
 
-    if (groupMode === 'tag') {
+    if (effectiveGroupMode === 'tag') {
       const groupsMap = new Map();
       const selfItems = pendingItems.filter((i) => !i.tag || !i.tag.trim());
       if (selfItems.length > 0) {
@@ -442,6 +446,33 @@ export default function App() {
       });
 
       resultSections = Array.from(groupsMap.values());
+    } else if (activeIsBofrost) {
+      const bofrostGroupsMap = new Map();
+      const fallbackLabel = getCategoryLabel('Autres', language) || 'Autres';
+
+      pendingItems.forEach((item) => {
+        const rawCat = String(item.category || '').trim();
+        const isFallback = !rawCat || rawCat.toLowerCase() === 'autres';
+        const groupKey = isFallback ? '__BOFROST_OTHER__' : rawCat;
+
+        if (!bofrostGroupsMap.has(groupKey)) {
+          bofrostGroupsMap.set(groupKey, {
+            id: isFallback ? 'Autres' : `bofrost_cat_${rawCat}`,
+            displayTitle: isFallback ? fallbackLabel : rawCat,
+            icon: isFallback ? 'pricetag-outline' : 'snow-outline',
+            color: isFallback ? '#64748B' : '#00417A',
+            isFallback,
+            data: [],
+          });
+        }
+        bofrostGroupsMap.get(groupKey).data.push(item);
+      });
+
+      resultSections = Array.from(bofrostGroupsMap.values()).sort((a, b) => {
+        if (a.isFallback && !b.isFallback) return 1;
+        if (!a.isFallback && b.isFallback) return -1;
+        return a.displayTitle.localeCompare(b.displayTitle);
+      });
     } else {
       const knownIds = safeCategories.map((c) => c.id);
       const grouped = safeCategories
@@ -479,7 +510,18 @@ export default function App() {
     }
 
     return resultSections;
-  }, [filteredItems, safeCategories, groupMode, tagColors, activeList?.tagColors, language, allTags, selfColor]);
+  }, [
+    filteredItems,
+    safeCategories,
+    groupMode,
+    showSortToggleBar,
+    activeIsBofrost,
+    tagColors,
+    activeList?.tagColors,
+    language,
+    allTags,
+    selfColor,
+  ]);
 
   const saveTagName = async (name, chosenColor = null) => {
     const canonical = await ensureTagInActiveList(name);
@@ -766,6 +808,16 @@ export default function App() {
           tags: dedupeTags(editListTags),
           sitePresetId: editListSitePresetId,
         });
+
+        if (isBofrostStoreId(editListStore)) {
+          await updateDoc(doc(db, 'lists', activeListId), {
+            showTagSort: Boolean(editListShowTagSort),
+          });
+        } else if (activeList?.showTagSort !== undefined) {
+          await updateDoc(doc(db, 'lists', activeListId), {
+            showTagSort: deleteField(),
+          });
+        }
       }
       await savePersonalListColorDoc(user?.uid, activeListId, editListColor);
       setManageListModalVisible(false);
@@ -947,6 +999,7 @@ export default function App() {
       return;
     }
 
+    const apiCategory = String(product.category || '').trim() || 'Autres';
     const authorName = user?.email ? user.email.split('@')[0] : t(language, 'me');
     await addDoc(collection(db, 'lists', activeListId, 'items'), {
       name: String(product.name || '').trim(),
@@ -967,7 +1020,7 @@ export default function App() {
       grammage: product.grammage || null,
       basePriceText: product.basePriceText || null,
       pickedQuantity: 0,
-      category: product.category || 'Surgelés',
+      category: apiCategory,
       categoryPath: product.categoryPath || null,
       tag: canonicalTag,
       note: '',
@@ -1161,6 +1214,7 @@ export default function App() {
     setRenameListInput(activeList.name);
     setEditListStore(activeList.storeId || null);
     setEditListSitePresetId(activeList.sitePresetId || DEFAULT_BOFROST_PRESET);
+    setEditListShowTagSort(Boolean(activeList.showTagSort));
     setEditListTags(dedupeTags(activeList.tags || []));
     setEditListColor(listColors[activeList.id] || null);
     setManageListModalVisible(true);
@@ -1252,7 +1306,7 @@ export default function App() {
               <Text style={[styles.headerSubtitle, { color: activeHeaderSubColor }]}>
                 {filteredItems.filter((i) => !i.checked).length} {t(language, 'remaining')} •{' '}
                 {checkedCount} {t(language, 'picked')}
-                {tagFilter
+                {showSortToggleBar && tagFilter
                   ? ` (${tagFilter === '__SELF__' ? t(language, 'me') : tagFilter})`
                   : ''}
               </Text>
@@ -1299,6 +1353,7 @@ export default function App() {
                       setEditListSitePresetId(
                         item.sitePresetId || DEFAULT_BOFROST_PRESET
                       );
+                      setEditListShowTagSort(Boolean(item.showTagSort));
                       setEditListTags(dedupeTags(item.tags || []));
                       setEditListColor(listColors[item.id] || null);
                       setManageListModalVisible(true);
@@ -1377,7 +1432,7 @@ export default function App() {
               onClose={() => setAddPanelOpen(false)}
             />
           )}
-
+{showSortToggleBar && (
           <View style={styles.filterBarContainer}>
             <ScrollView
               horizontal
@@ -1459,51 +1514,53 @@ export default function App() {
               })}
             </ScrollView>
           </View>
-
-          <View style={styles.sortToggleBar}>
-            <TouchableOpacity
-              style={[
-                styles.sortToggleBtn,
-                groupMode === 'category' && styles.sortToggleBtnActive,
-              ]}
-              onPress={() => setGroupMode('category')}
-            >
-              <Ionicons
-                name="grid-outline"
-                size={15}
-                color={groupMode === 'category' ? '#FFFFFF' : '#475569'}
-              />
-              <Text
+ )}
+          {showSortToggleBar && (
+            <View style={styles.sortToggleBar}>
+              <TouchableOpacity
                 style={[
-                  styles.sortToggleText,
-                  groupMode === 'category' && styles.sortToggleTextActive,
+                  styles.sortToggleBtn,
+                  groupMode === 'category' && styles.sortToggleBtnActive,
                 ]}
+                onPress={() => setGroupMode('category')}
               >
-                {t(language, 'byCategory')}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.sortToggleBtn,
-                groupMode === 'tag' && styles.sortToggleBtnActiveIndigo,
-              ]}
-              onPress={() => setGroupMode('tag')}
-            >
-              <Ionicons
-                name="pricetags-outline"
-                size={15}
-                color={groupMode === 'tag' ? '#FFFFFF' : '#475569'}
-              />
-              <Text
+                <Ionicons
+                  name="grid-outline"
+                  size={15}
+                  color={groupMode === 'category' ? '#FFFFFF' : '#475569'}
+                />
+                <Text
+                  style={[
+                    styles.sortToggleText,
+                    groupMode === 'category' && styles.sortToggleTextActive,
+                  ]}
+                >
+                  {t(language, 'byCategory')}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
                 style={[
-                  styles.sortToggleText,
-                  groupMode === 'tag' && styles.sortToggleTextActive,
+                  styles.sortToggleBtn,
+                  groupMode === 'tag' && styles.sortToggleBtnActiveIndigo,
                 ]}
+                onPress={() => setGroupMode('tag')}
               >
-                {t(language, 'byTag')}
-              </Text>
-            </TouchableOpacity>
-          </View>
+                <Ionicons
+                  name="pricetags-outline"
+                  size={15}
+                  color={groupMode === 'tag' ? '#FFFFFF' : '#475569'}
+                />
+                <Text
+                  style={[
+                    styles.sortToggleText,
+                    groupMode === 'tag' && styles.sortToggleTextActive,
+                  ]}
+                >
+                  {t(language, 'byTag')}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           <SectionList
             sections={sections}
@@ -1767,6 +1824,8 @@ export default function App() {
             itemCount={items.length}
             editListSitePresetId={editListSitePresetId}
             onSelectSitePreset={setEditListSitePresetId}
+            editListShowTagSort={editListShowTagSort}
+            onToggleShowTagSort={setEditListShowTagSort}
             onListCleared={() => setEditListSitePresetId(DEFAULT_BOFROST_PRESET)}
             availableTags={allTags}
             selectedTags={editListTags}

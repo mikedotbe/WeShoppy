@@ -1,10 +1,11 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import {
   computeBofrostTotals,
   formatEuroPrice,
@@ -18,12 +19,18 @@ export default function BofrostListHeader({
   onPressMissingPrices = null,
   style = null,
 }) {
+  const [expanded, setExpanded] = useState(false);
+
   const preset = useMemo(() => getBofrostPreset(sitePresetId), [sitePresetId]);
   const totals = useMemo(() => computeBofrostTotals(items), [items]);
 
   return (
     <View style={[styles.container, style]}>
-      <View style={styles.topRow}>
+      <TouchableOpacity
+        activeOpacity={0.8}
+        onPress={() => setExpanded((prev) => !prev)}
+        style={styles.topRow}
+      >
         <View style={styles.titleBlock}>
           <Text style={styles.totalLabel}>Total bofrost*</Text>
           <Text style={styles.totalValue}>
@@ -31,34 +38,44 @@ export default function BofrostListHeader({
           </Text>
         </View>
 
-        <View style={styles.presetBadge}>
-          <Text style={styles.presetText}>{preset.label}</Text>
+        <View style={styles.rightBlock}>
+          <View style={styles.presetBadge}>
+            <Text style={styles.presetText}>{preset.label}</Text>
+          </View>
+          <Ionicons
+            name={expanded ? 'chevron-up' : 'chevron-down'}
+            size={18}
+            color="#64748B"
+            style={styles.expandIcon}
+          />
         </View>
-      </View>
+      </TouchableOpacity>
 
-      <View style={styles.breakdownRow}>
-        <View style={styles.metricBox}>
-          <Text style={styles.metricLabel}>Restant</Text>
-          <Text style={styles.remainingValue}>
-            {formatEuroPrice(totals.remainingAmount, locale)}
-          </Text>
-          <Text style={styles.piecesSubtext}>
-            {totals.remainingPieces} {totals.remainingPieces === 1 ? 'pièce' : 'pièces'}
-          </Text>
+      {expanded && (
+        <View style={styles.breakdownRow}>
+          <View style={styles.metricBox}>
+            <Text style={styles.metricLabel}>Restant</Text>
+            <Text style={styles.remainingValue}>
+              {formatEuroPrice(totals.remainingAmount, locale)}
+            </Text>
+            <Text style={styles.piecesSubtext}>
+              {totals.remainingPieces} {totals.remainingPieces === 1 ? 'pièce' : 'pièces'}
+            </Text>
+          </View>
+
+          <View style={styles.divider} />
+
+          <View style={styles.metricBox}>
+            <Text style={styles.metricLabel}>Coché</Text>
+            <Text style={styles.checkedValue}>
+              {formatEuroPrice(totals.checkedAmount, locale)}
+            </Text>
+            <Text style={styles.piecesSubtext}>
+              {totals.checkedPieces} {totals.checkedPieces === 1 ? 'pièce' : 'pièces'}
+            </Text>
+          </View>
         </View>
-
-        <View style={styles.divider} />
-
-        <View style={styles.metricBox}>
-          <Text style={styles.metricLabel}>Coché</Text>
-          <Text style={styles.checkedValue}>
-            {formatEuroPrice(totals.checkedAmount, locale)}
-          </Text>
-          <Text style={styles.piecesSubtext}>
-            {totals.checkedPieces} {totals.checkedPieces === 1 ? 'pièce' : 'pièces'}
-          </Text>
-        </View>
-      </View>
+      )}
 
       {totals.missingPriceCount > 0 && (
         <TouchableOpacity
@@ -100,13 +117,19 @@ const styles = StyleSheet.create({
   },
   topRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'stretch',
     justifyContent: 'space-between',
-    marginBottom: 12,
   },
   titleBlock: {
     flex: 1,
     paddingRight: 8,
+  },
+  rightBlock: {
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+  },
+  expandIcon: {
+    marginTop: 6,
   },
   totalLabel: {
     fontSize: 12,
@@ -135,6 +158,7 @@ const styles = StyleSheet.create({
     color: '#007A57',
   },
   breakdownRow: {
+    marginTop: 12,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#F8FAFC',
