@@ -1,3 +1,5 @@
+import { lookupCollectAndGoBarcodeWithDebug } from './collectAndGoService';
+
 const MEALDB_BASE = 'https://www.themealdb.com/images/ingredients';
 
 const OFF_ENDPOINTS = [
@@ -718,6 +720,46 @@ export async function lookupBarcode(barcode, lang = 'en') {
     nl: 'Onbekend merk',
   };
 
+  // 1. Recherche prioritaire via Collect & Go (Belgique)
+  let cgRes = null;
+  let cgDebug = 'Aucune réponse Collect & Go';
+
+  try {
+    cgRes = await lookupCollectAndGoBarcodeWithDebug(cleanCode, lang);
+    cgDebug = cgRes?.debugReason || cgDebug;
+  } catch (err) {
+    cgDebug = `Exception Collect & Go : ${err?.message || String(err)}`;
+  }
+
+  if (cgRes?.product?.name) {
+    const cgProduct = cgRes.product;
+    const cleanName = cgProduct.name.trim();
+    const rawProduct = cgProduct.netWeight
+      ? {
+          product_quantity: cgProduct.netWeight.amount,
+          product_quantity_unit: cgProduct.netWeight.unit,
+          quantity: cgProduct.content || '',
+        }
+      : cgProduct.content
+      ? { quantity: cgProduct.content }
+      : null;
+
+    return {
+      name: cleanName,
+      brand:
+        (cgProduct.brand || '').trim() ||
+        unknownBrandFallback[lang] ||
+        unknownBrandFallback.en,
+      image: cgProduct.image || getGenericImageUrl(cleanName) || null,
+      categoriesTags: [],
+      source: 'collectandgo',
+      price: cgProduct.price ?? null,
+      collectAndGoDebug: cgDebug,
+      rawProduct,
+    };
+  }
+
+  // 2. Fallback sur les bases Open Food / Beauty / Products Facts
   for (const baseUrl of OFF_ENDPOINTS) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
@@ -759,6 +801,8 @@ export async function lookupBarcode(barcode, lang = 'en') {
           unknownBrandFallback.en,
         image: p.image_front_small_url || p.image_small_url || p.image_url || null,
         categoriesTags: Array.isArray(p.categories_tags) ? p.categories_tags : [],
+        source: 'openfoodfacts',
+        collectAndGoDebug: cgDebug,
         rawProduct: p,
       };
     } catch (err) {
@@ -766,5 +810,8 @@ export async function lookupBarcode(barcode, lang = 'en') {
     }
   }
 
-  return null;
+  return {
+    notFound: true,
+    collectAndGoDebug: cgDebug,
+  };
 }

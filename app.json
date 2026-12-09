@@ -35,7 +35,8 @@
           "iosUrlScheme": "com.googleusercontent.apps.1027420491627-in2af2f6ks03oc9bmjuq4jmjddlkdmj5"
         }
       ],
-      "expo-font"
+      "expo-font",
+      "expo-status-bar"
     ],
     "extra": {
       "eas": {

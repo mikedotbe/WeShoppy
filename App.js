@@ -1142,7 +1142,7 @@ export default function App() {
     setScannerVisible(true);
   };
 
-  const handleBarCodeScanned = async ({ data, type }) => {
+const handleBarCodeScanned = async ({ data, type }) => {
     if (scanned || !activeListId) return;
     setScanned(true);
 
@@ -1155,6 +1155,7 @@ export default function App() {
 
     setLoadingProduct(true);
     const trimmedNote = newItemNoteInput.trim();
+    const debugActive = Boolean(canDebug && debugMode);
 
     try {
       let listBarcodePref = null;
@@ -1168,6 +1169,9 @@ export default function App() {
       } catch (err) {}
 
       const found = await lookupBarcode(data, language);
+      const resolvedSource = listBarcodePref
+        ? 'preference'
+        : found?.source || 'unknown';
 
       if (listBarcodePref || (found && found.name)) {
         const productName = listBarcodePref?.name || found.name;
@@ -1204,6 +1208,7 @@ export default function App() {
             brand: found?.brand || t(language, 'unknownBrand'),
             image: found?.image || null,
             barcode: data,
+            source: resolvedSource,
             quantity: 1,
             unit: 'p',
             unitWeight: netWeight?.amount || null,
@@ -1217,11 +1222,34 @@ export default function App() {
           });
         }
         setNewItemNoteInput('');
-        setScannerVisible(false);
+
+        if (debugActive) {
+          const sourceLabel = listBarcodePref
+            ? `Préférence liste (API : ${found?.source || 'aucune'})`
+            : found?.source || 'inconnue';
+          const priceLine =
+            found?.price !== null && found?.price !== undefined
+              ? `\nPrix C&G : ${found.price} €`
+              : '';
+
+          Alert.alert(
+            `Debug Scan — ${sourceLabel}`,
+            `Code : ${data}\nArticle : ${productName}${priceLine}\n\nDiagnostic Collect & Go :\n${found?.collectAndGoDebug || 'N/A'}`,
+            [{ text: t(language, 'ok'), onPress: () => setScannerVisible(false) }]
+          );
+        } else {
+          setScannerVisible(false);
+        }
       } else {
+        const baseUnknownMsg = t(language, 'unknownProductMsg', { barcode: data });
+        const fullUnknownMsg =
+          debugActive && found?.collectAndGoDebug
+            ? `${baseUnknownMsg}\n\n[Debug Collect & Go]\n${found.collectAndGoDebug}`
+            : baseUnknownMsg;
+
         Alert.alert(
           t(language, 'unknownProductTitle'),
-          t(language, 'unknownProductMsg', { barcode: data }),
+          fullUnknownMsg,
           [{ text: t(language, 'ok'), onPress: () => setScannerVisible(false) }]
         );
       }
