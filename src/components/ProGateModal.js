@@ -31,7 +31,7 @@ export default function ProGateModal({
   const benefits = [
     t(language, 'proBenefitUnlimitedLists'),
     t(language, 'proBenefitSharedCards'),
-    t(language, 'proBenefitSmartUnits'),
+ //   t(language, 'proBenefitSmartUnits'),
     t(language, 'proBenefitBofrost'),
   ];
 

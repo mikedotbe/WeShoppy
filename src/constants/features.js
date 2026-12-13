@@ -13,7 +13,7 @@ export const FEATURES = {
 };
 
 export const FREE_LIMITS = {
-  maxLists: 2,
+  maxLists: 3,
   maxLoyaltyCards: 3,
   maxCustomTags: 5,
 };

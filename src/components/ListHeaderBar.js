@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -10,6 +10,50 @@ import { Ionicons } from '@expo/vector-icons';
 import { getContrastTextColor } from '../constants/colors';
 import { t } from '../i18n/translations';
 import StoreLogo from './StoreLogo';
+
+const DELIVERY_LABELS = {
+  fr: {
+    setShort: 'Passage',
+    today: "Aujourd'hui",
+    tomorrow: 'Demain',
+    inDays: (d) => `Dans ${d} j.`,
+    overdue: 'Date passée',
+  },
+  nl: {
+    setShort: 'Levering',
+    today: 'Vandaag',
+    tomorrow: 'Morgen',
+    inDays: (d) => `Over ${d} d.`,
+    overdue: 'Datum voorbij',
+  },
+  en: {
+    setShort: 'Delivery',
+    today: 'Today',
+    tomorrow: 'Tomorrow',
+    inDays: (d) => `In ${d} d.`,
+    overdue: 'Past date',
+  },
+};
+
+function parseIsoDateLocal(isoStr) {
+  if (!isoStr || typeof isoStr !== 'string') return null;
+  const parts = isoStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+  return new Date(parts[0], parts[1] - 1, parts[2]);
+}
+
+function getDaysDiffFromToday(targetDate) {
+  const now = new Date();
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const targetMidnight = new Date(
+    targetDate.getFullYear(),
+    targetDate.getMonth(),
+    targetDate.getDate()
+  );
+  return Math.round(
+    (targetMidnight.getTime() - todayMidnight.getTime()) / 86400000
+  );
+}
 
 export default function ListHeaderBar({
   activeList,
@@ -23,6 +67,10 @@ export default function ListHeaderBar({
   remainingCount = 0,
   checkedCount = 0,
   activeFilterLabel = null,
+  showBofrostDelivery = undefined,
+  nextDeliveryDate = undefined,
+  canEditDeliveryDate = undefined,
+  onPressDeliveryDate = null,
   language = 'fr',
   onSelectList,
   onLongPressList,
@@ -31,12 +79,91 @@ export default function ListHeaderBar({
   onOpenNewList,
 }) {
   const headerTextColor = getContrastTextColor(activeListColor);
-  const headerSubColor =
-    headerTextColor === '#FFFFFF'
-      ? 'rgba(255, 255, 255, 0.75)'
-      : 'rgba(15, 23, 42, 0.72)';
+  const isLightHeader = headerTextColor !== '#FFFFFF';
+  const headerSubColor = isLightHeader
+    ? 'rgba(15, 23, 42, 0.72)'
+    : 'rgba(255, 255, 255, 0.75)';
+
+  const isBofrostList =
+    showBofrostDelivery !== undefined
+      ? Boolean(showBofrostDelivery)
+      : activeList?.storeId === 'bofrost';
+
+  const resolvedDeliveryDate =
+    nextDeliveryDate !== undefined
+      ? nextDeliveryDate
+      : activeList?.nextDeliveryDate || null;
+
+  const canEditDate =
+    canEditDeliveryDate !== undefined
+      ? Boolean(canEditDeliveryDate)
+      : Boolean(isListAdmin);
+
+  const interactiveDate = Boolean(canEditDate && onPressDeliveryDate);
+
+  const resolvedLocale =
+    language === 'nl' ? 'nl-BE' : language === 'en' ? 'en-BE' : 'fr-BE';
+  const deliveryCopy = DELIVERY_LABELS[language] || DELIVERY_LABELS.fr;
+
+  const deliveryDisplay = useMemo(() => {
+    if (!isBofrostList) return null;
+    const parsed = parseIsoDateLocal(resolvedDeliveryDate);
+    if (!parsed) return null;
+
+    const diffDays = getDaysDiffFromToday(parsed);
+    const shortDate = parsed.toLocaleDateString(resolvedLocale, {
+      day: 'numeric',
+      month: 'short',
+    });
+
+    let countdownLabel = deliveryCopy.inDays(diffDays);
+    let tone = 'upcoming';
+
+    if (diffDays === 0) {
+      countdownLabel = deliveryCopy.today;
+      tone = 'imminent';
+    } else if (diffDays === 1) {
+      countdownLabel = deliveryCopy.tomorrow;
+      tone = 'imminent';
+    } else if (diffDays < 0) {
+      countdownLabel = deliveryCopy.overdue;
+      tone = 'overdue';
+    }
+
+    return {
+      shortDate,
+      countdownLabel,
+      tone,
+    };
+  }, [isBofrostList, resolvedDeliveryDate, resolvedLocale, deliveryCopy]);
+
+  const showDeliveryPill =
+    isBofrostList && Boolean(deliveryDisplay || interactiveDate);
 
   const getColorForList = (listId) => (listId && listColors[listId]) || '#0F172A';
+
+  const pillContainerToneStyle =
+    deliveryDisplay?.tone === 'imminent'
+      ? styles.deliveryPillImminent
+      : deliveryDisplay?.tone === 'overdue'
+      ? styles.deliveryPillOverdue
+      : isLightHeader
+      ? styles.deliveryPillOnLight
+      : styles.deliveryPillOnDark;
+
+  const pillPrimaryTextColor =
+    deliveryDisplay?.tone === 'imminent'
+      ? '#FFFFFF'
+      : deliveryDisplay?.tone === 'overdue'
+      ? '#92400E'
+      : headerTextColor;
+
+  const pillSubTextColor =
+    deliveryDisplay?.tone === 'imminent'
+      ? 'rgba(255, 255, 255, 0.9)'
+      : deliveryDisplay?.tone === 'overdue'
+      ? '#B45309'
+      : headerSubColor;
 
   return (
     <>
@@ -64,12 +191,85 @@ export default function ListHeaderBar({
               <Ionicons name="pencil" size={16} color={headerSubColor} />
             )}
           </View>
-          <Text style={[styles.headerSubtitle, { color: headerSubColor }]}>
+          <Text
+            style={[styles.headerSubtitle, { color: headerSubColor }]}
+            numberOfLines={1}
+          >
             {remainingCount} {t(language, 'remaining')} • {checkedCount}{' '}
             {t(language, 'picked')}
             {activeFilterLabel ? ` (${activeFilterLabel})` : ''}
           </Text>
         </TouchableOpacity>
+
+        {showDeliveryPill && (
+          <TouchableOpacity
+            activeOpacity={interactiveDate ? 0.75 : 1}
+            disabled={!interactiveDate}
+            onPress={onPressDeliveryDate}
+            style={[
+              styles.deliveryPill,
+              pillContainerToneStyle,
+              !deliveryDisplay && styles.deliveryPillEmpty,
+            ]}
+          >
+            {deliveryDisplay ? (
+              <>
+                <View style={styles.deliveryPillTopRow}>
+                  <Ionicons
+                    name="calendar-outline"
+                    size={13}
+                    color={pillPrimaryTextColor}
+                  />
+                  <Text
+                    style={[
+                      styles.deliveryPillDateText,
+                      { color: pillPrimaryTextColor },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {deliveryDisplay.shortDate}
+                  </Text>
+                </View>
+                <View style={styles.deliveryPillBottomRow}>
+                  <Text
+                    style={[
+                      styles.deliveryPillCountdownText,
+                      { color: pillSubTextColor },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {deliveryDisplay.countdownLabel}
+                  </Text>
+                  {interactiveDate && (
+                    <Ionicons
+                      name="pencil"
+                      size={10}
+                      color={pillSubTextColor}
+                    />
+                  )}
+                </View>
+              </>
+            ) : (
+              <View style={styles.deliveryPillTopRow}>
+                <Ionicons
+                  name="calendar-outline"
+                  size={14}
+                  color={headerTextColor}
+                />
+                <Text
+                  style={[
+                    styles.deliveryPillPromptText,
+                    { color: headerTextColor },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {deliveryCopy.setShort}
+                </Text>
+                <Ionicons name="add" size={13} color={headerSubColor} />
+              </View>
+            )}
+          </TouchableOpacity>
+        )}
 
         <TouchableOpacity
           style={[
@@ -162,7 +362,7 @@ const styles = StyleSheet.create({
   },
   headerTitleBlock: {
     flex: 1,
-    paddingRight: 10,
+    paddingRight: 8,
   },
   headerTitleRow: {
     flexDirection: 'row',
@@ -179,6 +379,58 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#94A3B8',
     marginTop: 2,
+  },
+  deliveryPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+    marginRight: 8,
+    maxWidth: 118,
+    justifyContent: 'center',
+    borderWidth: 1,
+  },
+  deliveryPillOnDark: {
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+  },
+  deliveryPillOnLight: {
+    backgroundColor: 'rgba(15, 23, 42, 0.08)',
+    borderColor: 'rgba(15, 23, 42, 0.18)',
+  },
+  deliveryPillImminent: {
+    backgroundColor: '#00A878',
+    borderColor: '#34D399',
+  },
+  deliveryPillOverdue: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#F59E0B',
+  },
+  deliveryPillEmpty: {
+    borderStyle: 'dashed',
+  },
+  deliveryPillTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  deliveryPillBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 1,
+  },
+  deliveryPillDateText: {
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'capitalize',
+  },
+  deliveryPillCountdownText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  deliveryPillPromptText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   iconHeaderBtn: {
     backgroundColor: '#1E293B',

@@ -1,6 +1,7 @@
 import {
   syncScopedNotifications,
   scheduleTestNotification,
+  scheduleLocalNotification,
 } from './notificationService';
 
 const DEFAULT_TIMEOUT_MS = 7000;
@@ -580,6 +581,52 @@ function computeBofrostEveReminderDate(isoDateStr) {
     0
   );
   return sameDayMorning.getTime() > Date.now() ? sameDayMorning : null;
+}
+
+/**
+ * Programme en debug la vraie notification de livraison (`bofrost-delivery-<listId>`)
+ * à une heure précise (`HH:MM`) pour tester l'horloge système et la navigation au tap.
+ */
+export async function scheduleBofrostTestAtTime(
+  list,
+  language = 'fr',
+  timeStr = '18:00',
+  targetDateIso = null
+) {
+  if (!list?.id) return false;
+
+  const normalized = (timeStr || '').trim().replace(/[hH]/g, ':');
+  const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(normalized);
+  if (!match) return false;
+
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+
+  let triggerDate = new Date();
+  if (targetDateIso && /^\d{4}-\d{2}-\d{2}$/.test(targetDateIso)) {
+    const [y, m, d] = targetDateIso.split('-').map(Number);
+    triggerDate = new Date(y, m - 1, d, hours, minutes, 0, 0);
+  } else {
+    triggerDate.setHours(hours, minutes, 0, 0);
+  }
+
+  if (triggerDate.getTime() <= Date.now()) return false;
+
+  const copy = BOFROST_REMINDER_COPY[language] || BOFROST_REMINDER_COPY.fr;
+  const formattedTime = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+
+  return scheduleLocalNotification({
+    id: `${BOFROST_REMINDER_PREFIX}${list.id}`,
+    title: copy.title,
+    body: `[Test ${formattedTime}] ${copy.body(list.name || 'bofrost*')}`,
+    triggerDate,
+    channelId: BOFROST_CHANNEL_ID,
+    channelName: copy.channelName,
+    data: {
+      feature: 'bofrost',
+      listId: list.id,
+    },
+  });
 }
 
 /**

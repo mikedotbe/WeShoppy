@@ -4,6 +4,7 @@ import {
   View,
   Text,
   TouchableOpacity,
+  TextInput,
   StyleSheet,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -26,6 +27,13 @@ function addDays(baseDate, days) {
   const copy = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
   copy.setDate(copy.getDate() + days);
   return copy;
+}
+
+function getDefaultTestTime() {
+  const d = new Date(Date.now() + 2 * 60 * 1000);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
 }
 
 const LABELS = {
@@ -70,12 +78,14 @@ export default function BofrostDeliveryDateModal({
   language = 'fr',
   debugMode = false,
   onTestNotification = null,
+  onScheduleAtTime = null,
   onInspectScheduled = null,
   onClose,
   onSaveDate,
 }) {
   const copy = LABELS[language] || LABELS.fr;
   const [selectedIso, setSelectedIso] = useState(currentDateIso);
+  const [debugTimeInput, setDebugTimeInput] = useState(getDefaultTestTime);
   const [viewMonth, setViewMonth] = useState(() => {
     const initial = parseIsoDate(currentDateIso) || new Date();
     return new Date(initial.getFullYear(), initial.getMonth(), 1);
@@ -84,6 +94,7 @@ export default function BofrostDeliveryDateModal({
   useEffect(() => {
     if (visible) {
       setSelectedIso(currentDateIso || null);
+      setDebugTimeInput(getDefaultTestTime());
       const base = parseIsoDate(currentDateIso) || new Date();
       setViewMonth(new Date(base.getFullYear(), base.getMonth(), 1));
     }
@@ -230,26 +241,56 @@ export default function BofrostDeliveryDateModal({
             </TouchableOpacity>
           )}
 
-          {debugMode && (onTestNotification || onInspectScheduled) && (
-            <View style={styles.debugRow}>
-              {onTestNotification && (
-                <TouchableOpacity
-                  style={styles.debugBtn}
-                  onPress={onTestNotification}
-                >
-                  <Ionicons name="notifications-outline" size={14} color="#00417A" />
-                  <Text style={styles.debugBtnText}>Tester (5 s)</Text>
-                </TouchableOpacity>
-              )}
+          {debugMode && (onTestNotification || onScheduleAtTime || onInspectScheduled) && (
+            <View style={styles.debugBox}>
+              <View style={styles.debugRow}>
+                {onTestNotification && (
+                  <TouchableOpacity
+                    style={styles.debugBtn}
+                    onPress={onTestNotification}
+                  >
+                    <Ionicons name="notifications-outline" size={14} color="#00417A" />
+                    <Text style={styles.debugBtnText}>Tester (5 s)</Text>
+                  </TouchableOpacity>
+                )}
 
-              {onInspectScheduled && (
-                <TouchableOpacity
-                  style={styles.debugBtn}
-                  onPress={onInspectScheduled}
-                >
-                  <Ionicons name="list-outline" size={14} color="#00417A" />
-                  <Text style={styles.debugBtnText}>Programmées</Text>
-                </TouchableOpacity>
+                {onInspectScheduled && (
+                  <TouchableOpacity
+                    style={styles.debugBtn}
+                    onPress={onInspectScheduled}
+                  >
+                    <Ionicons name="list-outline" size={14} color="#00417A" />
+                    <Text style={styles.debugBtnText}>Programmées</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {onScheduleAtTime && (
+                <View style={styles.debugTimeRow}>
+                  <TextInput
+                    value={debugTimeInput}
+                    onChangeText={setDebugTimeInput}
+                    placeholder="18:00"
+                    keyboardType="numbers-and-punctuation"
+                    maxLength={5}
+                    style={styles.debugTimeInput}
+                  />
+                  <TouchableOpacity
+                    style={styles.debugSmallBtn}
+                    onPress={() => setDebugTimeInput(getDefaultTestTime())}
+                  >
+                    <Text style={styles.debugSmallBtnText}>+2 min</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.debugPrimaryBtn}
+                    onPress={() => onScheduleAtTime(debugTimeInput, selectedIso)}
+                  >
+                    <Ionicons name="alarm-outline" size={14} color="#FFFFFF" />
+                    <Text style={styles.debugPrimaryBtnText}>
+                      À {debugTimeInput || '--:--'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               )}
             </View>
           )}
@@ -405,10 +446,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#DC2626',
   },
+  debugBox: {
+    marginTop: 10,
+    gap: 8,
+  },
   debugRow: {
     flexDirection: 'row',
     gap: 8,
-    marginTop: 10,
   },
   debugBtn: {
     flex: 1,
@@ -426,6 +470,51 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: '#00417A',
+  },
+  debugTimeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  debugTimeInput: {
+    width: 68,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    textAlign: 'center',
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+    backgroundColor: '#F8FAFC',
+  },
+  debugSmallBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+    backgroundColor: '#E2E8F0',
+  },
+  debugSmallBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  debugPrimaryBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: '#00417A',
+  },
+  debugPrimaryBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   footer: {
     flexDirection: 'row',

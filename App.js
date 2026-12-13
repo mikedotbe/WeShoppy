@@ -20,6 +20,7 @@ import {
   DEFAULT_BOFROST_PRESET,
   syncBofrostDeliveryReminders,
   triggerBofrostTestReminder,
+  scheduleBofrostTestAtTime,
 } from './src/services/bofrostService';
 import {
   subscribeNotificationTaps,
@@ -430,6 +431,12 @@ export default function App() {
             remainingCount={remainingCount}
             checkedCount={checkedCount}
             activeFilterLabel={activeFilterLabel}
+            showBofrostDelivery={activeIsBofrost}
+            nextDeliveryDate={activeList?.nextDeliveryDate || null}
+            canEditDeliveryDate={isListAdmin}
+            onPressDeliveryDate={() => {
+              if (isListAdmin) setBofrostDateModalVisible(true);
+            }}
             language={language}
             onSelectList={setActiveListId}
             onLongPressList={(listItem) => {
@@ -446,11 +453,6 @@ export default function App() {
               items={filteredItems}
               sitePresetId={activeBofrostPresetId}
               language={language}
-              nextDeliveryDate={activeList?.nextDeliveryDate || null}
-              canEditDate={isListAdmin}
-              onPressDeliveryDate={() => {
-                if (isListAdmin) setBofrostDateModalVisible(true);
-              }}
             />
           )}
 
@@ -611,6 +613,25 @@ export default function App() {
                 Alert.alert(
                   'Debug Notif',
                   'Permission refusée ou environnement non supporté.'
+                );
+              }
+            }}
+            onScheduleAtTime={async (timeStr, targetIso) => {
+              const ok = await scheduleBofrostTestAtTime(
+                activeList,
+                language,
+                timeStr,
+                targetIso
+              );
+              if (ok) {
+                Alert.alert(
+                  'Debug Notif',
+                  `Rappel programmé à ${timeStr}${targetIso ? ` (${targetIso})` : " (aujourd'hui)"}.`
+                );
+              } else {
+                Alert.alert(
+                  'Debug Notif',
+                  'Heure invalide (format HH:MM), déjà passée, ou permission refusée.'
                 );
               }
             }}
