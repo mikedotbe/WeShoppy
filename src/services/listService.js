@@ -16,7 +16,9 @@ import {
   where,
 } from 'firebase/firestore';
 import { db } from '../../firebaseConfig';
+import { DEFAULT_CATEGORIES, getCategoryLabel } from '../constants/categories';
 import { getUnitConfig, roundQuantity } from '../constants/units';
+import { t } from '../i18n/translations';
 import {
   detectCategory,
   fetchGenericProductImage,
@@ -329,7 +331,7 @@ export const resolveCategoryWithMemoryDoc = async (
       if (prefSnap.exists()) {
         return prefSnap.data().category;
       }
-    } catch (err) {}
+    } catch {}
   }
   return detectCategory(productName, categories, apiTags);
 };
@@ -347,7 +349,6 @@ export const saveEditedItemDoc = async ({
   const finalUpdates = { ...updates };
 
   if (isBofrost) {
-    // Photo non éditable et commentaires désactivés sur une liste bofrost
     delete finalUpdates.image;
     delete finalUpdates.detailImage;
     finalUpdates.comment = null;
@@ -399,7 +400,7 @@ export const saveEditedItemDoc = async ({
         });
       }
     }
-  } catch (err) {}
+  } catch {}
 };
 
 export const changeItemQuantityDoc = async (activeListId, item, direction) => {
@@ -549,7 +550,6 @@ export const moveItemToListDoc = async ({
   batch.delete(sourceItemRef);
   await batch.commit();
 
-  // Mise à jour non bloquante : un simple membre n'a pas le droit d'écrire sur /lists/{id}
   if (cleanTag) {
     const currentTargetTags = Array.isArray(targetListData.tags)
       ? targetListData.tags
@@ -564,3 +564,127 @@ export const moveItemToListDoc = async ({
     }
   }
 };
+
+export function buildListSections({
+  filteredItems = [],
+  categories = [],
+  groupMode = 'category',
+  showSortToggleBar = true,
+  activeIsBofrost = false,
+  selfColor = '#0F172A',
+  language = 'fr',
+  resolveCanonicalTag,
+  getColorForTag,
+}) {
+  const isItemCompleted = (item) => {
+    const qty = item.quantity || 1;
+    const picked = item.pickedQuantity ?? (item.checked ? qty : 0);
+    return Boolean(item.checked || picked >= qty);
+  };
+
+  const pendingItems = filteredItems.filter((i) => !isItemCompleted(i));
+  const completedItems = filteredItems.filter((i) => isItemCompleted(i));
+  const safeCategories = Array.isArray(categories)
+    ? categories
+    : DEFAULT_CATEGORIES || [];
+
+  const effectiveGroupMode = showSortToggleBar ? groupMode : 'category';
+  let resultSections = [];
+
+  if (effectiveGroupMode === 'tag') {
+    const groupsMap = new Map();
+    const selfItems = pendingItems.filter((i) => !i.tag || !i.tag.trim());
+    if (selfItems.length > 0) {
+      groupsMap.set('__SELF_GROUP__', {
+        id: '__SELF_GROUP__',
+        displayTitle: t(language, 'myPersonalShopping'),
+        icon: 'home-outline',
+        color: selfColor,
+        data: selfItems,
+      });
+    }
+
+    pendingItems.forEach((item) => {
+      const canonicalTag = resolveCanonicalTag
+        ? resolveCanonicalTag(item.tag)
+        : String(item.tag || '').trim();
+      if (!canonicalTag) return;
+      const tKey = normalizeTagKey(canonicalTag);
+      if (!groupsMap.has(tKey)) {
+        groupsMap.set(tKey, {
+          id: `tag_${tKey}`,
+          displayTitle: canonicalTag,
+          icon: 'pricetag-outline',
+          color: getColorForTag ? getColorForTag(canonicalTag) : selfColor,
+          data: [],
+        });
+      }
+      groupsMap.get(tKey).data.push(item);
+    });
+
+    resultSections = Array.from(groupsMap.values());
+  } else if (activeIsBofrost) {
+    const bofrostGroupsMap = new Map();
+    const fallbackLabel = getCategoryLabel('Autres', language) || 'Autres';
+
+    pendingItems.forEach((item) => {
+      const rawCat = String(item.category || '').trim();
+      const isFallback = !rawCat || rawCat.toLowerCase() === 'autres';
+      const groupKey = isFallback ? '__BOFROST_OTHER__' : rawCat;
+
+      if (!bofrostGroupsMap.has(groupKey)) {
+        bofrostGroupsMap.set(groupKey, {
+          id: isFallback ? 'Autres' : `bofrost_cat_${rawCat}`,
+          displayTitle: isFallback ? fallbackLabel : rawCat,
+          icon: isFallback ? 'pricetag-outline' : 'snow-outline',
+          color: isFallback ? '#64748B' : '#00417A',
+          isFallback,
+          data: [],
+        });
+      }
+      bofrostGroupsMap.get(groupKey).data.push(item);
+    });
+
+    resultSections = Array.from(bofrostGroupsMap.values()).sort((a, b) => {
+      if (a.isFallback && !b.isFallback) return 1;
+      if (!a.isFallback && b.isFallback) return -1;
+      return a.displayTitle.localeCompare(b.displayTitle);
+    });
+  } else {
+    const knownIds = safeCategories.map((c) => c.id);
+    const grouped = safeCategories
+      .map((cat) => ({
+        ...cat,
+        displayTitle: getCategoryLabel(cat, language),
+        data: pendingItems.filter((item) => (item.category || 'Autres') === cat.id),
+      }))
+      .filter((sec) => sec.data.length > 0);
+
+    const orphanItems = pendingItems.filter(
+      (item) => !knownIds.includes(item.category || 'Autres')
+    );
+    if (orphanItems.length > 0) {
+      grouped.push({
+        id: 'Autres',
+        displayTitle: getCategoryLabel('Autres', language),
+        icon: 'pricetag-outline',
+        color: '#64748B',
+        data: orphanItems,
+      });
+    }
+
+    resultSections = grouped;
+  }
+
+  if (completedItems.length > 0) {
+    resultSections.push({
+      id: '__PICKED__',
+      displayTitle: t(language, 'pickedSection'),
+      icon: 'checkmark-circle',
+      color: '#059669',
+      data: completedItems,
+    });
+  }
+
+  return resultSections;
+}

@@ -17,6 +17,11 @@
     "android": {
       "package": "eu.weshoppy.app",
       "versionCode": 7,
+      "permissions": [
+        "POST_NOTIFICATIONS",
+        "RECEIVE_BOOT_COMPLETED",
+        "SCHEDULE_EXACT_ALARM"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#113127",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -36,7 +41,8 @@
         }
       ],
       "expo-font",
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-notifications"
     ],
     "extra": {
       "eas": {

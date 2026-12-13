@@ -11,8 +11,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { getGenericImageUrl } from '../services/productService';
 import { getContrastTextColor } from '../constants/colors';
-import { getCategoryLabel } from '../constants/categories';
-import { getUnitConfig, roundQuantity } from '../constants/units';
+import {
+  getUnitConfig,
+  getUnitShortLabel,
+  roundQuantity,
+} from '../constants/units';
 import { t } from '../i18n/translations';
 
 const ACTION_WIDTH = 88;
@@ -123,7 +126,9 @@ export default function SwipeableItemRow({
   const badgeTextColor = getContrastTextColor(badgeBg);
 
   const numberPart = isPartial ? `${picked}/${qty}` : `${qty}`;
+  const shortUnit = getUnitShortLabel(unit, language);
   const showUnit = !(unit === 'p' && qty === 1 && !isPartial);
+  const qtyLabel = showUnit ? `${numberPart} ${shortUnit}` : numberPart;
 
   const rawMoveLabel = t(language, 'moveShort');
   const moveLabel =
@@ -194,8 +199,8 @@ export default function SwipeableItemRow({
             delayLongPress={350}
             onPress={() => (openDirection.current ? closeSwipe() : onCheckPress(item))}
             onLongPress={() => {
-              if (!openDirection.current && qty > unitCfg.step) {
-                onPartialPress(item);
+              if (!openDirection.current) {
+                onPartialPress?.(item);
               }
             }}
           >
@@ -248,70 +253,52 @@ export default function SwipeableItemRow({
                 « {item.note} »
               </Text>
             )}
-
-            <View style={styles.metaRow}>
-              <Text style={styles.itemCategoryLink} numberOfLines={1}>
-                {getCategoryLabel(item.category || 'Autres', language)}
-              </Text>
-              <Ionicons name="pencil-outline" size={11} color="#94A3B8" />
-            </View>
           </View>
         </TouchableOpacity>
 
-        <View style={styles.qtyContainer}>
+        <View style={styles.qtyGroup}>
           <TouchableOpacity
-            style={[styles.qtyBtnLarge, !canDecrease && styles.qtyBtnDisabled]}
+            style={[styles.qtyBtn, !canDecrease && styles.qtyBtnDisabled]}
             activeOpacity={0.6}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 4 }}
             onPress={() => onChangeQty(item, -1)}
           >
-            <Ionicons name="remove" size={18} color={canDecrease ? '#0F172A' : '#CBD5E1'} />
+            <Text
+              style={[
+                styles.qtyBtnText,
+                !canDecrease && styles.qtyBtnTextDisabled,
+              ]}
+            >
+              −
+            </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[
-              styles.qtyValueBox,
-              qty > unitCfg.step && styles.qtyValueBoxInteractive,
-            ]}
-            activeOpacity={qty > unitCfg.step ? 0.6 : 1}
-            onPress={() => {
-              if (qty > unitCfg.step) {
-                onPartialPress(item);
-              }
-            }}
-          >
-            <View style={styles.qtyInlineRow}>
-              <Text
-                style={[
-                  styles.qtyTextLarge,
-                  isPartial && { fontSize: 13 },
-                  isComplete && { color: '#059669' },
-                  isPartial && { color: '#D97706' },
-                ]}
-                numberOfLines={1}
-              >
-                {numberPart}
-              </Text>
-              {showUnit && (
-                <Text
-                  style={[
-                    styles.unitTextSmall,
-                    isComplete && { color: '#059669' },
-                    isPartial && { color: '#D97706' },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {unit}
-                </Text>
-              )}
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.qtyBtnLarge}
+            style={styles.qtyValueBox}
             activeOpacity={0.6}
+            hitSlop={{ top: 6, bottom: 6, left: 2, right: 2 }}
+            onPress={() => onPartialPress?.(item)}
+          >
+            <Text
+              style={[
+                styles.qtyText,
+                isPartial && { fontSize: 11 },
+                isComplete && { color: '#059669' },
+                isPartial && { color: '#D97706' },
+              ]}
+              numberOfLines={1}
+            >
+              {qtyLabel}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.qtyBtn}
+            activeOpacity={0.6}
+            hitSlop={{ top: 6, bottom: 6, left: 4, right: 6 }}
             onPress={() => onChangeQty(item, 1)}
           >
-            <Ionicons name="add" size={18} color="#0F172A" />
+            <Text style={styles.qtyBtnText}>+</Text>
           </TouchableOpacity>
         </View>
       </Animated.View>
@@ -432,51 +419,41 @@ const styles = StyleSheet.create({
     color: '#4338CA',
     marginTop: 1,
   },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
-  itemCategoryLink: { fontSize: 11, color: '#64748B' },
-  qtyContainer: {
+  qtyGroup: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 6,
+  },
+  qtyBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
     backgroundColor: '#F1F5F9',
-    borderRadius: 10,
-    padding: 2,
-    gap: 2,
-  },
-  qtyBtnLarge: {
-    width: 32,
-    height: 34,
-    borderRadius: 8,
-    backgroundColor: '#FFFFFF',
-    justifyContent: 'center',
-    alignItems: 'center',
-    elevation: 1,
-  },
-  qtyBtnDisabled: { backgroundColor: '#F8FAFC', elevation: 0 },
-  qtyValueBox: {
-    minWidth: 44,
-    height: 34,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 4,
-    borderRadius: 8,
   },
-  qtyValueBoxInteractive: {
-    borderBottomWidth: 1.5,
-    borderBottomColor: '#CBD5E1',
+  qtyBtnDisabled: {
+    backgroundColor: '#F8FAFC',
   },
-  qtyInlineRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 2,
-  },
-  qtyTextLarge: {
-    fontSize: 15,
-    fontWeight: 'bold',
+  qtyBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
     color: '#0F172A',
   },
-  unitTextSmall: {
-    fontSize: 10,
+  qtyBtnTextDisabled: {
+    color: '#CBD5E1',
+  },
+  qtyValueBox: {
+    minWidth: 28,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 2,
+  },
+  qtyText: {
+    fontSize: 12,
     fontWeight: '700',
-    color: '#64748B',
+    color: '#0F172A',
+    textAlign: 'center',
   },
 });

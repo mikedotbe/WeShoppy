@@ -238,8 +238,20 @@ export default {
   productReadErrorMsg: 'Kan product niet lezen.',
   errorTitle: 'Fout',
 
-  // Units
-  unitPiece: 'Stuk (p)',
+  // Units (short abbreviations)
+  unitPieceShort: 'st',
+  unitSliceShort: 's',
+  unitPackShort: 'pk',
+  unitBoxShort: 'doos',
+  unitKilogramShort: 'kg',
+  unitGramShort: 'g',
+  unitLiterShort: 'L',
+  unitCentiliterShort: 'cl',
+  unitMilliliterShort: 'ml',
+
+  // Units (dropdown & full labels)
+  unitPiece: 'Stuk (st)',
+  unitSlice: 'Sneetje (s)',
   unitPack: 'Pak (pk)',
   unitBox: 'Doos (doos)',
   unitKilogram: 'Kilogram (kg)',
@@ -247,6 +259,24 @@ export default {
   unitLiter: 'Liter (L)',
   unitCentiliter: 'Centiliter (cl)',
   unitMilliliter: 'Milliliter (ml)',
+  unitPieceFull: 'stuk',
+  unitPieceFullPlural: 'stuks',
+  unitSliceFull: 'sneetje',
+  unitSliceFullPlural: 'sneetjes',
+  unitPackFull: 'pak',
+  unitPackFullPlural: 'pakken',
+  unitBoxFull: 'doos',
+  unitBoxFullPlural: 'dozen',
+  unitKilogramFull: 'kilogram',
+  unitKilogramFullPlural: 'kilogram',
+  unitGramFull: 'gram',
+  unitGramFullPlural: 'gram',
+  unitLiterFull: 'liter',
+  unitLiterFullPlural: 'liter',
+  unitCentiliterFull: 'centiliter',
+  unitCentiliterFullPlural: 'centiliter',
+  unitMilliliterFull: 'milliliter',
+  unitMilliliterFullPlural: 'milliliter',
 
   // Bofrost mode
   bofrostTotalLabel: 'Totaal bofrost*',
@@ -318,4 +348,14 @@ export default {
   bofrostAddOneMoreBtn: 'Toevoegen (+1 st)',
   bofrostOpenWebsiteBtn: 'Bekijken op bofrost*',
   bofrostUnavailableBadge: 'Online niet beschikbaar',
+  
+  // Plan Free / Pro
+  planFreeBadge: 'Gratis',
+  planProBadge: 'Pro',
+  proModalTitle: 'WeShoppy Pro-functie',
+  proBenefitUnlimitedLists: 'Onbeperkt aantal boodschappenlijsten',
+  proBenefitSharedCards: 'Gedeelde klantenkaarten per lijst',
+  proBenefitSmartUnits: 'Slimme omrekening van hoeveelheden en verpakkingen',
+  proBenefitBofrost: 'bofrost*-catalogusmodus en totaalberekening',
+  proGuestAccountHint: 'Koppel eerst een account om de Pro-status op je toestellen te gebruiken.',
 };

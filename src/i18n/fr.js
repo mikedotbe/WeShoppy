@@ -238,8 +238,20 @@ export default {
   productReadErrorMsg: 'Impossible de lire le produit.',
   errorTitle: 'Erreur',
 
-  // Units
+  // Units (short abbreviations)
+  unitPieceShort: 'p',
+  unitSliceShort: 't',
+  unitPackShort: 'pk',
+  unitBoxShort: 'bte',
+  unitKilogramShort: 'kg',
+  unitGramShort: 'g',
+  unitLiterShort: 'L',
+  unitCentiliterShort: 'cl',
+  unitMilliliterShort: 'ml',
+
+  // Units (dropdown & full labels)
   unitPiece: 'Pièce (p)',
+  unitSlice: 'Tranche (t)',
   unitPack: 'Pack (pk)',
   unitBox: 'Boîte (bte)',
   unitKilogram: 'Kilogramme (kg)',
@@ -247,6 +259,24 @@ export default {
   unitLiter: 'Litre (L)',
   unitCentiliter: 'Centilitre (cl)',
   unitMilliliter: 'Millilitre (ml)',
+  unitPieceFull: 'pièce',
+  unitPieceFullPlural: 'pièces',
+  unitSliceFull: 'tranche',
+  unitSliceFullPlural: 'tranches',
+  unitPackFull: 'pack',
+  unitPackFullPlural: 'packs',
+  unitBoxFull: 'boîte',
+  unitBoxFullPlural: 'boîtes',
+  unitKilogramFull: 'kilogramme',
+  unitKilogramFullPlural: 'kilogrammes',
+  unitGramFull: 'gramme',
+  unitGramFullPlural: 'grammes',
+  unitLiterFull: 'litre',
+  unitLiterFullPlural: 'litres',
+  unitCentiliterFull: 'centilitre',
+  unitCentiliterFullPlural: 'centilitres',
+  unitMilliliterFull: 'millilitre',
+  unitMilliliterFullPlural: 'millilitres',
 
   // Bofrost mode
   bofrostTotalLabel: 'Total bofrost*',
@@ -318,4 +348,14 @@ export default {
   bofrostAddOneMoreBtn: 'Ajouter (+1 p)',
   bofrostOpenWebsiteBtn: 'Voir sur bofrost*',
   bofrostUnavailableBadge: 'Indisponible en ligne',
+  
+  // Plan Free / Pro
+  planFreeBadge: 'Gratuit',
+  planProBadge: 'Pro',
+  proModalTitle: 'Fonctionnalité WeShoppy Pro',
+  proBenefitUnlimitedLists: 'Listes de courses illimitées',
+  proBenefitSharedCards: 'Cartes de fidélité partagées avec la liste',
+  proBenefitSmartUnits: 'Conversion intelligente des quantités et conditionnements',
+  proBenefitBofrost: 'Mode catalogue bofrost* et suivi des totaux',
+  proGuestAccountHint: 'Crée ou lie un compte gratuit pour pouvoir activer le statut Pro sur tes appareils.',
 };

@@ -238,8 +238,20 @@ export default {
   productReadErrorMsg: 'Unable to read product.',
   errorTitle: 'Error',
 
-  // Units
-  unitPiece: 'Piece (p)',
+  // Units (short abbreviations)
+  unitPieceShort: 'pc',
+  unitSliceShort: 'sl',
+  unitPackShort: 'pk',
+  unitBoxShort: 'box',
+  unitKilogramShort: 'kg',
+  unitGramShort: 'g',
+  unitLiterShort: 'L',
+  unitCentiliterShort: 'cl',
+  unitMilliliterShort: 'ml',
+
+  // Units (dropdown & full labels)
+  unitPiece: 'Piece (pc)',
+  unitSlice: 'Slice (sl)',
   unitPack: 'Pack (pk)',
   unitBox: 'Box (box)',
   unitKilogram: 'Kilogram (kg)',
@@ -247,6 +259,24 @@ export default {
   unitLiter: 'Liter (L)',
   unitCentiliter: 'Centiliter (cl)',
   unitMilliliter: 'Milliliter (ml)',
+  unitPieceFull: 'piece',
+  unitPieceFullPlural: 'pieces',
+  unitSliceFull: 'slice',
+  unitSliceFullPlural: 'slices',
+  unitPackFull: 'pack',
+  unitPackFullPlural: 'packs',
+  unitBoxFull: 'box',
+  unitBoxFullPlural: 'boxes',
+  unitKilogramFull: 'kilogram',
+  unitKilogramFullPlural: 'kilograms',
+  unitGramFull: 'gram',
+  unitGramFullPlural: 'grams',
+  unitLiterFull: 'liter',
+  unitLiterFullPlural: 'liters',
+  unitCentiliterFull: 'centiliter',
+  unitCentiliterFullPlural: 'centiliters',
+  unitMilliliterFull: 'milliliter',
+  unitMilliliterFullPlural: 'milliliters',
 
   // Bofrost mode
   bofrostTotalLabel: 'bofrost* Total',
@@ -318,4 +348,14 @@ export default {
   bofrostAddOneMoreBtn: 'Add (+1 pc)',
   bofrostOpenWebsiteBtn: 'View on bofrost*',
   bofrostUnavailableBadge: 'Unavailable online',
+
+  // Plan Free / Pro
+  planFreeBadge: 'Free',
+  planProBadge: 'Pro',
+  proModalTitle: 'WeShoppy Pro Feature',
+  proBenefitUnlimitedLists: 'Unlimited shopping lists',
+  proBenefitSharedCards: 'Loyalty cards shared with list members',
+  proBenefitSmartUnits: 'Smart quantity and packaging unit conversion',
+  proBenefitBofrost: 'bofrost* catalog mode and order totals',
+  proGuestAccountHint: 'Link your guest account first to enable Pro status across your devices.',
 };

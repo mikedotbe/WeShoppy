@@ -1,3 +1,8 @@
+import {
+  syncScopedNotifications,
+  scheduleTestNotification,
+} from './notificationService';
+
 const DEFAULT_TIMEOUT_MS = 7000;
 const GENERIC_CHROME_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -518,4 +523,126 @@ export async function fetchBofrostProductsByCodes(
 export function clearBofrostCache() {
   autocompleteCache.clear();
   productDetailsCache.clear();
+}
+
+const BOFROST_REMINDER_PREFIX = 'bofrost-delivery-';
+const BOFROST_CHANNEL_ID = 'bofrost-delivery-reminders';
+const BOFROST_REMINDER_HOUR = 18; // Rappel la veille à 18h00
+const BOFROST_REMINDER_MINUTE = 0;
+
+const BOFROST_REMINDER_COPY = {
+  fr: {
+    channelName: 'Rappels de passage bofrost*',
+    title: 'Passage bofrost* demain ❄️',
+    body: (listName) =>
+      `La livraison pour « ${listName} » est prévue demain. Pensez à vérifier votre liste !`,
+  },
+  nl: {
+    channelName: 'bofrost*-leveringsherinneringen',
+    title: 'bofrost*-levering morgen ❄️',
+    body: (listName) =>
+      `De levering voor "${listName}" staat morgen gepland. Controleer nog snel je lijst!`,
+  },
+  en: {
+    channelName: 'bofrost* delivery reminders',
+    title: 'bofrost* delivery tomorrow ❄️',
+    body: (listName) =>
+      `Your delivery for "${listName}" is scheduled for tomorrow. Don't forget to review your list!`,
+  },
+};
+
+function computeBofrostEveReminderDate(isoDateStr) {
+  if (!isoDateStr || typeof isoDateStr !== 'string') return null;
+  const parts = isoDateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+
+  const eveReminder = new Date(
+    parts[0],
+    parts[1] - 1,
+    parts[2] - 1,
+    BOFROST_REMINDER_HOUR,
+    BOFROST_REMINDER_MINUTE,
+    0,
+    0
+  );
+  if (Number.isNaN(eveReminder.getTime())) return null;
+  if (eveReminder.getTime() > Date.now()) return eveReminder;
+
+  // Si la veille à 18h00 est déjà passée mais que la livraison est encore future,
+  // programme le rappel le matin même de la livraison à 08h00.
+  const sameDayMorning = new Date(
+    parts[0],
+    parts[1] - 1,
+    parts[2],
+    8,
+    0,
+    0,
+    0
+  );
+  return sameDayMorning.getTime() > Date.now() ? sameDayMorning : null;
+}
+
+/**
+ * Consomme le service global `notificationService` pour programmer un rappel
+ * la veille à 18h00 pour chaque liste bofrost* ayant une date de livraison future.
+ */
+export async function syncBofrostDeliveryReminders(
+  lists = [],
+  language = 'fr'
+) {
+  const copy = BOFROST_REMINDER_COPY[language] || BOFROST_REMINDER_COPY.fr;
+
+  const notifications = (lists || [])
+    .filter(
+      (list) =>
+        list &&
+        (list.storeId === 'bofrost' || list.type === 'bofrost') &&
+        Boolean(list.nextDeliveryDate)
+    )
+    .map((list) => {
+      const triggerDate = computeBofrostEveReminderDate(list.nextDeliveryDate);
+      if (!triggerDate) return null;
+
+      return {
+        id: `${BOFROST_REMINDER_PREFIX}${list.id}`,
+        title: copy.title,
+        body: copy.body(list.name || 'bofrost*'),
+        triggerDate,
+        data: {
+          feature: 'bofrost',
+          listId: list.id,
+        },
+      };
+    })
+    .filter(Boolean);
+
+  await syncScopedNotifications({
+    prefix: BOFROST_REMINDER_PREFIX,
+    notifications,
+    channelId: BOFROST_CHANNEL_ID,
+    channelName: copy.channelName,
+  });
+}
+
+/**
+ * Déclenche sous `delaySeconds` secondes la notification de rappel bofrost*
+ * (avec `data.listId`) pour tester l'affichage système et la navigation au tap.
+ */
+export async function triggerBofrostTestReminder(
+  list,
+  language = 'fr',
+  delaySeconds = 5
+) {
+  const copy = BOFROST_REMINDER_COPY[language] || BOFROST_REMINDER_COPY.fr;
+  return scheduleTestNotification({
+    title: copy.title,
+    body: copy.body(list?.name || 'bofrost*'),
+    delaySeconds,
+    channelId: BOFROST_CHANNEL_ID,
+    channelName: copy.channelName,
+    data: {
+      feature: 'bofrost',
+      listId: list?.id || null,
+    },
+  });
 }

@@ -9,13 +9,17 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SUPPORTED_LANGUAGES, t } from '../i18n/translations';
+import { ProBadge } from './ProGateModal';
 
 export default function GlobalMenuModal({
   visible,
   user,
   language = 'en',
+  plan = 'free',
+  isPro = false,
   canDebug = false,
   debugMode = false,
+  debugProOverride = null,
   rememberLastList = true,
   totalSavedCardsCount = 0,
   appVersion = '',
@@ -27,6 +31,7 @@ export default function GlobalMenuModal({
   onChangeLanguage,
   onToggleRememberLastList,
   onToggleDebugMode,
+  onChangeDebugProOverride,
   onLogout,
 }) {
   const handleOpenTags = () => {
@@ -58,6 +63,20 @@ export default function GlobalMenuModal({
       ? 'Rouvre la dernière liste utilisée au lancement'
       : 'Ouvre la première liste selon l’ordre défini';
 
+  const rawProBadge = t(language, 'planProBadge');
+  const proBadgeLabel =
+    rawProBadge && rawProBadge !== 'planProBadge' ? rawProBadge : 'PRO';
+
+  const rawFreeBadge = t(language, 'planFreeBadge');
+  const freeBadgeLabel =
+    rawFreeBadge && rawFreeBadge !== 'planFreeBadge'
+      ? rawFreeBadge
+      : language === 'nl'
+      ? 'Gratis'
+      : language === 'en'
+      ? 'Free'
+      : 'Gratuit';
+
   return (
     <Modal
       visible={visible}
@@ -72,10 +91,24 @@ export default function GlobalMenuModal({
       >
         <View style={styles.globalMenuCard}>
           <View style={styles.globalMenuHeader}>
-            <Text style={styles.globalMenuTitle}>{t(language, 'menuTitle')}</Text>
+            <View style={styles.globalMenuHeaderTop}>
+              <Text style={styles.globalMenuTitle}>{t(language, 'menuTitle')}</Text>
+              {isPro ? (
+                <ProBadge label={proBadgeLabel} />
+              ) : (
+                <View style={styles.freePlanBadge}>
+                  <Text style={styles.freePlanBadgeText}>{freeBadgeLabel}</Text>
+                </View>
+              )}
+            </View>
             <Text style={styles.globalMenuEmail} numberOfLines={1}>
               {user?.isAnonymous ? t(language, 'guestModeStatus') : user?.email}
             </Text>
+            {canDebug && debugMode && debugProOverride !== null && (
+              <Text style={styles.debugOverrideCaption}>
+                Debug : {debugProOverride ? 'Pro' : 'Free'}
+              </Text>
+            )}
           </View>
 
           {(user?.isAnonymous || (canDebug && debugMode)) && (
@@ -244,6 +277,39 @@ export default function GlobalMenuModal({
                 />
               </TouchableOpacity>
 
+              {debugMode && onChangeDebugProOverride && (
+                <View style={styles.debugPlanWrapper}>
+                  <View style={styles.debugPlanRow}>
+                    {[
+                      { label: 'Auto', value: null },
+                      { label: 'Free', value: false },
+                      { label: 'Pro', value: true },
+                    ].map((opt) => {
+                      const active = debugProOverride === opt.value;
+                      return (
+                        <TouchableOpacity
+                          key={opt.label}
+                          style={[
+                            styles.debugPlanBtn,
+                            active && styles.debugPlanBtnActive,
+                          ]}
+                          onPress={() => onChangeDebugProOverride(opt.value)}
+                        >
+                          <Text
+                            style={[
+                              styles.debugPlanBtnText,
+                              active && styles.debugPlanBtnTextActive,
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              )}
+
               <View style={styles.menuDivider} />
             </>
           )}
@@ -316,14 +382,39 @@ const styles = StyleSheet.create({
     borderBottomColor: '#F1F5F9',
     marginBottom: 4,
   },
+  globalMenuHeaderTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   globalMenuTitle: {
     fontSize: 15,
     fontWeight: 'bold',
     color: '#0F172A',
   },
+  freePlanBadge: {
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  freePlanBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#475569',
+  },
   globalMenuEmail: {
     fontSize: 12,
     color: '#64748B',
+    marginTop: 2,
+  },
+  debugOverrideCaption: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#4338CA',
     marginTop: 2,
   },
   globalMenuItem: {
@@ -385,6 +476,34 @@ const styles = StyleSheet.create({
     color: '#475569',
   },
   langChipTextActive: {
+    color: '#FFFFFF',
+  },
+  debugPlanWrapper: {
+    paddingHorizontal: 16,
+    paddingBottom: 6,
+  },
+  debugPlanRow: {
+    flexDirection: 'row',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 10,
+    padding: 3,
+    gap: 4,
+  },
+  debugPlanBtn: {
+    flex: 1,
+    paddingVertical: 5,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  debugPlanBtnActive: {
+    backgroundColor: '#0F172A',
+  },
+  debugPlanBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  debugPlanBtnTextActive: {
     color: '#FFFFFF',
   },
   versionFooterText: {
