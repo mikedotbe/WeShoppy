@@ -13,12 +13,13 @@ import {
   ActivityIndicator,
   ScrollView,
 } from 'react-native';
-import Svg, { Path, Circle, Rect } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Crypto from 'expo-crypto';
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
   signInAnonymously,
   signInWithCredential,
   linkWithCredential,
@@ -104,6 +105,7 @@ export default function AuthScreen({
   const [password, setPassword] = useState('');
   const [isRegistering, setIsRegistering] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [sendingReset, setSendingReset] = useState(false);
   const [appleAvailable, setAppleAvailable] = useState(false);
 
   useEffect(() => {
@@ -187,6 +189,65 @@ export default function AuthScreen({
       Alert.alert(t(activeLang, 'loginFailedTitle'), message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      Alert.alert(
+        activeLang === 'nl'
+          ? 'E-mailadres vereist'
+          : activeLang === 'en'
+          ? 'Email required'
+          : 'Adresse e-mail requise',
+        activeLang === 'nl'
+          ? 'Vul eerst je e-mailadres in om een herstellink te ontvangen.'
+          : activeLang === 'en'
+          ? 'Enter your email address first to receive a reset link.'
+          : 'Saisis d’abord ton adresse e-mail dans le champ ci-dessus pour recevoir le lien.'
+      );
+      return;
+    }
+
+    setSendingReset(true);
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail);
+      Alert.alert(
+        activeLang === 'nl'
+          ? 'E-mail verzonden'
+          : activeLang === 'en'
+          ? 'Email sent'
+          : 'E-mail envoyé',
+        activeLang === 'nl'
+          ? `Een link om je wachtwoord opnieuw in te stellen is verzonden naar ${cleanEmail} (controleer ook je spam).`
+          : activeLang === 'en'
+          ? `A password reset link has been sent to ${cleanEmail} (check your spam folder too).`
+          : `Un lien de réinitialisation a été envoyé à ${cleanEmail} (pense à vérifier tes spams).`
+      );
+    } catch (err) {
+      const isInvalidEmail = err?.code === 'auth/invalid-email';
+      const isTooMany = err?.code === 'auth/too-many-requests';
+
+      Alert.alert(
+        activeLang === 'nl' ? 'Fout' : activeLang === 'en' ? 'Error' : 'Erreur',
+        isInvalidEmail
+          ? activeLang === 'nl'
+            ? 'Ongeldig e-mailadres.'
+            : activeLang === 'en'
+            ? 'Invalid email address.'
+            : 'Adresse e-mail invalide.'
+          : isTooMany
+          ? activeLang === 'nl'
+            ? 'Te veel pogingen. Probeer het later opnieuw.'
+            : activeLang === 'en'
+            ? 'Too many attempts. Please try again later.'
+            : 'Trop de tentatives. Réessaie dans quelques minutes.'
+          : err?.message || 'Impossible d’envoyer l’e-mail de réinitialisation.'
+      );
+    } finally {
+      setSendingReset(false);
     }
   };
 
@@ -350,6 +411,29 @@ export default function AuthScreen({
             onChangeText={setPassword}
           />
 
+          {!isRegistering && !isLinkingGuest && (
+            <TouchableOpacity
+              style={styles.forgotPasswordBtn}
+              activeOpacity={0.7}
+              disabled={sendingReset || loading}
+              onPress={handleForgotPassword}
+            >
+              <Text style={styles.forgotPasswordText}>
+                {sendingReset
+                  ? activeLang === 'nl'
+                    ? 'Verzenden...'
+                    : activeLang === 'en'
+                    ? 'Sending...'
+                    : 'Envoi en cours...'
+                  : activeLang === 'nl'
+                  ? 'Wachtwoord vergeten?'
+                  : activeLang === 'en'
+                  ? 'Forgot password?'
+                  : 'Mot de passe oublié ?'}
+              </Text>
+            </TouchableOpacity>
+          )}
+
           <TouchableOpacity style={styles.btn} onPress={handleEmailAuth} disabled={loading}>
             {loading ? (
               <ActivityIndicator color="#FFFFFF" />
@@ -472,6 +556,17 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#0F172A',
     marginBottom: 12,
+  },
+  forgotPasswordBtn: {
+    alignSelf: 'flex-end',
+    marginTop: -4,
+    marginBottom: 12,
+    paddingVertical: 4,
+  },
+  forgotPasswordText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#2563EB',
   },
   btn: {
     backgroundColor: '#10B981',

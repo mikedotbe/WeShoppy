@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useEffect } from 'react';
 import {
   StyleSheet,
   Text,
@@ -11,23 +11,49 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { getGenericImageUrl } from '../services/productService';
 import { getContrastTextColor } from '../constants/colors';
-import { getCategoryLabel } from '../constants/categories';
-import { getUnitConfig, roundQuantity } from '../constants/units';
+import {
+  getUnitConfig,
+  getUnitShortLabel,
+  roundQuantity,
+} from '../constants/units';
 import { t } from '../i18n/translations';
+
+const ACTION_WIDTH = 88;
 
 export default function SwipeableItemRow({
   item,
   tagColor,
   recipientColor,
   language = 'en',
+  canMove = false,
   onCheckPress,
   onPartialPress,
   onEditPress,
   onChangeQty,
   onDelete,
+  onMove,
 }) {
   const translateX = useRef(new Animated.Value(0)).current;
-  const isOpen = useRef(false);
+  const openDirection = useRef(null); // 'left' (supprimer) | 'right' (déplacer) | null
+  const canMoveRef = useRef(canMove);
+  const onMoveRef = useRef(onMove);
+
+  canMoveRef.current = canMove;
+  onMoveRef.current = onMove;
+
+  const closeSwipe = () => {
+    openDirection.current = null;
+    Animated.spring(translateX, {
+      toValue: 0,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  useEffect(() => {
+    if (!canMove && openDirection.current === 'right') {
+      closeSwipe();
+    }
+  }, [canMove]);
 
   const unit = item.unit || 'p';
   const unitCfg = getUnitConfig(unit);
@@ -38,35 +64,52 @@ export default function SwipeableItemRow({
   const canDecrease = qty > unitCfg.min;
 
   const deleteActionOpacity = translateX.interpolate({
-    inputRange: [-88, -10, 0],
+    inputRange: [-ACTION_WIDTH, -10, 0],
     outputRange: [1, 0.3, 0],
     extrapolate: 'clamp',
   });
 
-  const closeSwipe = () => {
-    isOpen.current = false;
-    Animated.spring(translateX, {
-      toValue: 0,
-      useNativeDriver: true,
-    }).start();
-  };
+  const moveActionOpacity = translateX.interpolate({
+    inputRange: [0, 10, ACTION_WIDTH],
+    outputRange: [0, 0.3, 1],
+    extrapolate: 'clamp',
+  });
 
   const panResponder = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, gesture) =>
-        Math.abs(gesture.dx) > 12 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
+        Math.abs(gesture.dx) > 12 &&
+        Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
       onPanResponderMove: (_, gesture) => {
-        const base = isOpen.current ? -88 : 0;
-        const nextX = Math.min(0, Math.max(-110, base + gesture.dx));
+        const base =
+          openDirection.current === 'left'
+            ? -ACTION_WIDTH
+            : openDirection.current === 'right'
+            ? ACTION_WIDTH
+            : 0;
+        const maxRight = canMoveRef.current ? 110 : 0;
+        const nextX = Math.min(maxRight, Math.max(-110, base + gesture.dx));
         translateX.setValue(nextX);
       },
       onPanResponderRelease: (_, gesture) => {
-        const base = isOpen.current ? -88 : 0;
+        const base =
+          openDirection.current === 'left'
+            ? -ACTION_WIDTH
+            : openDirection.current === 'right'
+            ? ACTION_WIDTH
+            : 0;
         const finalX = base + gesture.dx;
+
         if (finalX < -45) {
-          isOpen.current = true;
+          openDirection.current = 'left';
           Animated.spring(translateX, {
-            toValue: -88,
+            toValue: -ACTION_WIDTH,
+            useNativeDriver: true,
+          }).start();
+        } else if (canMoveRef.current && finalX > 45) {
+          openDirection.current = 'right';
+          Animated.spring(translateX, {
+            toValue: ACTION_WIDTH,
             useNativeDriver: true,
           }).start();
         } else {
@@ -83,20 +126,47 @@ export default function SwipeableItemRow({
   const badgeTextColor = getContrastTextColor(badgeBg);
 
   const numberPart = isPartial ? `${picked}/${qty}` : `${qty}`;
+  const shortUnit = getUnitShortLabel(unit, language);
   const showUnit = !(unit === 'p' && qty === 1 && !isPartial);
+  const qtyLabel = showUnit ? `${numberPart} ${shortUnit}` : numberPart;
+
+  const rawMoveLabel = t(language, 'moveShort');
+  const moveLabel =
+    rawMoveLabel && rawMoveLabel !== 'moveShort'
+      ? rawMoveLabel
+      : language === 'nl'
+      ? 'Verplaats'
+      : language === 'en'
+      ? 'Move'
+      : 'Déplacer';
 
   return (
     <View style={styles.swipeWrapper}>
+      {canMove && (
+        <Animated.View style={[styles.swipeMoveAction, { opacity: moveActionOpacity }]}>
+          <TouchableOpacity
+            style={styles.swipeActionTouchable}
+            onPress={() => {
+              closeSwipe();
+              onMoveRef.current?.(item);
+            }}
+          >
+            <Ionicons name="swap-horizontal-outline" size={20} color="#FFFFFF" />
+            <Text style={styles.swipeActionText}>{moveLabel}</Text>
+          </TouchableOpacity>
+        </Animated.View>
+      )}
+
       <Animated.View style={[styles.swipeDeleteAction, { opacity: deleteActionOpacity }]}>
         <TouchableOpacity
-          style={styles.swipeDeleteTouchable}
+          style={styles.swipeActionTouchable}
           onPress={() => {
             closeSwipe();
             onDelete(item.id);
           }}
         >
           <Ionicons name="trash-outline" size={20} color="#FFFFFF" />
-          <Text style={styles.swipeDeleteText}>{t(language, 'deleteShort')}</Text>
+          <Text style={styles.swipeActionText}>{t(language, 'deleteShort')}</Text>
         </TouchableOpacity>
       </Animated.View>
 
@@ -112,7 +182,7 @@ export default function SwipeableItemRow({
         <View style={styles.checkColumn}>
           <TouchableOpacity
             style={[styles.topTagPill, { backgroundColor: badgeBg }]}
-            onPress={() => (isOpen.current ? closeSwipe() : onEditPress(item))}
+            onPress={() => (openDirection.current ? closeSwipe() : onEditPress(item))}
           >
             <Text
               style={[styles.topTagText, { color: badgeTextColor }]}
@@ -127,10 +197,10 @@ export default function SwipeableItemRow({
             style={styles.checkTouchArea}
             activeOpacity={0.6}
             delayLongPress={350}
-            onPress={() => (isOpen.current ? closeSwipe() : onCheckPress(item))}
+            onPress={() => (openDirection.current ? closeSwipe() : onCheckPress(item))}
             onLongPress={() => {
-              if (!isOpen.current && qty > unitCfg.step) {
-                onPartialPress(item);
+              if (!openDirection.current) {
+                onPartialPress?.(item);
               }
             }}
           >
@@ -151,7 +221,7 @@ export default function SwipeableItemRow({
         <TouchableOpacity
           style={styles.itemCenterZone}
           activeOpacity={0.7}
-          onPress={() => (isOpen.current ? closeSwipe() : onEditPress(item))}
+          onPress={() => (openDirection.current ? closeSwipe() : onEditPress(item))}
         >
           {displayImage ? (
             <Image source={{ uri: displayImage }} style={styles.productImage} />
@@ -183,70 +253,52 @@ export default function SwipeableItemRow({
                 « {item.note} »
               </Text>
             )}
-
-            <View style={styles.metaRow}>
-              <Text style={styles.itemCategoryLink} numberOfLines={1}>
-                {getCategoryLabel(item.category || 'Autres', language)}
-              </Text>
-              <Ionicons name="pencil-outline" size={11} color="#94A3B8" />
-            </View>
           </View>
         </TouchableOpacity>
 
-        <View style={styles.qtyContainer}>
+        <View style={styles.qtyGroup}>
           <TouchableOpacity
-            style={[styles.qtyBtnLarge, !canDecrease && styles.qtyBtnDisabled]}
+            style={[styles.qtyBtn, !canDecrease && styles.qtyBtnDisabled]}
             activeOpacity={0.6}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 4 }}
             onPress={() => onChangeQty(item, -1)}
           >
-            <Ionicons name="remove" size={18} color={canDecrease ? '#0F172A' : '#CBD5E1'} />
+            <Text
+              style={[
+                styles.qtyBtnText,
+                !canDecrease && styles.qtyBtnTextDisabled,
+              ]}
+            >
+              −
+            </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[
-              styles.qtyValueBox,
-              qty > unitCfg.step && styles.qtyValueBoxInteractive,
-            ]}
-            activeOpacity={qty > unitCfg.step ? 0.6 : 1}
-            onPress={() => {
-              if (qty > unitCfg.step) {
-                onPartialPress(item);
-              }
-            }}
-          >
-            <View style={styles.qtyInlineRow}>
-              <Text
-                style={[
-                  styles.qtyTextLarge,
-                  isPartial && { fontSize: 13 },
-                  isComplete && { color: '#059669' },
-                  isPartial && { color: '#D97706' },
-                ]}
-                numberOfLines={1}
-              >
-                {numberPart}
-              </Text>
-              {showUnit && (
-                <Text
-                  style={[
-                    styles.unitTextSmall,
-                    isComplete && { color: '#059669' },
-                    isPartial && { color: '#D97706' },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {unit}
-                </Text>
-              )}
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.qtyBtnLarge}
+            style={styles.qtyValueBox}
             activeOpacity={0.6}
+            hitSlop={{ top: 6, bottom: 6, left: 2, right: 2 }}
+            onPress={() => onPartialPress?.(item)}
+          >
+            <Text
+              style={[
+                styles.qtyText,
+                isPartial && { fontSize: 11 },
+                isComplete && { color: '#059669' },
+                isPartial && { color: '#D97706' },
+              ]}
+              numberOfLines={1}
+            >
+              {qtyLabel}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.qtyBtn}
+            activeOpacity={0.6}
+            hitSlop={{ top: 6, bottom: 6, left: 4, right: 6 }}
             onPress={() => onChangeQty(item, 1)}
           >
-            <Ionicons name="add" size={18} color="#0F172A" />
+            <Text style={styles.qtyBtnText}>+</Text>
           </TouchableOpacity>
         </View>
       </Animated.View>
@@ -262,24 +314,35 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     justifyContent: 'center',
   },
+  swipeMoveAction: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: ACTION_WIDTH,
+    backgroundColor: '#2563EB',
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   swipeDeleteAction: {
     position: 'absolute',
     right: 0,
     top: 0,
     bottom: 0,
-    width: 88,
+    width: ACTION_WIDTH,
     backgroundColor: '#EF4444',
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  swipeDeleteTouchable: {
+  swipeActionTouchable: {
     flex: 1,
     width: '100%',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  swipeDeleteText: {
+  swipeActionText: {
     color: '#FFFFFF',
     fontSize: 11,
     fontWeight: 'bold',
@@ -356,51 +419,41 @@ const styles = StyleSheet.create({
     color: '#4338CA',
     marginTop: 1,
   },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
-  itemCategoryLink: { fontSize: 11, color: '#64748B' },
-  qtyContainer: {
+  qtyGroup: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 6,
+  },
+  qtyBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
     backgroundColor: '#F1F5F9',
-    borderRadius: 10,
-    padding: 2,
-    gap: 2,
-  },
-  qtyBtnLarge: {
-    width: 32,
-    height: 34,
-    borderRadius: 8,
-    backgroundColor: '#FFFFFF',
-    justifyContent: 'center',
-    alignItems: 'center',
-    elevation: 1,
-  },
-  qtyBtnDisabled: { backgroundColor: '#F8FAFC', elevation: 0 },
-  qtyValueBox: {
-    minWidth: 44,
-    height: 34,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 4,
-    borderRadius: 8,
   },
-  qtyValueBoxInteractive: {
-    borderBottomWidth: 1.5,
-    borderBottomColor: '#CBD5E1',
+  qtyBtnDisabled: {
+    backgroundColor: '#F8FAFC',
   },
-  qtyInlineRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 2,
-  },
-  qtyTextLarge: {
-    fontSize: 15,
-    fontWeight: 'bold',
+  qtyBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
     color: '#0F172A',
   },
-  unitTextSmall: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#64748B',
+  qtyBtnTextDisabled: {
+    color: '#CBD5E1',
   },
-}); 
+  qtyValueBox: {
+    minWidth: 28,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 2,
+  },
+  qtyText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0F172A',
+    textAlign: 'center',
+  },
+});

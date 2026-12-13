@@ -7,11 +7,23 @@ import {
   TouchableOpacity,
   Modal,
   ScrollView,
+  Alert,
+  ActivityIndicator,
+  Switch,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LIST_COLORS, getContrastTextColor } from '../constants/colors';
 import { detectStoreFromListName } from '../constants/stores';
 import { t } from '../i18n/translations';
+import {
+  BOFROST_PRESET_LIST,
+  getBofrostPreset,
+} from '../services/bofrostService';
+import {
+  DEFAULT_BOFROST_PRESET,
+  isBofrostStoreId,
+  clearAllItemsDoc,
+} from '../services/listService';
 import StoreDropdownPicker from './StoreDropdownPicker';
 
 const normalizeTagKey = (name) => String(name || '').trim().toLowerCase();
@@ -27,6 +39,12 @@ export default function ManageListModal({
   onChangeRenameListInput,
   editListStore,
   onSelectStore,
+  itemCount = 0,
+  editListSitePresetId = DEFAULT_BOFROST_PRESET,
+  onSelectSitePreset,
+  editListShowTagSort = false,
+  onToggleShowTagSort,
+  onListCleared,
   availableTags = [],
   selectedTags = [],
   onChangeSelectedTags,
@@ -41,10 +59,20 @@ export default function ManageListModal({
   onLeaveList,
 }) {
   const [newTagText, setNewTagText] = useState('');
+  const [clearingItems, setClearingItems] = useState(false);
 
   const activeIdx = orderedLists.findIndex((l) => l.id === activeListId);
   const canMoveLeft = activeIdx > 0;
   const canMoveRight = activeIdx >= 0 && activeIdx < orderedLists.length - 1;
+
+  const bofrostSelected = isBofrostStoreId(editListStore);
+  const isBofrostLocked = bofrostSelected && itemCount > 0;
+  const activePreset = getBofrostPreset(editListSitePresetId);
+
+  const leftLabel =
+    language === 'nl' ? 'Links' : language === 'en' ? 'Left' : 'Gauche';
+  const rightLabel =
+    language === 'nl' ? 'Rechts' : language === 'en' ? 'Right' : 'Droite';
 
   const handleToggleTag = (tagName) => {
     if (!onChangeSelectedTags) return;
@@ -70,6 +98,61 @@ export default function ManageListModal({
     setNewTagText('');
   };
 
+  const handleNameChange = (txt) => {
+    onChangeRenameListInput?.(txt);
+    if (isBofrostLocked) return;
+    const detected = detectStoreFromListName(txt);
+    if (detected) {
+      onSelectStore?.(detected);
+      if (isBofrostStoreId(detected) && !editListSitePresetId) {
+        onSelectSitePreset?.(DEFAULT_BOFROST_PRESET);
+      }
+    }
+  };
+
+  const handleStoreChange = (nextStoreId) => {
+    if (isBofrostLocked) return;
+    onSelectStore?.(nextStoreId);
+    if (isBofrostStoreId(nextStoreId) && !editListSitePresetId) {
+      onSelectSitePreset?.(DEFAULT_BOFROST_PRESET);
+    }
+  };
+
+  const handlePresetChange = (nextPresetId) => {
+    if (isBofrostLocked) return;
+    onSelectSitePreset?.(nextPresetId);
+  };
+
+  const handleClearList = () => {
+    if (!activeListId || clearingItems) return;
+
+    Alert.alert(
+      t(language, 'bofrostClearListBtn'),
+      t(language, 'bofrostClearListConfirm', { count: itemCount }),
+      [
+        { text: t(language, 'cancel'), style: 'cancel' },
+        {
+          text: t(language, 'bofrostClearListBtn'),
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setClearingItems(true);
+              await clearAllItemsDoc(activeListId);
+              onListCleared?.();
+            } catch (err) {
+              Alert.alert(
+                t(language, 'errorTitle'),
+                err?.message || t(language, 'bofrostClearListError')
+              );
+            } finally {
+              setClearingItems(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const mergedTagOptions = Array.from(
     new Map(
       [...availableTags, ...selectedTags].map((raw) => [
@@ -93,75 +176,162 @@ export default function ManageListModal({
                   placeholder={t(language, 'listNamePlaceholder')}
                   placeholderTextColor="#94A3B8"
                   value={renameListInput}
-                  onChangeText={(txt) => {
-                    onChangeRenameListInput(txt);
-                    const detected = detectStoreFromListName(txt);
-                    if (detected) onSelectStore(detected);
-                  }}
+                  onChangeText={handleNameChange}
                 />
 
-                <StoreDropdownPicker
-                  selectedStoreId={editListStore}
-                  onSelectStore={onSelectStore}
-                  currentListName={renameListInput}
-                  language={language}
-                  onAutoFillName={onChangeRenameListInput}
-                />
-
-                <Text style={styles.tagsSectionLabel}>{t(language, 'listTagsLabel')}</Text>
-                <View style={styles.newTagRow}>
-                  <TextInput
-                    style={styles.newTagInput}
-                    placeholder={t(language, 'newListTagPlaceholder')}
-                    placeholderTextColor="#94A3B8"
-                    value={newTagText}
-                    onChangeText={setNewTagText}
-                    onSubmitEditing={handleAddCustomTag}
-                  />
-                  <TouchableOpacity style={styles.addTagBtn} onPress={handleAddCustomTag}>
-                    <Ionicons name="add" size={18} color="#FFFFFF" />
-                    <Text style={styles.addTagBtnText}>{t(language, 'addTagBtn')}</Text>
-                  </TouchableOpacity>
+                <View pointerEvents={isBofrostLocked ? 'none' : 'auto'}>
+                  <View style={isBofrostLocked && styles.lockedBlock}>
+                    <StoreDropdownPicker
+                      selectedStoreId={editListStore}
+                      onSelectStore={handleStoreChange}
+                      currentListName={renameListInput}
+                      language={language}
+                      onAutoFillName={onChangeRenameListInput}
+                    />
+                  </View>
                 </View>
 
-                {mergedTagOptions.length > 0 && (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.tagsScroll}
-                    contentContainerStyle={styles.tagsScrollContent}
-                  >
-                    {mergedTagOptions.map((tagName) => {
-                      const isSelected = selectedTags.some(
-                        (tName) => normalizeTagKey(tName) === normalizeTagKey(tagName)
-                      );
-                      const tColor = tagColors?.[tagName] || '#4338CA';
-                      return (
-                        <TouchableOpacity
-                          key={normalizeTagKey(tagName)}
-                          style={[
-                            styles.tagChip,
-                            isSelected
-                              ? { backgroundColor: tColor, borderColor: tColor }
-                              : { borderColor: tColor },
-                          ]}
-                          onPress={() => handleToggleTag(tagName)}
-                        >
-                          <Text
+                {bofrostSelected && (
+                  <View style={styles.bofrostBox}>
+                    <Text style={styles.bofrostLabel}>
+                      {t(language, 'bofrostSiteLangLabel')}
+                    </Text>
+                    <View style={styles.presetGrid}>
+                      {BOFROST_PRESET_LIST.map((preset) => {
+                        const isSelected = preset.id === editListSitePresetId;
+                        return (
+                          <TouchableOpacity
+                            key={preset.id}
+                            disabled={isBofrostLocked || clearingItems}
                             style={[
-                              styles.tagChipText,
-                              isSelected && {
-                                color: getContrastTextColor(tColor),
-                                fontWeight: 'bold',
-                              },
+                              styles.presetChip,
+                              isSelected && styles.presetChipActive,
+                              isBofrostLocked && styles.lockedBlock,
                             ]}
+                            onPress={() => handlePresetChange(preset.id)}
                           >
-                            {tagName}
-                          </Text>
+                            <Text
+                              style={[
+                                styles.presetChipText,
+                                isSelected && styles.presetChipTextActive,
+                              ]}
+                            >
+                              {preset.label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+
+                    <View style={styles.tagSortOptionRow}>
+                      <View style={styles.tagSortTextCol}>
+                        <Text style={styles.tagSortLabel}>
+                          {t(language, 'bofrostShowTagsToggleLabel')}
+                        </Text>
+                        <Text style={styles.tagSortSub}>
+                          {t(language, 'bofrostShowTagsToggleSub')}
+                        </Text>
+                      </View>
+                      <Switch
+                        value={Boolean(editListShowTagSort)}
+                        onValueChange={(val) => onToggleShowTagSort?.(val)}
+                        trackColor={{ false: '#CBD5E1', true: '#00A878' }}
+                        thumbColor="#FFFFFF"
+                      />
+                    </View>
+
+                    {isBofrostLocked && (
+                      <View style={styles.lockCard}>
+                        <Text style={styles.lockTitle}>
+                          {t(
+                            language,
+                            itemCount === 1
+                              ? 'bofrostLockedTitleSingle'
+                              : 'bofrostLockedTitlePlural',
+                            { count: itemCount }
+                          )}
+                        </Text>
+                        <Text style={styles.lockDesc}>
+                          {t(language, 'bofrostLockedDesc', {
+                            label: activePreset.label,
+                          })}
+                        </Text>
+                        <TouchableOpacity
+                          disabled={clearingItems}
+                          style={styles.clearItemsBtn}
+                          onPress={handleClearList}
+                        >
+                          {clearingItems ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <Text style={styles.clearItemsBtnText}>
+                              {t(language, 'bofrostClearListBtn')}
+                            </Text>
+                          )}
                         </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
+                      </View>
+                    )}
+                  </View>
+                )}
+
+                {(!bofrostSelected || Boolean(editListShowTagSort)) && (
+                  <>
+                    <Text style={styles.tagsSectionLabel}>{t(language, 'listTagsLabel')}</Text>
+                    <View style={styles.newTagRow}>
+                      <TextInput
+                        style={styles.newTagInput}
+                        placeholder={t(language, 'newListTagPlaceholder')}
+                        placeholderTextColor="#94A3B8"
+                        value={newTagText}
+                        onChangeText={setNewTagText}
+                        onSubmitEditing={handleAddCustomTag}
+                      />
+                      <TouchableOpacity style={styles.addTagBtn} onPress={handleAddCustomTag}>
+                        <Ionicons name="add" size={18} color="#FFFFFF" />
+                        <Text style={styles.addTagBtnText}>{t(language, 'addTagBtn')}</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {mergedTagOptions.length > 0 && (
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        style={styles.tagsScroll}
+                        contentContainerStyle={styles.tagsScrollContent}
+                      >
+                        {mergedTagOptions.map((tagName) => {
+                          const isSelected = selectedTags.some(
+                            (tName) => normalizeTagKey(tName) === normalizeTagKey(tagName)
+                          );
+                          const tColor = tagColors?.[tagName] || '#4338CA';
+                          return (
+                            <TouchableOpacity
+                              key={normalizeTagKey(tagName)}
+                              style={[
+                                styles.tagChip,
+                                isSelected
+                                  ? { backgroundColor: tColor, borderColor: tColor }
+                                  : { borderColor: tColor },
+                              ]}
+                              onPress={() => handleToggleTag(tagName)}
+                            >
+                              <Text
+                                style={[
+                                  styles.tagChipText,
+                                  isSelected && {
+                                    color: getContrastTextColor(tColor),
+                                    fontWeight: 'bold',
+                                  },
+                                ]}
+                              >
+                                {tagName}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </ScrollView>
+                    )}
+                  </>
                 )}
               </>
             ) : (
@@ -181,7 +351,7 @@ export default function ManageListModal({
                     color={canMoveLeft ? '#0F172A' : '#94A3B8'}
                   />
                   <Text style={[styles.reorderListText, !canMoveLeft && { color: '#94A3B8' }]}>
-                    Gauche
+                    {leftLabel}
                   </Text>
                 </TouchableOpacity>
 
@@ -195,7 +365,7 @@ export default function ManageListModal({
                   onPress={() => onMoveList(activeListId, 1)}
                 >
                   <Text style={[styles.reorderListText, !canMoveRight && { color: '#94A3B8' }]}>
-                    Droite
+                    {rightLabel}
                   </Text>
                   <Ionicons
                     name="arrow-forward"
@@ -289,6 +459,103 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#0F172A',
     marginBottom: 12,
+  },
+  lockedBlock: {
+    opacity: 0.45,
+  },
+  bofrostBox: {
+    marginTop: 10,
+    marginBottom: 4,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  bofrostLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#475569',
+    marginBottom: 8,
+  },
+  presetGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  presetChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+  },
+  presetChipActive: {
+    backgroundColor: '#00417A',
+    borderColor: '#00417A',
+  },
+  presetChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  presetChipTextActive: {
+    color: '#FFFFFF',
+  },
+  tagSortOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    gap: 10,
+  },
+  tagSortTextCol: {
+    flex: 1,
+  },
+  tagSortLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#0F172A',
+  },
+  tagSortSub: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  lockCard: {
+    marginTop: 10,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  lockTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#991B1B',
+  },
+  lockDesc: {
+    fontSize: 11,
+    color: '#7F1D1D',
+    marginTop: 3,
+    lineHeight: 16,
+  },
+  clearItemsBtn: {
+    marginTop: 8,
+    backgroundColor: '#EF4444',
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  clearItemsBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
   },
   tagsSectionLabel: {
     fontSize: 12,

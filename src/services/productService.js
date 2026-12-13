@@ -1,3 +1,5 @@
+import { lookupCollectAndGoBarcodeWithDebug } from './collectAndGoService';
+
 const MEALDB_BASE = 'https://www.themealdb.com/images/ingredients';
 
 const OFF_ENDPOINTS = [
@@ -12,6 +14,66 @@ const GENERIC_OFF_TAGS = new Set([
   'en:foods',
   'en:groceries',
 ]);
+
+// Correspondance entre les rayons Collect & Go (parentCatgroup_id_search) et les catégories de l'app
+const COLLECT_AND_GO_DEPT_RULES = {
+  '72024': {
+    offTags: ['en:beverages', 'en:juices-and-nectars', 'en:waters', 'en:sodas'],
+    catHints: ['boisson', 'boissons', 'beverage', 'beverages', 'drank', 'dranken', 'eau', 'jus'],
+  },
+  '72025': {
+    offTags: ['en:beverages', 'en:alcoholic-beverages', 'en:beers', 'en:wines'],
+    catHints: ['boisson', 'boissons', 'beverage', 'beverages', 'drank', 'dranken', 'alcool', 'biere', 'vin'],
+  },
+  '20001': {
+    offTags: ['en:fruits-and-vegetables', 'en:fruits', 'en:vegetables'],
+    catHints: ['fruit', 'fruits', 'legume', 'legumes', 'vegetable', 'vegetables', 'groenten'],
+  },
+  '20002': {
+    offTags: ['en:meats', 'en:fishes', 'en:seafood', 'en:prepared-meats'],
+    catHints: ['viande', 'viandes', 'poisson', 'poissons', 'charcuterie', 'meat', 'fish', 'vlees', 'vis'],
+  },
+  '20007': {
+    offTags: ['en:breads', 'en:cereals-and-potatoes', 'en:breakfast-cereals', 'en:pastries'],
+    catHints: ['pain', 'boulangerie', 'cereales', 'patisserie', 'bread', 'bakery', 'brood'],
+  },
+  '20008': {
+    offTags: ['en:spreads', 'en:sweet-spreads', 'en:jams'],
+    catHints: ['epicerie', 'petit dejeuner', 'tartinade', 'confiture', 'grocery', 'spreads'],
+  },
+  '20010': {
+    offTags: ['en:snacks', 'en:sweet-snacks', 'en:biscuits-and-cakes', 'en:chocolates'],
+    catHints: ['biscuit', 'biscuits', 'chocolat', 'snack', 'snacks', 'sucrerie', 'confiserie', 'koekjes'],
+  },
+  '20011': {
+    offTags: ['en:condiments', 'en:sauces', 'en:spices', 'en:fats'],
+    catHints: ['epicerie', 'condiment', 'condiments', 'sauce', 'sauces', 'epices', 'huile', 'grocery', 'kruiden'],
+  },
+  '20013': {
+    offTags: ['en:canned-foods'],
+    catHints: ['conserve', 'conserves', 'epicerie', 'canned', 'grocery'],
+  },
+  '20014': {
+    offTags: ['en:frozen-foods'],
+    catHints: ['surgele', 'surgeles', 'frozen', 'diepvries'],
+  },
+  '20015': {
+    offTags: ['en:baby-foods'],
+    catHints: ['bebe', 'baby'],
+  },
+  '20016': {
+    offTags: ['en:hygiene', 'en:cosmetics', 'en:personal-care'],
+    catHints: ['hygiene', 'soin', 'soins', 'sante', 'beaute', 'cosmetique', 'health', 'beauty', 'verzorging'],
+  },
+  '20017': {
+    offTags: ['en:cleaning-products', 'en:household'],
+    catHints: ['entretien', 'menage', 'nettoyage', 'maison', 'cleaning', 'household', 'huishouden'],
+  },
+  '20019': {
+    offTags: ['en:household'],
+    catHints: ['maison', 'entretien', 'household', 'huishouden'],
+  },
+};
 
 // Extended multilingual ingredient catalog (EN / FR / NL) verified against TheMealDB
 const GENERIC_INGREDIENTS = [
@@ -635,6 +697,28 @@ export async function fetchGenericProductImage(queryText) {
   return getGenericImageUrl(queryText) || null;
 }
 
+function scoreTextAgainstKeywords(cleanText, textWords, keywords, multiplier = 1) {
+  if (!cleanText) return 0;
+  let score = 0;
+
+  for (const kw of keywords) {
+    const normKw = normalizeText(kw);
+    if (!normKw) continue;
+
+    if (cleanText === normKw) {
+      score += 20 * multiplier;
+    } else if (normKw.includes(' ') && ` ${cleanText} `.includes(` ${normKw} `)) {
+      score += (14 + Math.min(normKw.length, 12)) * multiplier;
+    } else if (textWords.includes(normKw)) {
+      score += (6 + Math.min(normKw.length, 8)) * multiplier;
+    } else if (normKw.length >= 5 && cleanText.includes(normKw)) {
+      score += 4 * multiplier;
+    }
+  }
+
+  return score;
+}
+
 export function detectCategory(productName, categories = [], apiTags = []) {
   if (!Array.isArray(categories) || categories.length === 0) {
     return 'Autres';
@@ -643,12 +727,29 @@ export function detectCategory(productName, categories = [], apiTags = []) {
   const cleanName = normalizeText(productName);
   const nameWords = cleanName ? cleanName.split(' ') : [];
 
-  // Open Food Facts ordonne les tags du plus général au plus précis
-  const normalizedApiTags = Array.isArray(apiTags)
-    ? apiTags
-        .map((t) => String(t || '').toLowerCase().trim())
-        .filter((t) => t && !GENERIC_OFF_TAGS.has(t))
-    : [];
+  const normalizedApiTags = [];
+  const cgDeptIds = [];
+  const cgFuncTexts = [];
+
+  if (Array.isArray(apiTags)) {
+    for (const raw of apiTags) {
+      const str = String(raw || '').trim();
+      if (!str) continue;
+
+      if (str.startsWith('cg-dept:')) {
+        const deptId = str.slice('cg-dept:'.length).trim();
+        if (deptId) cgDeptIds.push(deptId);
+      } else if (str.startsWith('cg-func:')) {
+        const norm = normalizeText(str.slice('cg-func:'.length));
+        if (norm) cgFuncTexts.push({ text: norm, words: norm.split(' ') });
+      } else if (!str.startsWith('cg-facet:')) {
+        const lower = str.toLowerCase();
+        if (!GENERIC_OFF_TAGS.has(lower)) {
+          normalizedApiTags.push(lower);
+        }
+      }
+    }
+  }
 
   let bestCatId = 'Autres';
   let bestScore = 0;
@@ -665,8 +766,34 @@ export function detectCategory(productName, categories = [], apiTags = []) {
       : [];
     const legacyKeywords = Array.isArray(cat.keywords) ? cat.keywords : [];
     const offTags = Array.isArray(cat.offTags) ? cat.offTags : [];
+    const keywords = [...multilingualWords, ...legacyKeywords];
 
-    // 1. Score sur les tags Open Food Facts officiels de la catégorie
+    // 1. Priorité forte au rayon Collect & Go s'il est identifié
+    for (const deptId of cgDeptIds) {
+      const rule = COLLECT_AND_GO_DEPT_RULES[deptId];
+      if (!rule) continue;
+
+      const matchesOff = offTags.some((rawTag) => {
+        const cleanTag = String(rawTag || '').toLowerCase().trim();
+        return rule.offTags.some(
+          (rTag) =>
+            rTag === cleanTag ||
+            cleanTag.endsWith(`:${rTag.replace(/^[a-z]{2}:/, '')}`)
+        );
+      });
+
+      const normCatId = normalizeText(cat.id);
+      const normKeywords = keywords.map(normalizeText);
+      const matchesHint = rule.catHints.some(
+        (h) => normCatId.includes(h) || normKeywords.includes(h)
+      );
+
+      if (matchesOff || matchesHint) {
+        score += 80;
+      }
+    }
+
+    // 2. Score sur les tags OFF
     for (const rawTag of offTags) {
       const cleanTag = String(rawTag || '').toLowerCase().trim();
       if (!cleanTag) continue;
@@ -682,21 +809,11 @@ export function detectCategory(productName, categories = [], apiTags = []) {
       }
     }
 
-    // 2. Score sur les mots-clés (nom du produit uniquement, jamais en sous-chaîne dans les tags OFF)
-    const keywords = [...multilingualWords, ...legacyKeywords];
-    for (const kw of keywords) {
-      const normKw = normalizeText(kw);
-      if (!normKw) continue;
+    // 3. Score sur les mots-clés (nom du produit + SEOFunctionalName)
+    score += scoreTextAgainstKeywords(cleanName, nameWords, keywords, 1);
 
-      if (cleanName === normKw) {
-        score += 20;
-      } else if (normKw.includes(' ') && ` ${cleanName} `.includes(` ${normKw} `)) {
-        score += 14 + Math.min(normKw.length, 12);
-      } else if (nameWords.includes(normKw)) {
-        score += 6 + Math.min(normKw.length, 8);
-      } else if (normKw.length >= 5 && cleanName.includes(normKw)) {
-        score += 4;
-      }
+    for (const func of cgFuncTexts) {
+      score += scoreTextAgainstKeywords(func.text, func.words, keywords, 1.3);
     }
 
     if (score > bestScore) {
@@ -706,6 +823,30 @@ export function detectCategory(productName, categories = [], apiTags = []) {
   }
 
   return bestCatId;
+}
+
+function buildCollectAndGoTags(cgProduct) {
+  const tags = [];
+
+  if (Array.isArray(cgProduct?.categoryFacets)) {
+    for (const facet of cgProduct.categoryFacets) {
+      if (facet.id) {
+        tags.push(`cg-dept:${facet.id}`);
+        const rule = COLLECT_AND_GO_DEPT_RULES[facet.id];
+        if (Array.isArray(rule?.offTags)) {
+          rule.offTags.forEach((t) => {
+            if (!tags.includes(t)) tags.push(t);
+          });
+        }
+      }
+    }
+  }
+
+  if (cgProduct?.functionalName) {
+    tags.push(`cg-func:${cgProduct.functionalName}`);
+  }
+
+  return tags;
 }
 
 export async function lookupBarcode(barcode, lang = 'en') {
@@ -718,6 +859,46 @@ export async function lookupBarcode(barcode, lang = 'en') {
     nl: 'Onbekend merk',
   };
 
+  // 1. Recherche prioritaire via Collect & Go (Belgique)
+  let cgRes = null;
+  let cgDebug = 'Aucune réponse Collect & Go';
+
+  try {
+    cgRes = await lookupCollectAndGoBarcodeWithDebug(cleanCode, lang);
+    cgDebug = cgRes?.debugReason || cgDebug;
+  } catch (err) {
+    cgDebug = `Exception Collect & Go : ${err?.message || String(err)}`;
+  }
+
+  if (cgRes?.product?.name) {
+    const cgProduct = cgRes.product;
+    const cleanName = cgProduct.name.trim();
+    const rawProduct = cgProduct.netWeight
+      ? {
+          product_quantity: cgProduct.netWeight.amount,
+          product_quantity_unit: cgProduct.netWeight.unit,
+          quantity: cgProduct.content || '',
+        }
+      : cgProduct.content
+      ? { quantity: cgProduct.content }
+      : null;
+
+    return {
+      name: cleanName,
+      brand:
+        (cgProduct.brand || '').trim() ||
+        unknownBrandFallback[lang] ||
+        unknownBrandFallback.en,
+      image: cgProduct.image || getGenericImageUrl(cleanName) || null,
+      categoriesTags: buildCollectAndGoTags(cgProduct),
+      source: 'collectandgo',
+      price: cgProduct.price ?? null,
+      collectAndGoDebug: cgDebug,
+      rawProduct,
+    };
+  }
+
+  // 2. Fallback sur les bases Open Food / Beauty / Products Facts
   for (const baseUrl of OFF_ENDPOINTS) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
@@ -759,6 +940,8 @@ export async function lookupBarcode(barcode, lang = 'en') {
           unknownBrandFallback.en,
         image: p.image_front_small_url || p.image_small_url || p.image_url || null,
         categoriesTags: Array.isArray(p.categories_tags) ? p.categories_tags : [],
+        source: 'openfoodfacts',
+        collectAndGoDebug: cgDebug,
         rawProduct: p,
       };
     } catch (err) {
@@ -766,5 +949,8 @@ export async function lookupBarcode(barcode, lang = 'en') {
     }
   }
 
-  return null;
+  return {
+    notFound: true,
+    collectAndGoDebug: cgDebug,
+  };
 }

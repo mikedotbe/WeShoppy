@@ -1,0 +1,431 @@
+import { useState, useEffect, useMemo } from 'react';
+import { Alert } from 'react-native';
+import {
+  collection,
+  addDoc,
+  doc,
+  updateDoc,
+  deleteField,
+} from 'firebase/firestore';
+import { db } from '../../firebaseConfig';
+import {
+  getUnitConfig,
+  roundQuantity,
+  parseQuickQuantityAndUnit,
+} from '../constants/units';
+import { FEATURES } from '../constants/features';
+import { fetchGenericProductImage } from '../services/productService';
+import { DEFAULT_BOFROST_PRESET } from '../services/bofrostService';
+import { ensureNotificationPermission } from '../services/notificationService';
+import {
+  normalizeTagKey,
+  clearCheckedItemsDoc,
+  resolveCategoryWithMemoryDoc,
+  saveEditedItemDoc,
+  changeItemQuantityDoc,
+  toggleItemCheckedDoc,
+  updateItemPickedProgressDoc,
+  deleteItemDoc,
+  moveItemToListDoc,
+} from '../services/listService';
+import { t } from '../i18n/translations';
+
+export default function useItemActions({
+  user,
+  activeListId,
+  activeIsBofrost = false,
+  activeBofrostPresetId = DEFAULT_BOFROST_PRESET,
+  isListAdmin = false,
+  items = [],
+  filteredItems = [],
+  categories = [],
+  tagFilter = null,
+  selectedTag = '',
+  setSelectedTag,
+  ensureTagInActiveList,
+  hasFeature,
+  onRequireProFeature,
+  language = 'fr',
+}) {
+  const [textInput, setTextInput] = useState('');
+  const [selectedUnit, setSelectedUnit] = useState('p');
+  const [newItemNoteInput, setNewItemNoteInput] = useState('');
+  const [addPanelOpen, setAddPanelOpen] = useState(false);
+
+  const [bofrostAddVisible, setBofrostAddVisible] = useState(false);
+  const [bofrostDetailItem, setBofrostDetailItem] = useState(null);
+  const [bofrostDateModalVisible, setBofrostDateModalVisible] = useState(false);
+
+  const [editingItem, setEditingItem] = useState(null);
+  const [itemToMove, setItemToMove] = useState(null);
+  const [movingItem, setMovingItem] = useState(false);
+  const [pickProgressItem, setPickProgressItem] = useState(null);
+
+  useEffect(() => {
+    setItemToMove(null);
+    setBofrostDateModalVisible(false);
+  }, [activeListId]);
+
+  const remainingCount = useMemo(
+    () => filteredItems.filter((i) => !i.checked).length,
+    [filteredItems]
+  );
+
+  const checkedCount = useMemo(
+    () => filteredItems.filter((i) => i.checked).length,
+    [filteredItems]
+  );
+
+  const activeProgressItem = useMemo(
+    () =>
+      pickProgressItem
+        ? items.find((i) => i.id === pickProgressItem.id) || pickProgressItem
+        : null,
+    [pickProgressItem, items]
+  );
+
+  const handleSaveEditedItem = async (itemId, updatedPayload) => {
+    const targetId = typeof itemId === 'string' ? itemId : editingItem?.id;
+    if (!targetId || !activeListId) return;
+
+    const targetItem = items.find((i) => i.id === targetId) || editingItem;
+    const payload =
+      updatedPayload && typeof updatedPayload === 'object' && !Array.isArray(updatedPayload)
+        ? updatedPayload
+        : itemId && typeof itemId === 'object'
+        ? itemId
+        : {};
+
+    const cleanName = String(payload.name ?? targetItem?.name ?? '').trim();
+    if (!cleanName) return;
+
+    const newUnit = activeIsBofrost ? 'p' : payload.unit || targetItem?.unit || 'p';
+    const uCfg = getUnitConfig(newUnit);
+    const parsedQty = parseFloat(
+      String(payload.quantity ?? targetItem?.quantity ?? uCfg.min).replace(',', '.')
+    );
+    const validQty =
+      !isNaN(parsedQty) && parsedQty > 0 ? roundQuantity(parsedQty) : uCfg.min;
+
+    const parsedWeight = parseFloat(
+      String(payload.unitWeight ?? '').replace(',', '.')
+    );
+    const validUnitWeight =
+      !isNaN(parsedWeight) && parsedWeight > 0 ? parsedWeight : null;
+
+    const rawTag = payload.tag ?? targetItem?.tag ?? '';
+    const canonicalTag = await ensureTagInActiveList(rawTag);
+
+    const hasImageProp =
+      !activeIsBofrost && Object.prototype.hasOwnProperty.call(payload, 'image');
+
+    const bofrostFieldUpdates = activeIsBofrost
+      ? {
+          bofrostCode: Object.prototype.hasOwnProperty.call(payload, 'bofrostCode')
+            ? payload.bofrostCode
+              ? String(payload.bofrostCode).trim()
+              : null
+            : targetItem?.bofrostCode ?? null,
+          unitPrice: Object.prototype.hasOwnProperty.call(payload, 'unitPrice')
+            ? payload.unitPrice !== null && payload.unitPrice !== undefined
+              ? Number(payload.unitPrice)
+              : null
+            : targetItem?.unitPrice ?? null,
+          formattedPrice: Object.prototype.hasOwnProperty.call(
+            payload,
+            'formattedPrice'
+          )
+            ? payload.formattedPrice || null
+            : targetItem?.formattedPrice ?? null,
+          grammage: Object.prototype.hasOwnProperty.call(payload, 'grammage')
+            ? payload.grammage
+              ? String(payload.grammage).trim()
+              : null
+            : targetItem?.grammage ?? null,
+        }
+      : {};
+
+    const updates = {
+      name: cleanName,
+      quantity: validQty,
+      unit: newUnit,
+      unitWeight: activeIsBofrost ? null : validUnitWeight,
+      unitWeightType:
+        !activeIsBofrost && validUnitWeight
+          ? payload.unitWeightType || targetItem?.unitWeightType || 'g'
+          : null,
+      category: payload.category || targetItem?.category || 'Autres',
+      tag: canonicalTag,
+      note: activeIsBofrost ? '' : String(payload.note ?? targetItem?.note ?? '').trim(),
+      ...(hasImageProp ? { image: payload.image } : {}),
+      ...bofrostFieldUpdates,
+    };
+
+    setEditingItem(null);
+    await saveEditedItemDoc({
+      activeListId,
+      targetId,
+      targetItem,
+      updates,
+      language,
+      resetBarcodePref: payload.resetBarcodePref,
+      hasImageProp,
+      isBofrost: activeIsBofrost,
+    });
+  };
+
+  const handleConfirmMoveItem = async (targetListId) => {
+    if (!itemToMove || !activeListId || movingItem) return;
+    setMovingItem(true);
+    try {
+      await moveItemToListDoc({
+        sourceListId: activeListId,
+        targetListId,
+        item: itemToMove,
+      });
+      setItemToMove(null);
+    } catch (err) {
+      Alert.alert(
+        t(language, 'errorTitle'),
+        err?.message || t(language, 'productReadErrorMsg')
+      );
+    } finally {
+      setMovingItem(false);
+    }
+  };
+
+  const handleClearChecked = () => {
+    if (!activeListId || checkedCount === 0) return;
+    Alert.alert(
+      t(language, 'clearPickedTitle'),
+      t(language, 'clearPickedConfirm', { count: checkedCount }),
+      [
+        { text: t(language, 'cancel'), style: 'cancel' },
+        {
+          text: t(language, 'clear'),
+          style: 'destructive',
+          onPress: () =>
+            clearCheckedItemsDoc(
+              activeListId,
+              filteredItems.filter((i) => i.checked)
+            ),
+        },
+      ]
+    );
+  };
+
+  const handleAddBofrostProduct = async (product) => {
+    if (!activeListId || !product) return;
+
+    if (!hasFeature(FEATURES.BOFROST_MODE)) {
+      setBofrostAddVisible(false);
+      onRequireProFeature?.(t(language, 'proBenefitBofrost'));
+      return;
+    }
+
+    const presetId = product.sitePresetId || activeBofrostPresetId;
+    const code =
+      product.bofrostCode != null && String(product.bofrostCode).trim() !== ''
+        ? String(product.bofrostCode).trim()
+        : null;
+    const canonicalTag = await ensureTagInActiveList(selectedTag);
+
+    const existing = items.find(
+      (i) =>
+        !i.checked &&
+        code &&
+        String(i.bofrostCode || '').trim() === code &&
+        (i.sitePresetId || DEFAULT_BOFROST_PRESET) === presetId &&
+        normalizeTagKey(i.tag) === normalizeTagKey(canonicalTag)
+    );
+
+    if (existing) {
+      await changeItemQuantityDoc(activeListId, existing, 1);
+      return;
+    }
+
+    const apiCategory = String(product.category || '').trim() || 'Autres';
+    const authorName = user?.email ? user.email.split('@')[0] : t(language, 'me');
+    await addDoc(collection(db, 'lists', activeListId, 'items'), {
+      name: String(product.name || '').trim(),
+      brand: t(language, 'addedBy', { name: authorName }),
+      source: 'bofrost',
+      bofrostCode: code,
+      sitePresetId: presetId,
+      productUrl: product.productUrl || null,
+      image: product.image || null,
+      detailImage: product.detailImage || product.image || null,
+      quantity: 1,
+      unit: 'p',
+      unitPrice:
+        product.unitPrice !== null && product.unitPrice !== undefined
+          ? Number(product.unitPrice)
+          : null,
+      formattedPrice: product.formattedPrice || null,
+      grammage: product.grammage || null,
+      basePriceText: product.basePriceText || null,
+      pickedQuantity: 0,
+      category: apiCategory,
+      categoryPath: product.categoryPath || null,
+      tag: canonicalTag,
+      note: '',
+      checked: false,
+      createdAtMs: Date.now(),
+    });
+  };
+
+  const handleSaveBofrostNextDelivery = async (nextDateIso) => {
+    if (!activeListId || !isListAdmin) return;
+    if (nextDateIso) {
+      await ensureNotificationPermission();
+    }
+    await updateDoc(doc(db, 'lists', activeListId), {
+      nextDeliveryDate: nextDateIso ? nextDateIso : deleteField(),
+    });
+  };
+
+  const handleOpenAddModal = () => {
+    if (tagFilter === '__SELF__') setSelectedTag?.('');
+    else if (tagFilter) setSelectedTag?.(tagFilter);
+
+    if (activeIsBofrost) {
+      if (!hasFeature(FEATURES.BOFROST_MODE)) {
+        onRequireProFeature?.(t(language, 'proBenefitBofrost'));
+        return;
+      }
+      setBofrostAddVisible(true);
+    } else {
+      setAddPanelOpen(true);
+    }
+  };
+
+  const addManualItem = async () => {
+    const trimmedRaw = textInput.trim();
+    const trimmedNote = newItemNoteInput.trim();
+    if (!trimmedRaw || !activeListId) return;
+
+    const parsed = parseQuickQuantityAndUnit(trimmedRaw, selectedUnit);
+    const finalName = parsed.name;
+    const finalUnit = parsed.unit;
+    const unitCfg = getUnitConfig(finalUnit);
+    const initialQty = parsed.quantity ?? unitCfg.min;
+    const canonicalTag = await ensureTagInActiveList(selectedTag);
+
+    const existing = items.find(
+      (i) =>
+        !i.checked &&
+        i.name.toLowerCase() === finalName.toLowerCase() &&
+        (i.unit || 'p') === finalUnit &&
+        normalizeTagKey(i.tag) === normalizeTagKey(canonicalTag) &&
+        !trimmedNote
+    );
+
+    setTextInput('');
+    setNewItemNoteInput('');
+    setSelectedUnit('p');
+
+    if (existing) {
+      const increment = parsed.quantity ?? unitCfg.step;
+      await updateDoc(doc(db, 'lists', activeListId, 'items', existing.id), {
+        quantity: roundQuantity((existing.quantity || unitCfg.min) + increment),
+      });
+    } else {
+      const autoCategory = await resolveCategoryWithMemoryDoc(
+        activeListId,
+        finalName,
+        categories
+      );
+      const authorName = user?.email ? user.email.split('@')[0] : t(language, 'me');
+      const docRef = await addDoc(collection(db, 'lists', activeListId, 'items'), {
+        name: finalName,
+        brand: t(language, 'addedBy', { name: authorName }),
+        image: null,
+        quantity: initialQty,
+        unit: finalUnit,
+        pickedQuantity: 0,
+        category: autoCategory,
+        tag: canonicalTag,
+        note: trimmedNote,
+        checked: false,
+        createdAtMs: Date.now(),
+      });
+
+      fetchGenericProductImage(finalName, language).then((foundImage) => {
+        if (foundImage) {
+          updateDoc(docRef, { image: foundImage }).catch(() => {});
+        }
+      });
+    }
+  };
+
+  const handleToggleItemChecked = (item) => {
+    if (!activeListId || !item) return;
+    return toggleItemCheckedDoc(activeListId, item);
+  };
+
+  const handleChangeItemQuantity = (item, dir) => {
+    if (!activeListId || !item) return;
+    return changeItemQuantityDoc(activeListId, item, dir);
+  };
+
+  const handleDeleteItem = (itemOrId) => {
+    const id = typeof itemOrId === 'string' ? itemOrId : itemOrId?.id;
+    if (!activeListId || !id) return;
+    return deleteItemDoc(activeListId, id);
+  };
+
+  const handleConfirmPickedProgress = async (
+    item,
+    newPicked,
+    newTotalQty,
+    newUnit
+  ) => {
+    if (!activeListId || !item) return;
+    await updateItemPickedProgressDoc(
+      activeListId,
+      item,
+      newPicked,
+      newTotalQty,
+      newUnit
+    );
+    setPickProgressItem(null);
+  };
+
+  return {
+    textInput,
+    setTextInput,
+    selectedUnit,
+    setSelectedUnit,
+    newItemNoteInput,
+    setNewItemNoteInput,
+    addPanelOpen,
+    setAddPanelOpen,
+    bofrostAddVisible,
+    setBofrostAddVisible,
+    bofrostDetailItem,
+    setBofrostDetailItem,
+    bofrostDateModalVisible,
+    setBofrostDateModalVisible,
+    editingItem,
+    setEditingItem,
+    itemToMove,
+    setItemToMove,
+    movingItem,
+    pickProgressItem,
+    setPickProgressItem,
+    activeProgressItem,
+    remainingCount,
+    checkedCount,
+    handleSaveEditedItem,
+    handleConfirmMoveItem,
+    handleClearChecked,
+    handleAddBofrostProduct,
+    handleSaveBofrostNextDelivery,
+    handleOpenAddModal,
+    addManualItem,
+    handleToggleItemChecked,
+    handleChangeItemQuantity,
+    handleDeleteItem,
+    handleConfirmPickedProgress,
+  };
+}

@@ -14,6 +14,8 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   UNIT_OPTIONS,
   getUnitConfig,
+  getUnitShortLabel,
+  getUnitFullLabel,
   roundQuantity,
 } from '../constants/units';
 import {
@@ -22,7 +24,93 @@ import {
 } from '../services/unitConversionService';
 import { t } from '../i18n/translations';
 
-const QUICK_GRAMS_ML = [100, 200, 250, 500];
+const COUNT_UNITS = ['p', 't', 'pk', 'bte'];
+const INDIVIDUAL_UNITS = ['p', 't'];
+const CONTAINER_UNITS = ['pk', 'bte'];
+const MASS_UNITS = ['g', 'kg'];
+const VOLUME_UNITS = ['ml', 'cl', 'L'];
+
+const QUICK_PRESETS_BY_UNIT = {
+  g: [100, 200, 250, 500],
+  ml: [100, 200, 250, 500],
+  cl: [25, 33, 50, 75],
+  L: [0.5, 1, 1.5, 2],
+  t: [1, 2, 3, 4, 5, 6, 8, 10],
+};
+
+const BEVERAGE_REGEX =
+  /\b(eau|eaux|water|cola|coca|pepsi|fanta|sprite|icetea|ice\s*tea|jus|sap|juice|lait|melk|milk|bieres?|bier|beers?|sodas?|limonades?|spa|chaudfontaine|bru|valvert|villers|spadel|sourcy|bar[\s-]*le[\s-]*duc|evian|contrex|vittel|volvic|cristaline|badoit|hepar|courmayeur|salvetat|quezac|rozana|vichy|celestins|(?:saint|st)[\s-]*yorre|wattwiller|montcalm|perrier|san\s*pellegrino|pellegrino|acqua\s*panna|gerolsteiner|jupiler|leffe|stella|maes|cristal|oasis|schweppes)\b/;
+
+const EGG_REGEX = /\b(oeufs?|eieren|ei|eggs?)\b/;
+
+function normalizeForMatch(text = '') {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/œ/g, 'oe')
+    .replace(/æ/g, 'ae')
+    .trim();
+}
+
+function inferObviousCountConversion(productName = '', qty, fromUnit, toUnit) {
+  const cleanName = normalizeForMatch(productName);
+  if (!cleanName) return null;
+
+  // Boissons : 6 pièces <-> 1 pack (ou taille explicite dans le nom, ex. x8, x12, x24)
+  if (BEVERAGE_REGEX.test(cleanName)) {
+    const explicitPackMatch = cleanName.match(
+      /(?:\bx\s*|\bpack\s*(?:de\s*)?)(\d{1,2})\b/
+    );
+    const packSize = explicitPackMatch ? parseInt(explicitPackMatch[1], 10) : 6;
+
+    if (INDIVIDUAL_UNITS.includes(fromUnit) && toUnit === 'pk') {
+      if (qty >= packSize && qty % packSize === 0) {
+        return roundQuantity(qty / packSize);
+      }
+      return null;
+    }
+    if (fromUnit === 'pk' && INDIVIDUAL_UNITS.includes(toUnit)) {
+      return roundQuantity(qty * packSize);
+    }
+  }
+
+  // Œufs : base 6 par défaut (6 p <-> 1 bte/pk, 12 p <-> 2 bte/pk), ou taille explicite (x10, x12)
+  if (EGG_REGEX.test(cleanName)) {
+    const explicitBoxMatch = cleanName.match(
+      /(?:\bx\s*|\bboite\s*(?:de\s*)?|\b)(\d{1,2})\b/
+    );
+    const explicitSize = explicitBoxMatch
+      ? parseInt(explicitBoxMatch[1], 10)
+      : null;
+    const boxSize = explicitSize === 10 || explicitSize === 12 ? explicitSize : 6;
+
+    if (fromUnit === 'p' && CONTAINER_UNITS.includes(toUnit)) {
+      if (qty >= boxSize && qty % boxSize === 0) {
+        return roundQuantity(qty / boxSize);
+      }
+      if (boxSize === 6 && qty === 10) return 1;
+      return null;
+    }
+    if (CONTAINER_UNITS.includes(fromUnit) && toUnit === 'p') {
+      return roundQuantity(qty * boxSize);
+    }
+  }
+
+  return null;
+}
+
+function toBaseGramsOrMl(val, unitId) {
+  if (unitId === 'kg' || unitId === 'L') return val * 1000;
+  if (unitId === 'cl') return val * 10;
+  return val;
+}
+
+function fromBaseGramsOrMl(baseVal, unitId) {
+  if (unitId === 'kg' || unitId === 'L') return baseVal / 1000;
+  if (unitId === 'cl') return baseVal / 10;
+  return baseVal;
+}
 
 export default function PickQuantityModal({
   item,
@@ -78,20 +166,63 @@ export default function PickQuantityModal({
     setUnit(newUnitId);
     setSuggestion(null);
 
-    // 1. Instant exact mathematical conversion (kg <-> g, L <-> cl <-> ml)
-    const exactCompatible = convertCompatibleUnits(prevQty, prevUnit, newUnitId);
-    if (exactCompatible !== null) {
-      applyNewTarget(exactCompatible);
+    const isSameSubFamily =
+      (INDIVIDUAL_UNITS.includes(prevUnit) && INDIVIDUAL_UNITS.includes(newUnitId)) ||
+      (CONTAINER_UNITS.includes(prevUnit) && CONTAINER_UNITS.includes(newUnitId));
+
+    // 1. Conserver la quantité uniquement dans la même sous-famille (p <-> t, pk <-> bte)
+    if (isSameSubFamily) {
+      applyNewTarget(Math.max(newCfg.min, prevQty));
       return;
     }
 
-    // 2. Immediate clean default value (0 ms) so UI never blocks
-    let fallbackDefault = newCfg.min;
-    if (newUnitId === 'g' || newUnitId === 'ml') fallbackDefault = 250;
-    else if (newUnitId === 'cl') fallbackDefault = 50;
-    applyNewTarget(fallbackDefault);
+    // 2. Conversions évidentes (ex. 6 pièces de boisson -> 1 pack, 12 œufs -> 2 boîtes ou 2 packs)
+    const obviousCount = inferObviousCountConversion(
+      item.name,
+      prevQty,
+      prevUnit,
+      newUnitId
+    );
+    if (obviousCount !== null) {
+      applyNewTarget(obviousCount);
+      return;
+    }
 
-    // 3. In parallel: estimate via OpenFoodFacts scanned net weight -> lookup -> AI
+    // 3. Conversion mathématique exacte uniquement entre unités de mesure (kg <-> g, L <-> cl <-> ml)
+    const isSameMeasureFamily =
+      (MASS_UNITS.includes(prevUnit) && MASS_UNITS.includes(newUnitId)) ||
+      (VOLUME_UNITS.includes(prevUnit) && VOLUME_UNITS.includes(newUnitId));
+
+    if (isSameMeasureFamily) {
+      const exactCompatible = convertCompatibleUnits(prevQty, prevUnit, newUnitId);
+      if (exactCompatible !== null) {
+        applyNewTarget(exactCompatible);
+        return;
+      }
+    }
+
+    // 4. Valeur immédiate cohérente (0 ms) : reset à 1 pour p/t <-> pk/bte
+    const isCountSwap =
+      COUNT_UNITS.includes(prevUnit) && COUNT_UNITS.includes(newUnitId);
+    const isMassVolumeSwap =
+      (MASS_UNITS.includes(prevUnit) && VOLUME_UNITS.includes(newUnitId)) ||
+      (VOLUME_UNITS.includes(prevUnit) && MASS_UNITS.includes(newUnitId));
+
+    let immediateTarget = newCfg.min;
+    if (isMassVolumeSwap) {
+      const approx = roundQuantity(
+        fromBaseGramsOrMl(toBaseGramsOrMl(prevQty, prevUnit), newUnitId)
+      );
+      immediateTarget = approx > 0 ? approx : newCfg.min;
+    } else if (newUnitId === 'g' || newUnitId === 'ml') {
+      immediateTarget = 500;
+    } else if (newUnitId === 'cl') {
+      immediateTarget = 50;
+    }
+
+    applyNewTarget(immediateTarget);
+
+    // 5. En parallèle : estimation OpenFoodFacts / IA (proposition non bloquante)
     const knownWeight =
       item.unitWeight && item.unitWeightType
         ? { amount: item.unitWeight, unit: item.unitWeightType }
@@ -108,11 +239,12 @@ export default function PickQuantityModal({
     setLoadingSuggestion(false);
 
     if (result && result.convertedQty > 0) {
-      if (knownWeight) {
-        applyNewTarget(result.convertedQty);
-      } else {
+      const suggestedClean = roundQuantity(result.convertedQty);
+      if (knownWeight && !isCountSwap && !isMassVolumeSwap) {
+        applyNewTarget(suggestedClean);
+      } else if (suggestedClean !== roundQuantity(immediateTarget)) {
         setSuggestion({
-          convertedQty: result.convertedQty,
+          convertedQty: suggestedClean,
           unitBaseAmount: result.unitBaseAmount,
           prevQty,
           prevUnit,
@@ -140,8 +272,15 @@ export default function PickQuantityModal({
 
   const isAll = pickedQty >= targetQty;
   const isNone = pickedQty === 0;
-  const unitSuffix = unit !== 'p' ? ` ${unit}` : '';
+  const shortUnit = getUnitShortLabel(unit, language);
+  const unitSuffix = unit !== 'p' ? ` ${shortUnit}` : '';
   const remaining = roundQuantity(Math.max(0, targetQty - pickedQty));
+
+  const parsedLiveQty = parseFloat(String(qtyText || '').replace(',', '.'));
+  const displayQtyForLabel =
+    !isNaN(parsedLiveQty) && parsedLiveQty > 0 ? parsedLiveQty : targetQty;
+
+  const quickPresets = QUICK_PRESETS_BY_UNIT[unit] || null;
 
   return (
     <Modal visible={!!item} transparent animationType="fade">
@@ -170,7 +309,7 @@ export default function PickQuantityModal({
                       selected && styles.unitChipTextActive,
                     ]}
                   >
-                    {u.id}
+                    {getUnitShortLabel(u.id, language)}
                   </Text>
                 </TouchableOpacity>
               );
@@ -200,10 +339,14 @@ export default function PickQuantityModal({
               <Text style={styles.suggestionText} numberOfLines={1}>
                 {t(language, 'applySuggestion')}{' '}
                 <Text style={{ fontWeight: 'bold' }}>
-                  {suggestion.convertedQty} {suggestion.toUnit}
+                  {suggestion.convertedQty}{' '}
+                  {getUnitShortLabel(suggestion.toUnit, language)}
                 </Text>
                 {suggestion.unitBaseAmount
-                  ? ` (${suggestion.prevQty} × ${suggestion.unitBaseAmount} ${suggestion.toUnit})`
+                  ? ` (${suggestion.prevQty} × ${suggestion.unitBaseAmount} ${getUnitShortLabel(
+                      suggestion.toUnit,
+                      language
+                    )})`
                   : ''}{' '}
                 • {suggestion.source}
               </Text>
@@ -228,7 +371,9 @@ export default function PickQuantityModal({
                 onChangeText={handleManualTargetInput}
                 selectTextOnFocus
               />
-              <Text style={styles.targetUnitLabel}>{unit}</Text>
+              <Text style={styles.targetUnitLabel} numberOfLines={1}>
+                {getUnitFullLabel(unit, displayQtyForLabel, language)}
+              </Text>
             </View>
 
             <TouchableOpacity
@@ -239,10 +384,10 @@ export default function PickQuantityModal({
             </TouchableOpacity>
           </View>
 
-          {/* Quick preset pills when g or ml is selected */}
-          {(unit === 'g' || unit === 'ml') && (
+          {/* Contextual quick preset pills */}
+          {quickPresets && (
             <View style={styles.quickPresetsRow}>
-              {QUICK_GRAMS_ML.map((preset) => (
+              {quickPresets.map((preset) => (
                 <TouchableOpacity
                   key={preset}
                   style={[
@@ -256,8 +401,9 @@ export default function PickQuantityModal({
                       styles.presetChipText,
                       targetQty === preset && styles.presetChipTextActive,
                     ]}
+                    numberOfLines={1}
                   >
-                    {preset} {unit}
+                    {preset} {shortUnit}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -452,37 +598,44 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   targetInputWrapper: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'baseline',
-    gap: 4,
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
   },
   targetInput: {
     fontSize: 18,
     fontWeight: 'bold',
     color: '#0F172A',
-    minWidth: 50,
+    minWidth: 46,
     textAlign: 'center',
     paddingVertical: 2,
     borderBottomWidth: 1.5,
     borderBottomColor: '#CBD5E1',
   },
   targetUnitLabel: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
-    color: '#64748B',
+    color: '#475569',
+    flexShrink: 1,
   },
   quickPresetsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 6,
     marginBottom: 8,
   },
   presetChip: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: '22%',
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#CBD5E1',
     borderRadius: 8,
     paddingVertical: 5,
+    paddingHorizontal: 4,
     alignItems: 'center',
   },
   presetChipActive: {

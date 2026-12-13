@@ -16,12 +16,25 @@ import {
   where,
 } from 'firebase/firestore';
 import { db } from '../../firebaseConfig';
+import { DEFAULT_CATEGORIES, getCategoryLabel } from '../constants/categories';
 import { getUnitConfig, roundQuantity } from '../constants/units';
+import { t } from '../i18n/translations';
 import {
   detectCategory,
   fetchGenericProductImage,
   getGenericImageUrl,
 } from './productService';
+
+export const DEFAULT_BOFROST_PRESET = 'be-fr';
+
+export const isBofrostStoreId = (storeId) =>
+  String(storeId || '').trim().toLowerCase() === 'bofrost';
+
+export const isBofrostList = (listData) =>
+  listData?.listType === 'bofrost' || isBofrostStoreId(listData?.storeId);
+
+export const isClassicList = (listData) =>
+  Boolean(listData) && !isBofrostList(listData);
 
 export const normalizeTagKey = (name) =>
   String(name || '').trim().toLowerCase();
@@ -37,6 +50,30 @@ export const dedupeTags = (namesList = []) => {
     }
   });
   return Array.from(seen.values());
+};
+
+export const getListItemCountDoc = async (listId) => {
+  if (!listId) return 0;
+  const snap = await getDocs(collection(db, 'lists', listId, 'items'));
+  return snap.size;
+};
+
+export const isBofrostListLockedDoc = async (listId, listData = null) => {
+  if (!listId) return false;
+
+  let current = listData;
+  if (!current) {
+    const snap = await getDoc(doc(db, 'lists', listId));
+    if (!snap.exists()) return false;
+    current = snap.data();
+  }
+
+  if (!isBofrostList(current)) {
+    return false;
+  }
+
+  const count = await getListItemCountDoc(listId);
+  return count > 0;
 };
 
 export const updateUserDoc = async (uid, data) => {
@@ -126,11 +163,25 @@ export const deleteLoyaltyCardDoc = async ({
   }
 };
 
-export const createListDoc = async ({ uid, name, storeId, tags = [] }) => {
+export const createListDoc = async ({
+  uid,
+  name,
+  storeId,
+  tags = [],
+  sitePresetId = DEFAULT_BOFROST_PRESET,
+}) => {
+  const bofrostSelected = isBofrostStoreId(storeId);
+
   const docRef = await addDoc(collection(db, 'lists'), {
     name,
     storeId: storeId || null,
     tags: dedupeTags(tags),
+    ...(bofrostSelected
+      ? {
+          listType: 'bofrost',
+          sitePresetId: String(sitePresetId || DEFAULT_BOFROST_PRESET).trim(),
+        }
+      : {}),
     ownerUid: uid,
     adminUids: [],
     memberUids: [uid],
@@ -139,15 +190,64 @@ export const createListDoc = async ({ uid, name, storeId, tags = [] }) => {
   return docRef.id;
 };
 
-export const updateListDoc = async ({ listId, name, storeId, tags }) => {
+export const updateListDoc = async ({
+  listId,
+  name,
+  storeId,
+  tags,
+  sitePresetId,
+}) => {
+  const listRef = doc(db, 'lists', listId);
+  const currentSnap = await getDoc(listRef);
+  const currentData = currentSnap.exists() ? currentSnap.data() : {};
+
+  const prevStoreId = currentData?.storeId || null;
+  const nextStoreId = storeId || null;
+  const wasBofrost = isBofrostList(currentData);
+  const willBeBofrost = isBofrostStoreId(nextStoreId);
+
+  const nextPreset = willBeBofrost
+    ? String(
+        sitePresetId || currentData?.sitePresetId || DEFAULT_BOFROST_PRESET
+      ).trim()
+    : null;
+
+  const isStoreChanging = prevStoreId !== nextStoreId;
+  const isBofrostPresetChanging =
+    wasBofrost &&
+    willBeBofrost &&
+    sitePresetId !== undefined &&
+    nextPreset !== (currentData?.sitePresetId || null);
+
+  if (isStoreChanging || isBofrostPresetChanging) {
+    const itemCount = await getListItemCountDoc(listId);
+    if (itemCount > 0) {
+      const err = new Error(
+        'L’enseigne et le site bofrost sont verrouillés tant que la liste contient des articles. Videz entièrement la liste pour les modifier.'
+      );
+      err.code = 'LIST_TYPE_LOCKED';
+      throw err;
+    }
+  }
+
   const payload = {
     name,
-    storeId: storeId || null,
+    storeId: nextStoreId,
   };
+
   if (Array.isArray(tags)) {
     payload.tags = dedupeTags(tags);
   }
-  await updateDoc(doc(db, 'lists', listId), payload);
+
+  if (willBeBofrost) {
+    payload.listType = 'bofrost';
+    payload.sitePresetId = nextPreset;
+  } else if (wasBofrost) {
+    payload.listType = deleteField();
+    payload.sitePresetId = deleteField();
+  }
+
+  await updateDoc(listRef, payload);
 };
 
 export const deleteListWithItemsDoc = async ({ uid, listId, clearPersonalColor }) => {
@@ -205,6 +305,17 @@ export const clearCheckedItemsDoc = async (listId, checkedItems) => {
   await batch.commit();
 };
 
+export const clearAllItemsDoc = async (listId) => {
+  const itemsSnap = await getDocs(collection(db, 'lists', listId, 'items'));
+  const batch = writeBatch(db);
+  itemsSnap.forEach((itemDoc) => batch.delete(itemDoc.ref));
+  await batch.commit();
+  return {
+    deletedCount: itemsSnap.size,
+    unlockedListType: true,
+  };
+};
+
 export const resolveCategoryWithMemoryDoc = async (
   activeListId,
   productName,
@@ -220,7 +331,7 @@ export const resolveCategoryWithMemoryDoc = async (
       if (prefSnap.exists()) {
         return prefSnap.data().category;
       }
-    } catch (err) {}
+    } catch {}
   }
   return detectCategory(productName, categories, apiTags);
 };
@@ -233,13 +344,20 @@ export const saveEditedItemDoc = async ({
   language,
   resetBarcodePref,
   hasImageProp,
+  isBofrost = false,
 }) => {
   const finalUpdates = { ...updates };
 
-  if (
+  if (isBofrost) {
+    delete finalUpdates.image;
+    delete finalUpdates.detailImage;
+    finalUpdates.comment = null;
+    finalUpdates.unit = 'p';
+  } else if (
     !hasImageProp &&
     targetItem &&
     !targetItem.barcode &&
+    finalUpdates.name &&
     finalUpdates.name.toLowerCase() !== targetItem.name.toLowerCase()
   ) {
     const localGeneric = getGenericImageUrl(finalUpdates.name);
@@ -254,7 +372,10 @@ export const saveEditedItemDoc = async ({
   await updateDoc(doc(db, 'lists', activeListId, 'items', targetId), finalUpdates);
 
   try {
-    const cleanKey = finalUpdates.name.toLowerCase().trim().replace(/\//g, '-');
+    const cleanKey = String(finalUpdates.name || '')
+      .toLowerCase()
+      .trim()
+      .replace(/\//g, '-');
     if (cleanKey) {
       await setDoc(doc(db, 'lists', activeListId, 'preferences', cleanKey), {
         category: finalUpdates.category,
@@ -279,7 +400,7 @@ export const saveEditedItemDoc = async ({
         });
       }
     }
-  } catch (err) {}
+  } catch {}
 };
 
 export const changeItemQuantityDoc = async (activeListId, item, direction) => {
@@ -332,3 +453,238 @@ export const updateItemPickedProgressDoc = async (
 export const deleteItemDoc = async (activeListId, itemId) => {
   await deleteDoc(doc(db, 'lists', activeListId, 'items', itemId));
 };
+
+export const moveItemToListDoc = async ({
+  sourceListId,
+  targetListId,
+  item,
+}) => {
+  if (!sourceListId || !targetListId || sourceListId === targetListId || !item?.id) {
+    throw new Error('Paramètres de déplacement invalides.');
+  }
+
+  const sourceListRef = doc(db, 'lists', sourceListId);
+  const targetListRef = doc(db, 'lists', targetListId);
+
+  const [sourceListSnap, targetListSnap] = await Promise.all([
+    getDoc(sourceListRef),
+    getDoc(targetListRef),
+  ]);
+
+  if (!sourceListSnap.exists() || !targetListSnap.exists()) {
+    throw new Error('Liste source ou destination introuvable.');
+  }
+
+  const sourceListData = sourceListSnap.data();
+  const targetListData = targetListSnap.data();
+
+  if (isBofrostList(sourceListData) || isBofrostList(targetListData)) {
+    const err = new Error(
+      'Le déplacement d’articles n’est autorisé qu’entre listes classiques.'
+    );
+    err.code = 'BOFROST_MOVE_FORBIDDEN';
+    throw err;
+  }
+
+  const cleanTag = String(item.tag || '').trim();
+  const cleanNote = String(item.note || '').trim();
+  const itemUnit = item.unit || 'p';
+  const unitCfg = getUnitConfig(itemUnit);
+  const itemQty = roundQuantity(item.quantity || unitCfg.min);
+  const itemPicked = roundQuantity(
+    item.pickedQuantity ?? (item.checked ? itemQty : 0)
+  );
+
+  const targetItemsSnap = await getDocs(
+    collection(db, 'lists', targetListId, 'items')
+  );
+
+  const existingDoc = targetItemsSnap.docs.find((d) => {
+    const data = d.data();
+    if (data.checked) return false;
+    if ((data.unit || 'p') !== itemUnit) return false;
+    if (normalizeTagKey(data.tag) !== normalizeTagKey(cleanTag)) return false;
+    if (String(data.note || '').trim() !== cleanNote) return false;
+
+    if (item.barcode && data.barcode) {
+      return String(data.barcode) === String(item.barcode);
+    }
+    return (
+      String(data.name || '').trim().toLowerCase() ===
+      String(item.name || '').trim().toLowerCase()
+    );
+  });
+
+  const batch = writeBatch(db);
+  const sourceItemRef = doc(db, 'lists', sourceListId, 'items', item.id);
+
+  if (existingDoc) {
+    const existingData = existingDoc.data();
+    const existingQty = roundQuantity(existingData.quantity || unitCfg.min);
+    const existingPicked = roundQuantity(existingData.pickedQuantity || 0);
+    const mergedQty = roundQuantity(existingQty + itemQty);
+    const mergedPicked = roundQuantity(
+      Math.min(mergedQty, existingPicked + itemPicked)
+    );
+
+    batch.update(existingDoc.ref, {
+      quantity: mergedQty,
+      pickedQuantity: mergedPicked,
+      checked: mergedPicked >= mergedQty,
+    });
+  } else {
+    const { id: _ignoredId, ...itemFields } = item;
+    const newTargetItemRef = doc(collection(db, 'lists', targetListId, 'items'));
+    batch.set(newTargetItemRef, {
+      ...itemFields,
+      tag: cleanTag,
+      note: cleanNote,
+      unit: itemUnit,
+      quantity: itemQty,
+      pickedQuantity: itemPicked,
+      checked: Boolean(item.checked) || itemPicked >= itemQty,
+      createdAtMs: Date.now(),
+    });
+  }
+
+  batch.delete(sourceItemRef);
+  await batch.commit();
+
+  if (cleanTag) {
+    const currentTargetTags = Array.isArray(targetListData.tags)
+      ? targetListData.tags
+      : [];
+    const alreadyInTarget = currentTargetTags.some(
+      (tName) => normalizeTagKey(tName) === normalizeTagKey(cleanTag)
+    );
+    if (!alreadyInTarget) {
+      await updateDoc(targetListRef, {
+        tags: arrayUnion(cleanTag),
+      }).catch(() => {});
+    }
+  }
+};
+
+export function buildListSections({
+  filteredItems = [],
+  categories = [],
+  groupMode = 'category',
+  showSortToggleBar = true,
+  activeIsBofrost = false,
+  selfColor = '#0F172A',
+  language = 'fr',
+  resolveCanonicalTag,
+  getColorForTag,
+}) {
+  const isItemCompleted = (item) => {
+    const qty = item.quantity || 1;
+    const picked = item.pickedQuantity ?? (item.checked ? qty : 0);
+    return Boolean(item.checked || picked >= qty);
+  };
+
+  const pendingItems = filteredItems.filter((i) => !isItemCompleted(i));
+  const completedItems = filteredItems.filter((i) => isItemCompleted(i));
+  const safeCategories = Array.isArray(categories)
+    ? categories
+    : DEFAULT_CATEGORIES || [];
+
+  const effectiveGroupMode = showSortToggleBar ? groupMode : 'category';
+  let resultSections = [];
+
+  if (effectiveGroupMode === 'tag') {
+    const groupsMap = new Map();
+    const selfItems = pendingItems.filter((i) => !i.tag || !i.tag.trim());
+    if (selfItems.length > 0) {
+      groupsMap.set('__SELF_GROUP__', {
+        id: '__SELF_GROUP__',
+        displayTitle: t(language, 'myPersonalShopping'),
+        icon: 'home-outline',
+        color: selfColor,
+        data: selfItems,
+      });
+    }
+
+    pendingItems.forEach((item) => {
+      const canonicalTag = resolveCanonicalTag
+        ? resolveCanonicalTag(item.tag)
+        : String(item.tag || '').trim();
+      if (!canonicalTag) return;
+      const tKey = normalizeTagKey(canonicalTag);
+      if (!groupsMap.has(tKey)) {
+        groupsMap.set(tKey, {
+          id: `tag_${tKey}`,
+          displayTitle: canonicalTag,
+          icon: 'pricetag-outline',
+          color: getColorForTag ? getColorForTag(canonicalTag) : selfColor,
+          data: [],
+        });
+      }
+      groupsMap.get(tKey).data.push(item);
+    });
+
+    resultSections = Array.from(groupsMap.values());
+  } else if (activeIsBofrost) {
+    const bofrostGroupsMap = new Map();
+    const fallbackLabel = getCategoryLabel('Autres', language) || 'Autres';
+
+    pendingItems.forEach((item) => {
+      const rawCat = String(item.category || '').trim();
+      const isFallback = !rawCat || rawCat.toLowerCase() === 'autres';
+      const groupKey = isFallback ? '__BOFROST_OTHER__' : rawCat;
+
+      if (!bofrostGroupsMap.has(groupKey)) {
+        bofrostGroupsMap.set(groupKey, {
+          id: isFallback ? 'Autres' : `bofrost_cat_${rawCat}`,
+          displayTitle: isFallback ? fallbackLabel : rawCat,
+          icon: isFallback ? 'pricetag-outline' : 'snow-outline',
+          color: isFallback ? '#64748B' : '#00417A',
+          isFallback,
+          data: [],
+        });
+      }
+      bofrostGroupsMap.get(groupKey).data.push(item);
+    });
+
+    resultSections = Array.from(bofrostGroupsMap.values()).sort((a, b) => {
+      if (a.isFallback && !b.isFallback) return 1;
+      if (!a.isFallback && b.isFallback) return -1;
+      return a.displayTitle.localeCompare(b.displayTitle);
+    });
+  } else {
+    const knownIds = safeCategories.map((c) => c.id);
+    const grouped = safeCategories
+      .map((cat) => ({
+        ...cat,
+        displayTitle: getCategoryLabel(cat, language),
+        data: pendingItems.filter((item) => (item.category || 'Autres') === cat.id),
+      }))
+      .filter((sec) => sec.data.length > 0);
+
+    const orphanItems = pendingItems.filter(
+      (item) => !knownIds.includes(item.category || 'Autres')
+    );
+    if (orphanItems.length > 0) {
+      grouped.push({
+        id: 'Autres',
+        displayTitle: getCategoryLabel('Autres', language),
+        icon: 'pricetag-outline',
+        color: '#64748B',
+        data: orphanItems,
+      });
+    }
+
+    resultSections = grouped;
+  }
+
+  if (completedItems.length > 0) {
+    resultSections.push({
+      id: '__PICKED__',
+      displayTitle: t(language, 'pickedSection'),
+      icon: 'checkmark-circle',
+      color: '#059669',
+      data: completedItems,
+    });
+  }
+
+  return resultSections;
+}
