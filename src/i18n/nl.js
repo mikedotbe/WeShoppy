@@ -358,4 +358,10 @@ export default {
   proBenefitSmartUnits: 'Slimme omrekening van hoeveelheden en verpakkingen',
   proBenefitBofrost: 'bofrost*-catalogusmodus en totaalberekening',
   proGuestAccountHint: 'Koppel eerst een account om de Pro-status op je toestellen te gebruiken.',
+
+  addNoteBtn: 'Notitie',
+  multiPasteAction: 'Deze {count} artikelen apart toevoegen',
+  scanToastAdded: 'Toegevoegd:',
+  debugAddPanelV2: 'Compact toevoegen (V2)',
+  debugAddPanelClassic: 'Klassiek toevoegen (V1)',
 };

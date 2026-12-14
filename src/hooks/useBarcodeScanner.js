@@ -29,6 +29,7 @@ export default function useBarcodeScanner({
   ensureTagInActiveList,
   onClearNewItemNote,
   onLoyaltyCardScanned,
+  onProductScanned,
 }) {
   const [scannerVisible, setScannerVisible] = useState(false);
   const [scannerMode, setScannerMode] = useState('product');
@@ -105,17 +106,26 @@ export default function useBarcodeScanner({
             (i.barcode === data || i.name.toLowerCase() === productName.toLowerCase())
         );
 
+        let scannedResultInfo = null;
+
         if (existing) {
           const uCfg = getUnitConfig(existing.unit || 'p');
+          const nextQty = roundQuantity((existing.quantity || uCfg.min) + uCfg.step);
           await updateDoc(doc(db, 'lists', activeListId, 'items', existing.id), {
-            quantity: roundQuantity((existing.quantity || uCfg.min) + uCfg.step),
+            quantity: nextQty,
           });
+          scannedResultInfo = {
+            id: existing.id,
+            name: existing.name,
+            quantity: nextQty,
+            unit: existing.unit || 'p',
+          };
         } else {
           const netWeight = found?.rawProduct
             ? extractOpenFoodFactsNetWeight(found.rawProduct)
             : null;
 
-          await addDoc(collection(db, 'lists', activeListId, 'items'), {
+          const createdRef = await addDoc(collection(db, 'lists', activeListId, 'items'), {
             name: productName,
             brand: found?.brand || t(language, 'unknownBrand'),
             image: found?.image || null,
@@ -132,8 +142,17 @@ export default function useBarcodeScanner({
             checked: false,
             createdAtMs: Date.now(),
           });
+          scannedResultInfo = {
+            id: createdRef.id,
+            name: productName,
+            quantity: 1,
+            unit: 'p',
+          };
         }
         onClearNewItemNote?.();
+        if (scannedResultInfo) {
+          onProductScanned?.(scannedResultInfo);
+        }
 
         if (debugActive) {
           const sourceLabel = listBarcodePref

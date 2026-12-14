@@ -49,6 +49,7 @@ export default function useItemActions({
 }) {
   const [textInput, setTextInput] = useState('');
   const [selectedUnit, setSelectedUnit] = useState('p');
+  const [selectedQuantity, setSelectedQuantity] = useState(null);
   const [newItemNoteInput, setNewItemNoteInput] = useState('');
   const [addPanelOpen, setAddPanelOpen] = useState(false);
 
@@ -65,6 +66,23 @@ export default function useItemActions({
     setItemToMove(null);
     setBofrostDateModalVisible(false);
   }, [activeListId]);
+
+  const handleChangeTextInput = (nextText) => {
+    setTextInput(nextText);
+    if (!nextText || !nextText.trim()) {
+      setSelectedQuantity(null);
+      return;
+    }
+    const parsed = parseQuickQuantityAndUnit(nextText, selectedUnit);
+    if (parsed.hasExplicitQuantity) {
+      setSelectedQuantity(null);
+    }
+  };
+
+  const handleSelectUnit = (unitId) => {
+    setSelectedUnit(unitId);
+    setSelectedQuantity(null);
+  };
 
   const remainingCount = useMemo(
     () => filteredItems.filter((i) => !i.checked).length,
@@ -299,61 +317,127 @@ export default function useItemActions({
     }
   };
 
-  const addManualItem = async () => {
-    const trimmedRaw = textInput.trim();
-    const trimmedNote = newItemNoteInput.trim();
-    if (!trimmedRaw || !activeListId) return;
-
-    const parsed = parseQuickQuantityAndUnit(trimmedRaw, selectedUnit);
+  const insertOrIncrementManualEntry = async ({
+    rawText,
+    fallbackUnit,
+    explicitQty = null,
+    noteText = '',
+    canonicalTag = '',
+    workingItems = items,
+  }) => {
+    const parsed = parseQuickQuantityAndUnit(rawText, fallbackUnit);
     const finalName = parsed.name;
-    const finalUnit = parsed.unit;
-    const unitCfg = getUnitConfig(finalUnit);
-    const initialQty = parsed.quantity ?? unitCfg.min;
-    const canonicalTag = await ensureTagInActiveList(selectedTag);
+    if (!finalName) return null;
 
-    const existing = items.find(
+    const finalUnit = parsed.hasExplicitUnit ? parsed.unit : fallbackUnit;
+    const unitCfg = getUnitConfig(finalUnit);
+    const initialQty = explicitQty ?? parsed.quantity ?? unitCfg.min;
+
+    const existing = workingItems.find(
       (i) =>
         !i.checked &&
         i.name.toLowerCase() === finalName.toLowerCase() &&
         (i.unit || 'p') === finalUnit &&
         normalizeTagKey(i.tag) === normalizeTagKey(canonicalTag) &&
-        !trimmedNote
+        !noteText
     );
+
+    if (existing) {
+      const increment = explicitQty ?? parsed.quantity ?? unitCfg.step;
+      const nextQty = roundQuantity((existing.quantity || unitCfg.min) + increment);
+      await updateDoc(doc(db, 'lists', activeListId, 'items', existing.id), {
+        quantity: nextQty,
+      });
+      existing.quantity = nextQty;
+      return existing;
+    }
+
+    const autoCategory = await resolveCategoryWithMemoryDoc(
+      activeListId,
+      finalName,
+      categories
+    );
+    const authorName = user?.email ? user.email.split('@')[0] : t(language, 'me');
+    const newItemData = {
+      name: finalName,
+      brand: t(language, 'addedBy', { name: authorName }),
+      image: null,
+      quantity: initialQty,
+      unit: finalUnit,
+      pickedQuantity: 0,
+      category: autoCategory,
+      tag: canonicalTag,
+      note: noteText,
+      checked: false,
+      createdAtMs: Date.now(),
+    };
+    const docRef = await addDoc(
+      collection(db, 'lists', activeListId, 'items'),
+      newItemData
+    );
+
+    fetchGenericProductImage(finalName, language).then((foundImage) => {
+      if (foundImage) {
+        updateDoc(docRef, { image: foundImage }).catch(() => {});
+      }
+    });
+
+    const createdItem = { id: docRef.id, ...newItemData };
+    workingItems.push(createdItem);
+    return createdItem;
+  };
+
+  const addManualItem = async () => {
+    const trimmedRaw = textInput.trim();
+    const trimmedNote = newItemNoteInput.trim();
+    if (!trimmedRaw || !activeListId) return;
+
+    const unitSnapshot = selectedUnit;
+    const qtySnapshot = selectedQuantity;
 
     setTextInput('');
     setNewItemNoteInput('');
     setSelectedUnit('p');
+    setSelectedQuantity(null);
 
-    if (existing) {
-      const increment = parsed.quantity ?? unitCfg.step;
-      await updateDoc(doc(db, 'lists', activeListId, 'items', existing.id), {
-        quantity: roundQuantity((existing.quantity || unitCfg.min) + increment),
-      });
-    } else {
-      const autoCategory = await resolveCategoryWithMemoryDoc(
-        activeListId,
-        finalName,
-        categories
-      );
-      const authorName = user?.email ? user.email.split('@')[0] : t(language, 'me');
-      const docRef = await addDoc(collection(db, 'lists', activeListId, 'items'), {
-        name: finalName,
-        brand: t(language, 'addedBy', { name: authorName }),
-        image: null,
-        quantity: initialQty,
-        unit: finalUnit,
-        pickedQuantity: 0,
-        category: autoCategory,
-        tag: canonicalTag,
-        note: trimmedNote,
-        checked: false,
-        createdAtMs: Date.now(),
-      });
+    const canonicalTag = await ensureTagInActiveList(selectedTag);
+    const workingItems = items.map((i) => ({ ...i }));
 
-      fetchGenericProductImage(finalName, language).then((foundImage) => {
-        if (foundImage) {
-          updateDoc(docRef, { image: foundImage }).catch(() => {});
-        }
+    await insertOrIncrementManualEntry({
+      rawText: trimmedRaw,
+      fallbackUnit: unitSnapshot,
+      explicitQty: qtySnapshot,
+      noteText: trimmedNote,
+      canonicalTag,
+      workingItems,
+    });
+  };
+
+  const addMultipleManualItems = async (rawEntries = []) => {
+    if (!activeListId || !Array.isArray(rawEntries) || rawEntries.length === 0) {
+      return;
+    }
+
+    const trimmedNote = newItemNoteInput.trim();
+
+    setTextInput('');
+    setNewItemNoteInput('');
+    setSelectedUnit('p');
+    setSelectedQuantity(null);
+
+    const canonicalTag = await ensureTagInActiveList(selectedTag);
+    const workingItems = items.map((i) => ({ ...i }));
+
+    for (const rawEntry of rawEntries) {
+      const clean = String(rawEntry || '').trim();
+      if (!clean) continue;
+      await insertOrIncrementManualEntry({
+        rawText: clean,
+        fallbackUnit: 'p',
+        explicitQty: null,
+        noteText: trimmedNote,
+        canonicalTag,
+        workingItems,
       });
     }
   };
@@ -394,8 +478,12 @@ export default function useItemActions({
   return {
     textInput,
     setTextInput,
+    handleChangeTextInput,
     selectedUnit,
     setSelectedUnit,
+    handleSelectUnit,
+    selectedQuantity,
+    setSelectedQuantity,
     newItemNoteInput,
     setNewItemNoteInput,
     addPanelOpen,
@@ -423,6 +511,7 @@ export default function useItemActions({
     handleSaveBofrostNextDelivery,
     handleOpenAddModal,
     addManualItem,
+    addMultipleManualItems,
     handleToggleItemChecked,
     handleChangeItemQuantity,
     handleDeleteItem,

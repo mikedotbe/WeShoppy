@@ -9,6 +9,7 @@ import {
   Alert,
   ActivityIndicator,
   StatusBar,
+  Switch,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -16,6 +17,7 @@ import { signOut } from 'firebase/auth';
 import appConfig from './app.json';
 import { auth } from './firebaseConfig';
 import { DEFAULT_CATEGORIES, getCategoryLabel } from './src/constants/categories';
+import { formatQuantityWithUnit } from './src/constants/units';
 import {
   DEFAULT_BOFROST_PRESET,
   syncBofrostDeliveryReminders,
@@ -61,6 +63,7 @@ import ManageListModal from './src/components/ManageListModal';
 import ShareListModal from './src/components/ShareListModal';
 import NewListModal from './src/components/NewListModal';
 import AddItemPanel from './src/components/AddItemPanel';
+import AddItemPanelV2 from './src/components/AddItemPanelV2';
 import ProGateModal from './src/components/ProGateModal';
 
 export default function App() {
@@ -90,10 +93,13 @@ export default function App() {
   } = useFirestoreSync();
 
   const [debugProOverride, setDebugProOverride] = useState(null);
+  const [useCompactAddPanel, setUseCompactAddPanel] = useState(true);
   const [proGateFeature, setProGateFeature] = useState(null);
   const [linkingGuestModal, setLinkingGuestModal] = useState(false);
   const [globalMenuVisible, setGlobalMenuVisible] = useState(false);
   const [pendingNotificationListId, setPendingNotificationListId] = useState(null);
+  const [scannedBanner, setScannedBanner] = useState(null);
+  const scannedBannerTimerRef = useRef(null);
 
   const debugActive = Boolean(canDebug && debugMode);
   const { isPro, plan, hasFeature } = useUserPlan(
@@ -223,9 +229,11 @@ export default function App() {
 
   const {
     textInput,
-    setTextInput,
+    handleChangeTextInput,
     selectedUnit,
-    setSelectedUnit,
+    handleSelectUnit,
+    selectedQuantity,
+    setSelectedQuantity,
     newItemNoteInput,
     setNewItemNoteInput,
     addPanelOpen,
@@ -253,6 +261,7 @@ export default function App() {
     handleSaveBofrostNextDelivery,
     handleOpenAddModal,
     addManualItem,
+    addMultipleManualItems,
     handleToggleItemChecked,
     handleChangeItemQuantity,
     handleDeleteItem,
@@ -275,6 +284,34 @@ export default function App() {
     language,
   });
 
+  const showScannedBanner = (info) => {
+    if (!info?.id) return;
+    if (scannedBannerTimerRef.current) {
+      clearTimeout(scannedBannerTimerRef.current);
+    }
+    setScannedBanner(info);
+    scannedBannerTimerRef.current = setTimeout(() => {
+      setScannedBanner(null);
+      scannedBannerTimerRef.current = null;
+    }, 4000);
+  };
+
+  useEffect(() => {
+    setScannedBanner(null);
+    if (scannedBannerTimerRef.current) {
+      clearTimeout(scannedBannerTimerRef.current);
+      scannedBannerTimerRef.current = null;
+    }
+  }, [activeListId]);
+
+  useEffect(() => {
+    return () => {
+      if (scannedBannerTimerRef.current) {
+        clearTimeout(scannedBannerTimerRef.current);
+      }
+    };
+  }, []);
+
   const {
     scannerVisible,
     setScannerVisible,
@@ -293,6 +330,7 @@ export default function App() {
     debugActive,
     ensureTagInActiveList,
     onClearNewItemNote: () => setNewItemNoteInput(''),
+    onProductScanned: showScannedBanner,
     onLoyaltyCardScanned: (draft) => {
       setScannedCardDraft(draft);
       setLoyaltyModalVisible(true);
@@ -379,6 +417,17 @@ export default function App() {
     ]
   );
 
+  const liveScannedBannerItem = useMemo(() => {
+    if (!scannedBanner?.id) return null;
+    return items.find((i) => i.id === scannedBanner.id) || scannedBanner;
+  }, [scannedBanner, items]);
+
+  const handleStepScannedBanner = (dir) => {
+    if (!liveScannedBannerItem) return;
+    handleChangeItemQuantity(liveScannedBannerItem, dir);
+    showScannedBanner(liveScannedBannerItem);
+  };
+
   if (authLoading || (user && !activeListReady)) {
     return (
       <View style={styles.centered}>
@@ -403,6 +452,8 @@ export default function App() {
         : tagFilter
       : null;
 
+  const showV2Panel = !debugActive || useCompactAddPanel;
+
   return (
     <SafeAreaProvider>
       <StatusBar barStyle="light-content" backgroundColor={activeListColor} />
@@ -426,6 +477,7 @@ export default function App() {
             orderedLists={orderedLists}
             listColors={listColors}
             currentUserUid={user?.uid}
+            hideListTabs={addPanelOpen}
             isListOwner={isListOwner}
             isListAdmin={isListAdmin}
             remainingCount={remainingCount}
@@ -457,28 +509,74 @@ export default function App() {
           )}
 
           {!activeIsBofrost && addPanelOpen && (
-            <AddItemPanel
-              language={language}
-              textInput={textInput}
-              onChangeTextInput={setTextInput}
-              selectedUnit={selectedUnit}
-              onSelectUnit={setSelectedUnit}
-              newItemNoteInput={newItemNoteInput}
-              onChangeNoteInput={setNewItemNoteInput}
-              selectedTag={selectedTag}
-              onSelectTag={setSelectedTag}
-              allTags={allTags}
-              selfColor={selfColor}
-              getColorForTag={getColorForTag}
-              onAddManualItem={addManualItem}
-              onOpenScanner={() => handleOpenScanner('product')}
-              onOpenTagsManager={() => setTagsManagerVisible(true)}
-              onClose={() => setAddPanelOpen(false)}
-            />
+            <>
+              {debugActive && (
+                <View style={styles.debugPanelSwitchBar}>
+                  <View style={styles.debugPanelSwitchLeft}>
+                    <Ionicons name="flask-outline" size={14} color="#4338CA" />
+                    <Text style={styles.debugPanelSwitchText}>
+                      {useCompactAddPanel
+                        ? t(language, 'debugAddPanelV2')
+                        : t(language, 'debugAddPanelClassic')}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={useCompactAddPanel}
+                    onValueChange={setUseCompactAddPanel}
+                    trackColor={{ false: '#CBD5E1', true: activeListColor }}
+                    thumbColor="#FFFFFF"
+                  />
+                </View>
+              )}
+
+              {showV2Panel ? (
+                <AddItemPanelV2
+                  language={language}
+                  activeListColor={activeListColor}
+                  textInput={textInput}
+                  onChangeTextInput={handleChangeTextInput}
+                  selectedUnit={selectedUnit}
+                  onSelectUnit={handleSelectUnit}
+                  selectedQuantity={selectedQuantity}
+                  onChangeQuantity={setSelectedQuantity}
+                  newItemNoteInput={newItemNoteInput}
+                  onChangeNoteInput={setNewItemNoteInput}
+                  selectedTag={selectedTag}
+                  onSelectTag={setSelectedTag}
+                  allTags={allTags}
+                  selfColor={selfColor}
+                  getColorForTag={getColorForTag}
+                  onAddManualItem={addManualItem}
+                  onAddMultipleItems={addMultipleManualItems}
+                  onOpenScanner={() => handleOpenScanner('product')}
+                  onOpenTagsManager={() => setTagsManagerVisible(true)}
+                  onClose={() => setAddPanelOpen(false)}
+                />
+              ) : (
+                <AddItemPanel
+                  language={language}
+                  textInput={textInput}
+                  onChangeTextInput={handleChangeTextInput}
+                  selectedUnit={selectedUnit}
+                  onSelectUnit={handleSelectUnit}
+                  newItemNoteInput={newItemNoteInput}
+                  onChangeNoteInput={setNewItemNoteInput}
+                  selectedTag={selectedTag}
+                  onSelectTag={setSelectedTag}
+                  allTags={allTags}
+                  selfColor={selfColor}
+                  getColorForTag={getColorForTag}
+                  onAddManualItem={addManualItem}
+                  onOpenScanner={() => handleOpenScanner('product')}
+                  onOpenTagsManager={() => setTagsManagerVisible(true)}
+                  onClose={() => setAddPanelOpen(false)}
+                />
+              )}
+            </>
           )}
 
           <TagFilterBar
-            visible={showSortToggleBar}
+            visible={showSortToggleBar && !addPanelOpen}
             items={items}
             allTags={allTags}
             tagFilter={tagFilter}
@@ -566,6 +664,46 @@ export default function App() {
               </View>
             }
           />
+
+          {liveScannedBannerItem && (
+            <View style={styles.scanToastContainer}>
+              <View style={styles.scanToastCard}>
+                <Ionicons name="checkmark-circle" size={18} color="#10B981" />
+                <Text style={styles.scanToastText} numberOfLines={1}>
+                  {t(language, 'scanToastAdded')} {liveScannedBannerItem.name}
+                </Text>
+
+                <View style={styles.scanToastStepper}>
+                  <TouchableOpacity
+                    style={styles.scanToastStepBtn}
+                    onPress={() => handleStepScannedBanner(-1)}
+                  >
+                    <Ionicons name="remove" size={15} color="#FFFFFF" />
+                  </TouchableOpacity>
+                  <Text style={styles.scanToastQty}>
+                    {formatQuantityWithUnit(
+                      liveScannedBannerItem.quantity || 1,
+                      liveScannedBannerItem.unit || 'p',
+                      language
+                    )}
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.scanToastStepBtn}
+                    onPress={() => handleStepScannedBanner(1)}
+                  >
+                    <Ionicons name="add" size={15} color="#FFFFFF" />
+                  </TouchableOpacity>
+                </View>
+
+                <TouchableOpacity
+                  onPress={() => setScannedBanner(null)}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                >
+                  <Ionicons name="close" size={16} color="#94A3B8" />
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
 
           <BottomContextBar
             activeListColor={activeListColor}
@@ -677,7 +815,10 @@ export default function App() {
             onToggleDebugMode={async () => {
               const nextDebug = !debugMode;
               setDebugMode(nextDebug);
-              if (!nextDebug) setDebugProOverride(null);
+              if (!nextDebug) {
+                setDebugProOverride(null);
+                setUseCompactAddPanel(true);
+              }
               await updateUserDoc(user?.uid, { debugMode: nextDebug });
             }}
             onChangeDebugProOverride={setDebugProOverride}
@@ -878,6 +1019,76 @@ const styles = StyleSheet.create({
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   container: { flex: 1, backgroundColor: '#F8FAFC' },
   listContent: { padding: 12, paddingBottom: 145 },
+  debugPanelSwitchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginHorizontal: 12,
+    marginTop: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 2,
+    borderRadius: 10,
+    backgroundColor: '#EEF2FF',
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+  },
+  debugPanelSwitchLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  debugPanelSwitchText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#3730A3',
+  },
+  scanToastContainer: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 84,
+    zIndex: 20,
+  },
+  scanToastCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0F172A',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 8,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  scanToastText: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  scanToastStepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1E293B',
+    borderRadius: 10,
+    paddingHorizontal: 2,
+  },
+  scanToastStepBtn: {
+    width: 28,
+    height: 28,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  scanToastQty: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+    minWidth: 26,
+    textAlign: 'center',
+  },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',

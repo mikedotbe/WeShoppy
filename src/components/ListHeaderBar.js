@@ -71,6 +71,7 @@ export default function ListHeaderBar({
   nextDeliveryDate = undefined,
   canEditDeliveryDate = undefined,
   onPressDeliveryDate = null,
+  hideListTabs = false,
   language = 'fr',
   onSelectList,
   onLongPressList,
@@ -282,71 +283,76 @@ export default function ListHeaderBar({
         </TouchableOpacity>
       </View>
 
-      <View style={styles.listsBar}>
-        <FlatList
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          data={orderedLists}
-          keyExtractor={(l) => l.id}
-          renderItem={({ item }) => {
-            const isActive = item.id === activeListId;
-            const isInvited = Boolean(
-              item.ownerUid && item.ownerUid !== currentUserUid
-            );
-            const itemColor = getColorForList(item.id);
-            const isCustomColor = Boolean(listColors[item.id]);
-            const activeChipTextColor = getContrastTextColor(itemColor);
+      {!hideListTabs && (
+        <View style={styles.listsBar}>
+          <FlatList
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            data={orderedLists}
+            keyExtractor={(l) => l.id}
+            renderItem={({ item }) => {
+              const isActive = item.id === activeListId;
+              const isInvited = Boolean(
+                item.ownerUid && item.ownerUid !== currentUserUid
+              );
+              const itemColor = getColorForList(item.id);
+              const isCustomColor = Boolean(listColors[item.id]);
+              const activeChipTextColor = getContrastTextColor(itemColor);
 
-            return (
-              <TouchableOpacity
-                style={[
-                  styles.listChip,
-                  isActive
-                    ? { backgroundColor: itemColor }
-                    : isCustomColor && { borderWidth: 1.5, borderColor: itemColor },
-                ]}
-                onPress={() => onSelectList?.(item.id)}
-                onLongPress={() => onLongPressList?.(item)}
-              >
-                <StoreLogo storeId={item.storeId} size={18} />
-                {isInvited && (
-                  <Ionicons
-                    name="people"
-                    size={14}
-                    color={
-                      isActive
-                        ? activeChipTextColor === '#FFFFFF'
-                          ? '#34D399'
-                          : '#059669'
-                        : '#059669'
-                    }
-                  />
-                )}
-                <Text
+              return (
+                <TouchableOpacity
                   style={[
-                    styles.listChipText,
-                    isActive && {
-                      color: activeChipTextColor,
-                      fontWeight: '700',
-                    },
+                    styles.listChip,
+                    isActive
+                      ? { backgroundColor: itemColor }
+                      : isCustomColor && {
+                          borderWidth: 1.5,
+                          borderColor: itemColor,
+                        },
                   ]}
+                  onPress={() => onSelectList?.(item.id)}
+                  onLongPress={() => onLongPressList?.(item)}
                 >
-                  {item.name}
-                  {item.memberUids?.length > 1
-                    ? ` (${item.memberUids.length})`
-                    : ''}
-                </Text>
+                  <StoreLogo storeId={item.storeId} size={18} />
+                  {isInvited && (
+                    <Ionicons
+                      name="people"
+                      size={14}
+                      color={
+                        isActive
+                          ? activeChipTextColor === '#FFFFFF'
+                            ? '#34D399'
+                            : '#059669'
+                          : '#059669'
+                      }
+                    />
+                  )}
+                  <Text
+                    style={[
+                      styles.listChipText,
+                      isActive && {
+                        color: activeChipTextColor,
+                        fontWeight: '700',
+                      },
+                    ]}
+                  >
+                    {item.name}
+                    {item.memberUids?.length > 1
+                      ? ` (${item.memberUids.length})`
+                      : ''}
+                  </Text>
+                </TouchableOpacity>
+              );
+            }}
+            ListFooterComponent={
+              <TouchableOpacity style={styles.newListChip} onPress={onOpenNewList}>
+                <Ionicons name="add" size={18} color="#0F172A" />
+                <Text style={styles.newListChipText}>{t(language, 'newList')}</Text>
               </TouchableOpacity>
-            );
-          }}
-          ListFooterComponent={
-            <TouchableOpacity style={styles.newListChip} onPress={onOpenNewList}>
-              <Ionicons name="add" size={18} color="#0F172A" />
-              <Text style={styles.newListChipText}>{t(language, 'newList')}</Text>
-            </TouchableOpacity>
-          }
-        />
-      </View>
+            }
+          />
+        </View>
+      )}
     </>
   );
 }

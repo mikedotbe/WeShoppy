@@ -358,4 +358,10 @@ export default {
   proBenefitSmartUnits: 'Smart quantity and packaging unit conversion',
   proBenefitBofrost: 'bofrost* catalog mode and order totals',
   proGuestAccountHint: 'Link your guest account first to enable Pro status across your devices.',
+
+  addNoteBtn: 'Note',
+  multiPasteAction: 'Add these {count} items separately',
+  scanToastAdded: 'Added:',
+  debugAddPanelV2: 'Compact add (V2)',
+  debugAddPanelClassic: 'Classic add (V1)',
 };

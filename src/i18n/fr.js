@@ -358,4 +358,10 @@ export default {
   proBenefitSmartUnits: 'Conversion intelligente des quantités et conditionnements',
   proBenefitBofrost: 'Mode catalogue bofrost* et suivi des totaux',
   proGuestAccountHint: 'Crée ou lie un compte gratuit pour pouvoir activer le statut Pro sur tes appareils.',
+
+  addNoteBtn: 'Note',
+  multiPasteAction: 'Ajouter ces {count} articles séparément',
+  scanToastAdded: 'Ajouté :',
+  debugAddPanelV2: 'Ajout compact (V2)',
+  debugAddPanelClassic: 'Ajout classique (V1)',
 };
