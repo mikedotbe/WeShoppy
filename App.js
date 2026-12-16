@@ -17,6 +17,7 @@ import appConfig from './app.json';
 import { auth } from './firebaseConfig';
 import { DEFAULT_CATEGORIES, getCategoryLabel } from './src/constants/categories';
 import { formatQuantityWithUnit } from './src/constants/units';
+import { detectCategory } from './src/services/productService';
 import {
   DEFAULT_BOFROST_PRESET,
   syncBofrostDeliveryReminders,
@@ -63,7 +64,13 @@ import ManageListModal from './src/components/ManageListModal';
 import ShareListModal from './src/components/ShareListModal';
 import NewListModal from './src/components/NewListModal';
 import AddItemPanelV2 from './src/components/AddItemPanelV2';
+import PersonalCatalogModal from './src/components/PersonalCatalogModal';
 import ProGateModal from './src/components/ProGateModal';
+
+const isDebugPreviewId = (id) =>
+  id === '__DEBUG_DELHAIZE__' ||
+  id === '__DEBUG_CARREFOUR__' ||
+  id === '__DEBUG_CARREFOUR_FR__';
 
 export default function App() {
   const {
@@ -95,11 +102,13 @@ export default function App() {
   const [proGateFeature, setProGateFeature] = useState(null);
   const [linkingGuestModal, setLinkingGuestModal] = useState(false);
   const [globalMenuVisible, setGlobalMenuVisible] = useState(false);
+  const [catalogManagerVisible, setCatalogManagerVisible] = useState(false);
   const [pendingNotificationListId, setPendingNotificationListId] = useState(null);
   const [scannedBanner, setScannedBanner] = useState(null);
   const [scannedProductDraft, setScannedProductDraft] = useState(null);
   const scannedBannerTimerRef = useRef(null);
   const lastSharedCatalogSyncSigRef = useRef('');
+  const catalogScanCallbackRef = useRef(null);
 
   const debugActive = Boolean(canDebug && debugMode);
   const { isPro, plan, hasFeature } = useUserPlan(
@@ -111,6 +120,7 @@ export default function App() {
   const {
     catalogEnabled,
     catalogReady,
+    catalogEntries,
     findCatalogByBarcode,
     searchCatalog,
     saveCatalogEntry,
@@ -398,6 +408,25 @@ export default function App() {
     },
   });
 
+  const handleOpenPersonalCatalog = () => {
+    if (!catalogEnabled) {
+      setProGateFeature(t(language, 'proBenefitPersonalCatalog'));
+      return;
+    }
+    setCatalogManagerVisible(true);
+  };
+
+  const handleScannerBarcodeInput = ({ data }) => {
+    if (catalogScanCallbackRef.current) {
+      const cb = catalogScanCallbackRef.current;
+      catalogScanCallbackRef.current = null;
+      closeScanner();
+      if (data) cb(String(data).trim());
+      return;
+    }
+    handleBarCodeScanned({ data });
+  };
+
   const listsRef = useRef(lists);
   listsRef.current = lists;
 
@@ -433,6 +462,7 @@ export default function App() {
       setBofrostDateModalVisible(false);
       setManageListModalVisible(false);
       setGlobalMenuVisible(false);
+      setCatalogManagerVisible(false);
       setWalletScreenVisible(false);
       setActiveListId(pendingNotificationListId);
     }
@@ -451,6 +481,18 @@ export default function App() {
     () => (Array.isArray(categories) ? categories : DEFAULT_CATEGORIES || []),
     [categories]
   );
+
+  const handlePreviewDebugItem = (previewItem) => {
+    const detectedCat = detectCategory(
+      previewItem.name,
+      safeCategories,
+      previewItem.categoriesTags || []
+    );
+    setEditingItem({
+      ...previewItem,
+      category: detectedCat || 'Autres',
+    });
+  };
 
   const sections = useMemo(
     () =>
@@ -830,6 +872,7 @@ export default function App() {
             onOpenLinkingGuest={() => setLinkingGuestModal(true)}
             onOpenWallet={() => setWalletScreenVisible(true)}
             onOpenTagsManager={() => setTagsManagerVisible(true)}
+            onOpenPersonalCatalog={handleOpenPersonalCatalog}
             onChangeLanguage={async (code) => {
               setLanguage(code);
               await updateUserDoc(user?.uid, { language: code });
@@ -844,10 +887,29 @@ export default function App() {
               await updateUserDoc(user?.uid, { debugMode: nextDebug });
             }}
             onChangeDebugProOverride={setDebugProOverride}
+            onPreviewDelhaizeItem={handlePreviewDebugItem}
+            onPreviewCarrefourItem={handlePreviewDebugItem}
+            onPreviewCarrefourFrItem={handlePreviewDebugItem}
             onLogout={() => signOut(auth)}
           />
 
-          {activeIsBofrost ? (
+          <PersonalCatalogModal
+            visible={catalogManagerVisible}
+            onClose={() => {
+              catalogScanCallbackRef.current = null;
+              setCatalogManagerVisible(false);
+            }}
+            uid={user?.uid}
+            entries={catalogEntries}
+            debugMode={debugActive}
+            scannerActive={scannerVisible}
+            onOpenScannerForBarcode={(cb) => {
+              catalogScanCallbackRef.current = cb;
+              handleOpenScanner('product');
+            }}
+          />
+
+          {activeIsBofrost && !isDebugPreviewId(editingItem?.id) ? (
             <BofrostEditItemModal
               item={editingItem}
               categories={safeCategories}
@@ -876,7 +938,24 @@ export default function App() {
                 handleOpenScanner('linkBarcode', { itemDraft });
               }}
               onClose={() => setEditingItem(null)}
-              onSave={handleSaveEditedItem}
+              onSave={(itemId, payload) => {
+                const currentId = itemId || editingItem?.id;
+                if (isDebugPreviewId(currentId)) {
+                  const label =
+                    currentId === '__DEBUG_CARREFOUR_FR__'
+                      ? 'Test Carrefour.fr'
+                      : currentId === '__DEBUG_CARREFOUR__'
+                      ? 'Test Carrefour.be'
+                      : 'Test Delhaize';
+                  setEditingItem(null);
+                  Alert.alert(
+                    label,
+                    'Aperçu fermé (non enregistré dans la liste).'
+                  );
+                  return;
+                }
+                handleSaveEditedItem(itemId, payload);
+              }}
             />
           )}
 
@@ -1016,11 +1095,15 @@ export default function App() {
         storeName={cardModalStore?.name || ''}
         linkItemName={linkingItemName}
         language={language}
-        onBarCodeScanned={handleBarCodeScanned}
+        onBarCodeScanned={handleScannerBarcodeInput}
         onClose={() => {
+          const pendingCatalogCb = catalogScanCallbackRef.current;
+          catalogScanCallbackRef.current = null;
           const wasCard = scannerMode === 'loyaltyCard';
           const cancelledDraft = closeScanner();
-          if (wasCard) {
+          if (pendingCatalogCb) {
+            pendingCatalogCb(null);
+          } else if (wasCard) {
             setLoyaltyModalVisible(true);
           } else if (cancelledDraft) {
             setEditingItem(cancelledDraft);
