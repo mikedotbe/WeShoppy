@@ -10,6 +10,7 @@ export const FEATURES = {
   AI_UNIT_CONVERSION: 'ai_unit_conversion',
   CUSTOM_TAG_COLORS: 'custom_tag_colors',
   BOFROST_MODE: 'bofrost_mode',
+  PERSONAL_CATALOG: 'personal_catalog',
 };
 
 export const FREE_LIMITS = {
@@ -25,6 +26,7 @@ const PRO_ONLY_FEATURES = new Set([
   FEATURES.AI_UNIT_CONVERSION,
   FEATURES.CUSTOM_TAG_COLORS,
   FEATURES.BOFROST_MODE,
+  FEATURES.PERSONAL_CATALOG,
 ]);
 
 export function canUseFeature(isPro, featureKey) {

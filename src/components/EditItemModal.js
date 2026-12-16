@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -12,7 +12,6 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import * as ImageManipulator from 'expo-image-manipulator';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { getCategoryLabel } from '../constants/categories';
 import { getContrastTextColor } from '../constants/colors';
@@ -21,6 +20,11 @@ import {
   getGenericImageUrl,
   lookupBarcode,
 } from '../services/productService';
+import { hasCatalogDeviatedFromSourceDefaults } from '../services/catalogService';
+import {
+  compressImageToThumbnailBase64,
+  estimateDataUrlKb,
+} from '../utils/imageUtils';
 import { t } from '../i18n/translations';
 
 const normalizeKey = (val) => String(val || '').trim().toLowerCase();
@@ -32,6 +36,8 @@ export default function EditItemModal({
   tagColors = {},
   language = 'en',
   debugMode = false,
+  canUseCatalog = false,
+  onRequestLinkBarcode = null,
   onClose,
   onSave,
 }) {
@@ -43,6 +49,7 @@ export default function EditItemModal({
   const [imageUri, setImageUri] = useState(null);
   const [resetting, setResetting] = useState(false);
   const [wasReset, setWasReset] = useState(false);
+  const [resetSourceDefaults, setResetSourceDefaults] = useState(null);
 
   useEffect(() => {
     if (item) {
@@ -54,7 +61,9 @@ export default function EditItemModal({
       setImageUri(item.image || null);
       setResetting(false);
       setWasReset(false);
+      setResetSourceDefaults(null);
 
+      // Place le rayon actif en première position dans la barre horizontale
       const baseCats = Array.isArray(categories) ? categories : [];
       const activeCat = baseCats.find((c) => c.id === initialCategory);
       const otherCats = baseCats.filter((c) => c.id !== initialCategory);
@@ -62,25 +71,34 @@ export default function EditItemModal({
     }
   }, [item, categories]);
 
+  const hasBarcode = Boolean(item?.barcode);
+
+  /**
+   * Détermine si le bouton Reset doit être affiché :
+   * - Article purement manuel (sans code-barres) : jamais affiché.
+   * - Code-barres inconnu des API (`sourceDefaults === null`) : jamais affiché.
+   * - Code-barres avec `sourceDefaults` : affiché uniquement si le nom, la photo
+   *   ou le rayon ont été modifiés par rapport aux données Collect&Go / Open*Facts.
+   * - Ancien article scanné avant `sourceDefaults` (`undefined`) : autorisé (repli API).
+   */
+  const canReset = useMemo(() => {
+    if (!item || !hasBarcode || wasReset) return false;
+    if (item.sourceDefaults === null) return false;
+    if (item.sourceDefaults === undefined) return true;
+
+    return hasCatalogDeviatedFromSourceDefaults({
+      barcode: item.barcode,
+      name,
+      image: imageUri,
+      category,
+      sourceDefaults: item.sourceDefaults,
+    });
+  }, [item, hasBarcode, wasReset, name, imageUri, category]);
+
   if (!item) return null;
 
-  const hasBarcode = Boolean(item.barcode);
   const selfColor = tagColors?.['self'] || '#0F172A';
-
-  const resizeToThumbnailBase64 = async (uri) => {
-    const manipulated = await ImageManipulator.manipulateAsync(
-      uri,
-      [{ resize: { width: 240, height: 240 } }],
-      {
-        compress: 0.5,
-        format: ImageManipulator.SaveFormat.JPEG,
-        base64: true,
-      }
-    );
-    return manipulated.base64
-      ? `data:image/jpeg;base64,${manipulated.base64}`
-      : manipulated.uri;
-  };
+  const itemAliases = Array.isArray(item.aliases) ? item.aliases.filter(Boolean) : [];
 
   const pickFromGallery = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -100,8 +118,11 @@ export default function EditItemModal({
     });
 
     if (!result.canceled && result.assets?.[0]?.uri) {
-      const thumbDataUrl = await resizeToThumbnailBase64(result.assets[0].uri);
+      const thumbDataUrl = await compressImageToThumbnailBase64(
+        result.assets[0].uri
+      );
       setImageUri(thumbDataUrl);
+      if (wasReset) setWasReset(false);
     }
   };
 
@@ -122,13 +143,35 @@ export default function EditItemModal({
     });
 
     if (!result.canceled && result.assets?.[0]?.uri) {
-      const thumbDataUrl = await resizeToThumbnailBase64(result.assets[0].uri);
+      const thumbDataUrl = await compressImageToThumbnailBase64(
+        result.assets[0].uri
+      );
       setImageUri(thumbDataUrl);
+      if (wasReset) setWasReset(false);
     }
   };
 
+  /**
+   * Restaure les informations de base issues de Collect & Go ou Open*Facts.
+   * Utilise d'abord `item.sourceDefaults` (instantané, hors-ligne) et n'interroge
+   * le réseau que pour les anciens articles scannés avant la mise en place de `sourceDefaults`.
+   */
   const handleResetBarcode = async () => {
     if (!hasBarcode || resetting) return;
+
+    if (item.sourceDefaults?.name) {
+      setName(item.sourceDefaults.name);
+      setCategory(item.sourceDefaults.category || 'Autres');
+      setImageUri(
+        item.sourceDefaults.image ||
+          getGenericImageUrl(item.sourceDefaults.name) ||
+          null
+      );
+      setResetSourceDefaults(item.sourceDefaults);
+      setWasReset(true);
+      return;
+    }
+
     setResetting(true);
     try {
       const found = await lookupBarcode(item.barcode, language);
@@ -146,12 +189,20 @@ export default function EditItemModal({
         found.categoriesTags || []
       );
       const restoredImg = found.image || getGenericImageUrl(found.name) || null;
+      const freshDefaults = {
+        name: found.name,
+        brand: found.brand || null,
+        image: found.image || null,
+        category: detectedCat,
+        source: found.source || 'scan',
+      };
 
       setName(found.name);
       setCategory(detectedCat);
       setImageUri(restoredImg);
+      setResetSourceDefaults(freshDefaults);
       setWasReset(true);
-    } catch (err) {
+    } catch {
       Alert.alert(
         t(language, 'networkErrorTitle'),
         t(language, 'resetNetworkErrorMsg')
@@ -159,6 +210,22 @@ export default function EditItemModal({
     } finally {
       setResetting(false);
     }
+  };
+
+  /**
+   * Lance le scanner pour associer un code-barres à cet article manuel en conservant
+   * les modifications non encore enregistrées (nom saisi, photo prise, rayon choisi).
+   */
+  const handlePressLinkBarcode = () => {
+    if (!onRequestLinkBarcode) return;
+    onRequestLinkBarcode({
+      ...item,
+      name: name.trim() || item.name || '',
+      category,
+      tag: tag.trim(),
+      note: note.trim(),
+      image: imageUri,
+    });
   };
 
   const handleConfirm = () => {
@@ -177,15 +244,12 @@ export default function EditItemModal({
       note: note.trim(),
       image: imageUri,
       resetBarcodePref: wasReset,
+      resetSourceDefaults: wasReset ? resetSourceDefaults : null,
     });
   };
 
   const previewImage = imageUri || getGenericImageUrl(name);
-
-  const estimatedKb =
-    imageUri && imageUri.startsWith('data:image')
-      ? (imageUri.length / 1024).toFixed(1)
-      : null;
+  const estimatedKb = estimateDataUrlKb(imageUri);
 
   return (
     <Modal visible={!!item} transparent animationType="slide">
@@ -220,6 +284,13 @@ export default function EditItemModal({
                   </Text>
                 </View>
               </View>
+
+              {itemAliases.length > 0 && (
+                <Text style={styles.aliasesHint} numberOfLines={2}>
+                  {t(language, 'aliasesLabel')} {itemAliases.join(', ')}
+                </Text>
+              )}
+
               {debugMode && (
                 <Text style={styles.debugIdText}>ID: {item.id}</Text>
               )}
@@ -231,7 +302,27 @@ export default function EditItemModal({
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false}>
-            {/* Photo section */}
+            {/* Bouton d'association code-barres pour les articles saisis manuellement */}
+            {!hasBarcode && onRequestLinkBarcode && (
+              <TouchableOpacity
+                style={styles.linkBarcodeBtn}
+                activeOpacity={0.8}
+                onPress={handlePressLinkBarcode}
+              >
+                <Ionicons name="barcode-outline" size={18} color="#065F46" />
+                <Text style={styles.linkBarcodeBtnText}>
+                  {t(language, 'linkBarcodeBtn')}
+                </Text>
+                {!canUseCatalog && (
+                  <View style={styles.proPill}>
+                    <Text style={styles.proPillText}>PRO</Text>
+                  </View>
+                )}
+                <Ionicons name="chevron-forward" size={16} color="#059669" />
+              </TouchableOpacity>
+            )}
+
+            {/* Section photo (Caméra / Galerie compressée en Base64 ~15-25 Ko) */}
             <View style={styles.imageSection}>
               <View style={{ alignItems: 'center' }}>
                 {previewImage ? (
@@ -242,7 +333,7 @@ export default function EditItemModal({
                   </View>
                 )}
 
-                {debugMode && estimatedKb && (
+                {debugMode && estimatedKb !== null && (
                   <Text style={styles.debugSizeBadge}>{estimatedKb} KB</Text>
                 )}
               </View>
@@ -261,7 +352,10 @@ export default function EditItemModal({
                 {imageUri && (
                   <TouchableOpacity
                     style={styles.resetImgBtn}
-                    onPress={() => setImageUri(null)}
+                    onPress={() => {
+                      setImageUri(null);
+                      if (wasReset) setWasReset(false);
+                    }}
                   >
                     <Ionicons name="trash-outline" size={16} color="#EF4444" />
                     <Text style={styles.resetImgText}>{t(language, 'removePhotoBtn')}</Text>
@@ -270,7 +364,7 @@ export default function EditItemModal({
               </View>
             </View>
 
-            {/* Item name */}
+            {/* Nom de l'article */}
             <Text style={styles.label}>{t(language, 'itemNameLabel')}</Text>
             <TextInput
               style={styles.input}
@@ -283,7 +377,7 @@ export default function EditItemModal({
               placeholderTextColor="#94A3B8"
             />
 
-            {/* Aisle / Category */}
+            {/* Rayon / Catégorie */}
             <Text style={styles.label}>{t(language, 'aisleLabel')}</Text>
             <ScrollView
               horizontal
@@ -389,7 +483,7 @@ export default function EditItemModal({
               })}
             </ScrollView>
 
-            {/* Note / detail */}
+            {/* Note / précision */}
             <Text style={styles.label}>{t(language, 'noteLabel')}</Text>
             <TextInput
               style={styles.input}
@@ -401,7 +495,7 @@ export default function EditItemModal({
           </ScrollView>
 
           <View style={styles.footer}>
-            {hasBarcode && (
+            {canReset && (
               <TouchableOpacity
                 style={styles.resetBtn}
                 onPress={handleResetBarcode}
@@ -481,6 +575,12 @@ const styles = StyleSheet.create({
   sourceBadgeTextManual: {
     color: '#475569',
   },
+  aliasesHint: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 5,
+    fontStyle: 'italic',
+  },
   debugIdText: {
     fontSize: 10,
     color: '#94A3B8',
@@ -488,6 +588,36 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
   },
   closeBtn: { padding: 4, backgroundColor: '#F1F5F9', borderRadius: 16 },
+  linkBarcodeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 12,
+    gap: 8,
+  },
+  linkBarcodeBtnText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#065F46',
+  },
+  proPill: {
+    backgroundColor: '#0F172A',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 8,
+  },
+  proPillText: {
+    color: '#FACC15',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
   imageSection: {
     flexDirection: 'row',
     alignItems: 'center',

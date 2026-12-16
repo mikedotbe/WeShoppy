@@ -6,6 +6,8 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
+  Image,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -17,14 +19,37 @@ import {
   parseMultiItemPaste,
 } from '../constants/units';
 import { getContrastTextColor } from '../constants/colors';
+import { getGenericImageUrl } from '../services/productService';
 import { t } from '../i18n/translations';
 
 const normalizeTagKey = (name) =>
   String(name || '').trim().toLowerCase();
 
+// Jeu de 20 articles fictifs (mode Debug uniquement, déclenché en tapant "test")
+// pour valider le scroll et la sélection sans écrire dans Firestore
+const DEBUG_MOCK_SUGGESTIONS = Array.from({ length: 20 }, (_, idx) => {
+  const num = String(idx + 1).padStart(2, '0');
+  return {
+    id: `debug_mock_${num}`,
+    name: `Test produit ${num} (scroll)`,
+    barcode: `54100000000${num}`,
+    image: null,
+    unit: idx % 3 === 0 ? 'kg' : 'p',
+    category: 'Autres',
+    _matchedAlias: `test ${idx + 1}`,
+    _isDebugMock: true,
+  };
+});
+
 export default function AddItemPanelV2({
   language = 'fr',
   activeListColor = '#0F172A',
+  debugMode = false,
+  catalogEnabled = false,
+  searchCatalog = null,
+  onSelectCatalogSuggestion = null,
+  scannedProductDraft = null,
+  onConsumeScannedProductDraft = null,
   textInput,
   onChangeTextInput,
   selectedUnit,
@@ -45,26 +70,61 @@ export default function AddItemPanelV2({
   onClose,
 }) {
   const inputRef = useRef(null);
+  const prevTextInputRef = useRef(textInput);
   const [noteOpen, setNoteOpen] = useState(Boolean(newItemNoteInput?.trim()));
+  // Fiche (issue de la Mémoire Pro ou d'un scan) chargée en attente de validation
+  const [selectedCatalogEntry, setSelectedCatalogEntry] = useState(null);
 
   const accentColor = activeListColor || '#0F172A';
   const accentTextColor = getContrastTextColor(accentColor);
 
+  // Ne détache la fiche que si un texte non vide vient d'être effacé (évite tout conflit au pré-chargement)
   useEffect(() => {
-    if (!newItemNoteInput && !textInput) {
-      setNoteOpen(false);
+    const wasNonEmpty = Boolean(prevTextInputRef.current);
+    prevTextInputRef.current = textInput;
+    if (wasNonEmpty && !textInput) {
+      setSelectedCatalogEntry(null);
+      if (!newItemNoteInput) {
+        setNoteOpen(false);
+      }
     }
   }, [newItemNoteInput, textInput]);
 
+  // Pré-charge un produit tout juste scanné pour ajuster sa quantité avant validation
+  useEffect(() => {
+    if (!scannedProductDraft) return;
+
+    const targetUnit = scannedProductDraft.unit || 'p';
+    const targetUnitCfg = getUnitConfig(targetUnit);
+    const targetQty = selectedQuantity ?? targetUnitCfg.min;
+
+    // Ordre important : onChangeQuantity en dernier pour ne pas être écrasé par onSelectUnit / onChangeTextInput
+    onSelectUnit?.(targetUnit);
+    onChangeTextInput?.(scannedProductDraft.name || '');
+    onChangeQuantity?.(targetQty);
+    setSelectedCatalogEntry(scannedProductDraft);
+    onConsumeScannedProductDraft?.();
+  }, [scannedProductDraft]);
+
+  // Désactive le collage multi-articles lorsqu'une fiche mémoire/scannée est sélectionnée
   const multiPasteItems = useMemo(
-    () => parseMultiItemPaste(textInput),
-    [textInput]
+    () => (selectedCatalogEntry ? [] : parseMultiItemPaste(textInput)),
+    [selectedCatalogEntry, textInput]
   );
 
-  const liveParsed = useMemo(
-    () => parseQuickQuantityAndUnit(textInput, selectedUnit),
-    [textInput, selectedUnit]
-  );
+  // Décode quantité et unité en temps réel uniquement en saisie libre
+  const liveParsed = useMemo(() => {
+    if (selectedCatalogEntry) {
+      return {
+        name: selectedCatalogEntry.name,
+        quantity: null,
+        unit: selectedUnit,
+        hasExplicitQuantity: false,
+        hasExplicitUnit: false,
+      };
+    }
+    return parseQuickQuantityAndUnit(textInput, selectedUnit);
+  }, [selectedCatalogEntry, textInput, selectedUnit]);
 
   const effectiveUnit = liveParsed.hasExplicitUnit
     ? liveParsed.unit
@@ -78,8 +138,54 @@ export default function AddItemPanelV2({
     (liveParsed.hasExplicitQuantity ||
       (selectedQuantity !== null && selectedQuantity !== effectiveUnitCfg.min));
 
-  const canSubmit = Boolean(textInput && textInput.trim());
+  // Recherche locale instantanée dans la Mémoire Pro (jusqu'à 25 résultats)
+  const catalogSuggestions = useMemo(() => {
+    if (
+      !catalogEnabled ||
+      !searchCatalog ||
+      selectedCatalogEntry ||
+      multiPasteItems.length >= 2
+    ) {
+      return [];
+    }
+    const searchTerm = (liveParsed.name || textInput || '').trim();
+    if (searchTerm.length < 2) return [];
+
+    const realResults = searchCatalog(searchTerm, { limit: 25 });
+
+    // En mode Debug, taper "test" injecte les 20 articles fictifs pour tester le scroll
+    if (debugMode && searchTerm.toLowerCase().startsWith('test')) {
+      const q = searchTerm.toLowerCase();
+      const mockHits = DEBUG_MOCK_SUGGESTIONS.filter(
+        (m) =>
+          m.name.toLowerCase().includes(q) ||
+          m._matchedAlias.toLowerCase().includes(q)
+      );
+      return [...realResults, ...mockHits];
+    }
+
+    return realResults;
+  }, [
+    catalogEnabled,
+    debugMode,
+    searchCatalog,
+    selectedCatalogEntry,
+    multiPasteItems.length,
+    liveParsed.name,
+    textInput,
+  ]);
+
+  const isScrollableList = catalogSuggestions.length > 3;
+  const canSubmit = Boolean(selectedCatalogEntry || (textInput && textInput.trim()));
   const hasNote = Boolean(newItemNoteInput && newItemNoteInput.trim());
+
+  // Si l'utilisateur modifie manuellement le texte après sélection, on repasse en saisie libre
+  const handleTextChange = (nextText) => {
+    if (selectedCatalogEntry) {
+      setSelectedCatalogEntry(null);
+    }
+    onChangeTextInput?.(nextText);
+  };
 
   const handleStepQuantity = (dir) => {
     const next = roundQuantity(
@@ -88,10 +194,68 @@ export default function AddItemPanelV2({
     onChangeQuantity?.(next);
   };
 
+  /**
+   * Charge une fiche de la Mémoire Pro dans le panneau sans l'ajouter tout de suite,
+   * afin de permettre l'ajustement de la quantité, de l'unité, de la note ou du tag.
+   */
+  const handlePickSuggestion = (entry) => {
+    if (!entry) return;
+
+    const targetUnit = liveParsed.hasExplicitUnit
+      ? liveParsed.unit
+      : selectedUnit !== 'p'
+      ? selectedUnit
+      : entry.unit || 'p';
+    const targetUnitCfg = getUnitConfig(targetUnit);
+    const targetQty =
+      selectedQuantity ?? liveParsed.quantity ?? targetUnitCfg.min;
+
+    onSelectUnit?.(targetUnit);
+    onChangeTextInput?.(entry.name);
+    onChangeQuantity?.(targetQty);
+    setSelectedCatalogEntry(entry);
+  };
+
+  // Détache la fiche pré-chargée tout en gardant le texte pour une saisie libre
+  const handleDetachCatalogEntry = () => {
+    setSelectedCatalogEntry(null);
+    onChangeQuantity?.(null);
+    setTimeout(() => {
+      inputRef.current?.focus();
+    }, 30);
+  };
+
+  // Valide soit la fiche mémoire/scannée (avec la quantité ajustée), soit un nouvel article manuel
   const handleSubmit = async () => {
     if (!canSubmit) return;
-    await onAddManualItem?.();
-    setNoteOpen(false);
+
+    if (selectedCatalogEntry?._isDebugMock) {
+      Alert.alert(
+        'Debug Scroll',
+        `Article fictif validé : ${selectedCatalogEntry.name} (${effectiveQty} ${effectiveUnit}). Aucune écriture Firestore.`
+      );
+      setSelectedCatalogEntry(null);
+      onChangeTextInput?.('');
+      onChangeQuantity?.(null);
+      onSelectUnit?.('p');
+      setNoteOpen(false);
+      return;
+    }
+
+    if (selectedCatalogEntry && onSelectCatalogSuggestion) {
+      const entryToAdd = selectedCatalogEntry;
+      setSelectedCatalogEntry(null);
+      setNoteOpen(false);
+
+      await onSelectCatalogSuggestion(entryToAdd, {
+        explicitQty: effectiveQty,
+        explicitUnit: effectiveUnit,
+      });
+    } else {
+      await onAddManualItem?.();
+      setNoteOpen(false);
+    }
+
     setTimeout(() => {
       inputRef.current?.focus();
     }, 30);
@@ -99,12 +263,17 @@ export default function AddItemPanelV2({
 
   const handleSubmitMulti = async () => {
     if (multiPasteItems.length < 2) return;
+    setSelectedCatalogEntry(null);
     await onAddMultipleItems?.(multiPasteItems);
     setNoteOpen(false);
     setTimeout(() => {
       inputRef.current?.focus();
     }, 30);
   };
+
+  const selectedThumbUri = selectedCatalogEntry
+    ? selectedCatalogEntry.image || getGenericImageUrl(selectedCatalogEntry.name)
+    : null;
 
   return (
     <View style={[styles.panel, { borderColor: accentColor }]}>
@@ -121,7 +290,7 @@ export default function AddItemPanelV2({
             }
             placeholderTextColor="#94A3B8"
             value={textInput}
-            onChangeText={onChangeTextInput}
+            onChangeText={handleTextChange}
             onSubmitEditing={handleSubmit}
             submitBehavior="submit"
             returnKeyType="done"
@@ -170,6 +339,147 @@ export default function AddItemPanelV2({
         </TouchableOpacity>
       </View>
 
+      {/* Bandeau compact lorsqu'une fiche (Mémoire Pro ou Scan) est pré-chargée */}
+      {selectedCatalogEntry && (
+        <View style={styles.selectedCatalogBanner}>
+          {selectedThumbUri ? (
+            <Image
+              source={{ uri: selectedThumbUri }}
+              style={styles.selectedCatalogThumb}
+            />
+          ) : (
+            <View style={styles.selectedCatalogThumbPlaceholder}>
+              <Ionicons
+                name={
+                  selectedCatalogEntry.barcode ? 'barcode-outline' : 'cube-outline'
+                }
+                size={14}
+                color="#065F46"
+              />
+            </View>
+          )}
+
+          <View style={styles.selectedCatalogInfo}>
+            <View style={styles.selectedCatalogMetaRow}>
+              {selectedCatalogEntry.barcode && (
+                <Ionicons name="barcode-outline" size={12} color="#065F46" />
+              )}
+              <Text style={styles.selectedCatalogText} numberOfLines={1}>
+                {selectedCatalogEntry._fromScan
+                  ? t(language, 'scanSelectedHint')
+                  : t(language, 'catalogSelectedHint')}
+              </Text>
+            </View>
+          </View>
+
+          <TouchableOpacity
+            style={styles.selectedCatalogDetachBtn}
+            onPress={handleDetachCatalogEntry}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+          >
+            <Ionicons name="close-circle" size={18} color="#059669" />
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Liste de choix en direct issue de la Mémoire Pro (dès 2 caractères) */}
+      {catalogSuggestions.length > 0 && (
+        <View style={styles.suggestionsBox}>
+          <View style={styles.suggestionsHeader}>
+            <Ionicons name="sparkles" size={12} color={accentColor} />
+            <Text style={styles.suggestionsHeaderText}>
+              {t(language, 'catalogSuggestionsHeader', {
+                count: catalogSuggestions.length,
+              })}
+            </Text>
+          </View>
+
+          <ScrollView
+            style={[
+              styles.suggestionsScroll,
+              isScrollableList && styles.suggestionsScrollFixed,
+            ]}
+            contentContainerStyle={styles.suggestionsScrollContent}
+            nestedScrollEnabled
+            overScrollMode="always"
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator
+            persistentScrollbar
+          >
+            {catalogSuggestions.map((entry) => {
+              const thumbUri = entry.image || getGenericImageUrl(entry.name);
+              return (
+                <TouchableOpacity
+                  key={entry.id}
+                  style={styles.suggestionRow}
+                  activeOpacity={0.75}
+                  onPress={() => handlePickSuggestion(entry)}
+                >
+                  {thumbUri ? (
+                    <Image
+                      source={{ uri: thumbUri }}
+                      style={styles.suggestionThumb}
+                    />
+                  ) : (
+                    <View style={styles.suggestionThumbPlaceholder}>
+                      <Ionicons
+                        name={entry.barcode ? 'barcode-outline' : 'cube-outline'}
+                        size={16}
+                        color="#64748B"
+                      />
+                    </View>
+                  )}
+
+                  <View style={styles.suggestionTextCol}>
+                    <Text style={styles.suggestionName} numberOfLines={1}>
+                      {entry.name}
+                    </Text>
+
+                    <View style={styles.suggestionMetaRow}>
+                      {entry.barcode && (
+                        <View style={styles.suggestionBarcodeBadge}>
+                          <Ionicons
+                            name="barcode-outline"
+                            size={11}
+                            color="#065F46"
+                          />
+                          <Text style={styles.suggestionBarcodeText}>
+                            {t(language, 'catalogSavedBadge')}
+                          </Text>
+                        </View>
+                      )}
+
+                      {entry._matchedAlias && (
+                        <Text style={styles.suggestionAliasText} numberOfLines={1}>
+                          {t(language, 'catalogMatchedAlias', {
+                            alias: entry._matchedAlias,
+                          })}
+                        </Text>
+                      )}
+
+                      {entry.unit && entry.unit !== 'p' && (
+                        <Text style={styles.suggestionUnitText}>
+                          • {getUnitShortLabel(entry.unit, language)}
+                        </Text>
+                      )}
+                    </View>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.suggestionSelectIcon,
+                      { borderColor: accentColor },
+                    ]}
+                  >
+                    <Ionicons name="arrow-up" size={15} color={accentColor} />
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
+
       {/* Bannière collage multi-articles */}
       {multiPasteItems.length >= 2 && (
         <TouchableOpacity
@@ -193,7 +503,9 @@ export default function AddItemPanelV2({
         <View
           style={[
             styles.qtyStepper,
-            showQtyBadge && { borderColor: accentColor },
+            (showQtyBadge || selectedCatalogEntry) && {
+              borderColor: accentColor,
+            },
           ]}
         >
           <TouchableOpacity
@@ -438,6 +750,159 @@ const styles = StyleSheet.create({
     height: 40,
     borderRadius: 10,
     backgroundColor: '#F1F5F9',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  selectedCatalogBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 10,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    gap: 8,
+  },
+  selectedCatalogThumb: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    backgroundColor: '#FFFFFF',
+    resizeMode: 'contain',
+  },
+  selectedCatalogThumbPlaceholder: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    backgroundColor: '#D1FAE5',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  selectedCatalogInfo: {
+    flex: 1,
+  },
+  selectedCatalogMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  selectedCatalogText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#065F46',
+  },
+  selectedCatalogDetachBtn: {
+    padding: 2,
+  },
+  suggestionsBox: {
+    marginHorizontal: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+  },
+  suggestionsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    backgroundColor: '#F1F5F9',
+    borderTopLeftRadius: 11,
+    borderTopRightRadius: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  suggestionsHeaderText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  suggestionsScroll: {
+    flexGrow: 0,
+    borderBottomLeftRadius: 11,
+    borderBottomRightRadius: 11,
+  },
+  // Hauteur fixe dès 4+ résultats : force le scroll natif Android et laisse le 4e item dépasser
+  suggestionsScrollFixed: {
+    height: 172,
+  },
+  suggestionsScrollContent: {
+    paddingBottom: 4,
+  },
+  suggestionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF2F6',
+  },
+  suggestionThumb: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    resizeMode: 'contain',
+  },
+  suggestionThumbPlaceholder: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    backgroundColor: '#E2E8F0',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  suggestionTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  suggestionName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  suggestionMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexWrap: 'nowrap',
+  },
+  suggestionBarcodeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#D1FAE5',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 6,
+    gap: 3,
+  },
+  suggestionBarcodeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#065F46',
+  },
+  suggestionAliasText: {
+    flexShrink: 1,
+    fontSize: 11,
+    color: '#64748B',
+    fontStyle: 'italic',
+  },
+  suggestionUnitText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  suggestionSelectIcon: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
   },

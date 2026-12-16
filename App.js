@@ -9,7 +9,6 @@ import {
   Alert,
   ActivityIndicator,
   StatusBar,
-  Switch,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -32,6 +31,7 @@ import {
 import { t } from './src/i18n/translations';
 import useFirestoreSync from './src/hooks/useFirestoreSync';
 import { useUserPlan } from './src/hooks/useUserPlan';
+import usePersonalCatalog from './src/hooks/usePersonalCatalog';
 import useListManagement from './src/hooks/useListManagement';
 import useTagsManager from './src/hooks/useTagsManager';
 import useItemActions from './src/hooks/useItemActions';
@@ -62,7 +62,6 @@ import GlobalMenuModal from './src/components/GlobalMenuModal';
 import ManageListModal from './src/components/ManageListModal';
 import ShareListModal from './src/components/ShareListModal';
 import NewListModal from './src/components/NewListModal';
-import AddItemPanel from './src/components/AddItemPanel';
 import AddItemPanelV2 from './src/components/AddItemPanelV2';
 import ProGateModal from './src/components/ProGateModal';
 
@@ -93,19 +92,35 @@ export default function App() {
   } = useFirestoreSync();
 
   const [debugProOverride, setDebugProOverride] = useState(null);
-  const [useCompactAddPanel, setUseCompactAddPanel] = useState(true);
   const [proGateFeature, setProGateFeature] = useState(null);
   const [linkingGuestModal, setLinkingGuestModal] = useState(false);
   const [globalMenuVisible, setGlobalMenuVisible] = useState(false);
   const [pendingNotificationListId, setPendingNotificationListId] = useState(null);
   const [scannedBanner, setScannedBanner] = useState(null);
+  const [scannedProductDraft, setScannedProductDraft] = useState(null);
   const scannedBannerTimerRef = useRef(null);
+  const lastSharedCatalogSyncSigRef = useRef('');
 
   const debugActive = Boolean(canDebug && debugMode);
   const { isPro, plan, hasFeature } = useUserPlan(
     user,
     debugActive ? debugProOverride : null
   );
+
+  // Catalogue Mémoire Pro synchronisé en temps réel (inactif pour les comptes gratuits)
+  const {
+    catalogEnabled,
+    catalogReady,
+    findCatalogByBarcode,
+    searchCatalog,
+    saveCatalogEntry,
+    linkBarcodeToCatalog,
+    resetCatalogBarcode,
+    syncSharedItemsIntoCatalog,
+  } = usePersonalCatalog({
+    user,
+    hasFeature,
+  });
 
   const {
     activeList,
@@ -260,6 +275,7 @@ export default function App() {
     handleAddBofrostProduct,
     handleSaveBofrostNextDelivery,
     handleOpenAddModal,
+    addCatalogItem,
     addManualItem,
     addMultipleManualItems,
     handleToggleItemChecked,
@@ -281,9 +297,47 @@ export default function App() {
     ensureTagInActiveList,
     hasFeature,
     onRequireProFeature: setProGateFeature,
+    catalogEnabled,
+    saveCatalogEntry,
+    resetCatalogBarcode,
     language,
   });
 
+  // Import doux pour les membres Pro sur une liste partagée :
+  // enrichit leur catalogue personnel avec les articles scannés/aliasés présents sur la liste
+  useEffect(() => {
+    if (
+      !catalogEnabled ||
+      !catalogReady ||
+      !isSharedList ||
+      activeIsBofrost ||
+      !activeListId ||
+      items.length === 0
+    ) {
+      return;
+    }
+
+    const signature = `${activeListId}:${items
+      .filter((i) => i.barcode || i.image || (Array.isArray(i.aliases) && i.aliases.length > 0))
+      .map((i) => `${i.id}|${i.barcode || ''}|${i.name || ''}|${(i.aliases || []).length}`)
+      .sort()
+      .join(';')}`;
+
+    if (!signature || signature === lastSharedCatalogSyncSigRef.current) return;
+    lastSharedCatalogSyncSigRef.current = signature;
+
+    syncSharedItemsIntoCatalog(items).catch(() => {});
+  }, [
+    catalogEnabled,
+    catalogReady,
+    isSharedList,
+    activeIsBofrost,
+    activeListId,
+    items,
+    syncSharedItemsIntoCatalog,
+  ]);
+
+  // Affiche le bandeau d'ajustement rapide [- +] pendant 4 s après association code-barres
   const showScannedBanner = (info) => {
     if (!info?.id) return;
     if (scannedBannerTimerRef.current) {
@@ -298,6 +352,7 @@ export default function App() {
 
   useEffect(() => {
     setScannedBanner(null);
+    setScannedProductDraft(null);
     if (scannedBannerTimerRef.current) {
       clearTimeout(scannedBannerTimerRef.current);
       scannedBannerTimerRef.current = null;
@@ -314,23 +369,29 @@ export default function App() {
 
   const {
     scannerVisible,
-    setScannerVisible,
     scannerMode,
     scanned,
     loadingProduct,
+    linkingItemName,
     handleOpenScanner,
+    closeScanner,
     handleBarCodeScanned,
   } = useBarcodeScanner({
     activeListId,
-    items,
     categories,
-    selectedTag,
-    newItemNoteInput,
     language,
     debugActive,
-    ensureTagInActiveList,
-    onClearNewItemNote: () => setNewItemNoteInput(''),
+    catalogEnabled,
+    findCatalogByBarcode,
+    linkBarcodeToCatalog,
     onProductScanned: showScannedBanner,
+    onProductScannedToPanel: (entry) => {
+      setScannedProductDraft(entry);
+      setAddPanelOpen(true);
+    },
+    onLinkBarcodeCancelled: (draft) => {
+      if (draft) setEditingItem(draft);
+    },
     onLoyaltyCardScanned: (draft) => {
       setScannedCardDraft(draft);
       setLoyaltyModalVisible(true);
@@ -452,8 +513,6 @@ export default function App() {
         : tagFilter
       : null;
 
-  const showV2Panel = !debugActive || useCompactAddPanel;
-
   return (
     <SafeAreaProvider>
       <StatusBar barStyle="light-content" backgroundColor={activeListColor} />
@@ -509,70 +568,34 @@ export default function App() {
           )}
 
           {!activeIsBofrost && addPanelOpen && (
-            <>
-              {debugActive && (
-                <View style={styles.debugPanelSwitchBar}>
-                  <View style={styles.debugPanelSwitchLeft}>
-                    <Ionicons name="flask-outline" size={14} color="#4338CA" />
-                    <Text style={styles.debugPanelSwitchText}>
-                      {useCompactAddPanel
-                        ? t(language, 'debugAddPanelV2')
-                        : t(language, 'debugAddPanelClassic')}
-                    </Text>
-                  </View>
-                  <Switch
-                    value={useCompactAddPanel}
-                    onValueChange={setUseCompactAddPanel}
-                    trackColor={{ false: '#CBD5E1', true: activeListColor }}
-                    thumbColor="#FFFFFF"
-                  />
-                </View>
-              )}
-
-              {showV2Panel ? (
-                <AddItemPanelV2
-                  language={language}
-                  activeListColor={activeListColor}
-                  textInput={textInput}
-                  onChangeTextInput={handleChangeTextInput}
-                  selectedUnit={selectedUnit}
-                  onSelectUnit={handleSelectUnit}
-                  selectedQuantity={selectedQuantity}
-                  onChangeQuantity={setSelectedQuantity}
-                  newItemNoteInput={newItemNoteInput}
-                  onChangeNoteInput={setNewItemNoteInput}
-                  selectedTag={selectedTag}
-                  onSelectTag={setSelectedTag}
-                  allTags={allTags}
-                  selfColor={selfColor}
-                  getColorForTag={getColorForTag}
-                  onAddManualItem={addManualItem}
-                  onAddMultipleItems={addMultipleManualItems}
-                  onOpenScanner={() => handleOpenScanner('product')}
-                  onOpenTagsManager={() => setTagsManagerVisible(true)}
-                  onClose={() => setAddPanelOpen(false)}
-                />
-              ) : (
-                <AddItemPanel
-                  language={language}
-                  textInput={textInput}
-                  onChangeTextInput={handleChangeTextInput}
-                  selectedUnit={selectedUnit}
-                  onSelectUnit={handleSelectUnit}
-                  newItemNoteInput={newItemNoteInput}
-                  onChangeNoteInput={setNewItemNoteInput}
-                  selectedTag={selectedTag}
-                  onSelectTag={setSelectedTag}
-                  allTags={allTags}
-                  selfColor={selfColor}
-                  getColorForTag={getColorForTag}
-                  onAddManualItem={addManualItem}
-                  onOpenScanner={() => handleOpenScanner('product')}
-                  onOpenTagsManager={() => setTagsManagerVisible(true)}
-                  onClose={() => setAddPanelOpen(false)}
-                />
-              )}
-            </>
+            <AddItemPanelV2
+              language={language}
+              activeListColor={activeListColor}
+              debugMode={debugActive}
+              catalogEnabled={catalogEnabled}
+              searchCatalog={searchCatalog}
+              onSelectCatalogSuggestion={addCatalogItem}
+              scannedProductDraft={scannedProductDraft}
+              onConsumeScannedProductDraft={() => setScannedProductDraft(null)}
+              textInput={textInput}
+              onChangeTextInput={handleChangeTextInput}
+              selectedUnit={selectedUnit}
+              onSelectUnit={handleSelectUnit}
+              selectedQuantity={selectedQuantity}
+              onChangeQuantity={setSelectedQuantity}
+              newItemNoteInput={newItemNoteInput}
+              onChangeNoteInput={setNewItemNoteInput}
+              selectedTag={selectedTag}
+              onSelectTag={setSelectedTag}
+              allTags={allTags}
+              selfColor={selfColor}
+              getColorForTag={getColorForTag}
+              onAddManualItem={addManualItem}
+              onAddMultipleItems={addMultipleManualItems}
+              onOpenScanner={() => handleOpenScanner('product')}
+              onOpenTagsManager={() => setTagsManagerVisible(true)}
+              onClose={() => setAddPanelOpen(false)}
+            />
           )}
 
           <TagFilterBar
@@ -817,7 +840,6 @@ export default function App() {
               setDebugMode(nextDebug);
               if (!nextDebug) {
                 setDebugProOverride(null);
-                setUseCompactAddPanel(true);
               }
               await updateUserDoc(user?.uid, { debugMode: nextDebug });
             }}
@@ -844,6 +866,15 @@ export default function App() {
               tagColors={resolvedTagColors}
               language={language}
               debugMode={debugActive}
+              canUseCatalog={catalogEnabled}
+              onRequestLinkBarcode={(itemDraft) => {
+                setEditingItem(null);
+                if (!catalogEnabled) {
+                  setProGateFeature(t(language, 'proBenefitPersonalCatalog'));
+                  return;
+                }
+                handleOpenScanner('linkBarcode', { itemDraft });
+              }}
               onClose={() => setEditingItem(null)}
               onSave={handleSaveEditedItem}
             />
@@ -983,12 +1014,16 @@ export default function App() {
         selectedTag={selectedTag}
         scanMode={scannerMode}
         storeName={cardModalStore?.name || ''}
+        linkItemName={linkingItemName}
         language={language}
         onBarCodeScanned={handleBarCodeScanned}
         onClose={() => {
-          setScannerVisible(false);
-          if (scannerMode === 'loyaltyCard') {
+          const wasCard = scannerMode === 'loyaltyCard';
+          const cancelledDraft = closeScanner();
+          if (wasCard) {
             setLoyaltyModalVisible(true);
+          } else if (cancelledDraft) {
+            setEditingItem(cancelledDraft);
           }
         }}
       />
@@ -1019,29 +1054,6 @@ const styles = StyleSheet.create({
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   container: { flex: 1, backgroundColor: '#F8FAFC' },
   listContent: { padding: 12, paddingBottom: 145 },
-  debugPanelSwitchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginHorizontal: 12,
-    marginTop: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 2,
-    borderRadius: 10,
-    backgroundColor: '#EEF2FF',
-    borderWidth: 1,
-    borderColor: '#C7D2FE',
-  },
-  debugPanelSwitchLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  debugPanelSwitchText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#3730A3',
-  },
   scanToastContainer: {
     position: 'absolute',
     left: 12,

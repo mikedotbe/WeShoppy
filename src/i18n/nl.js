@@ -364,4 +364,27 @@ export default {
   scanToastAdded: 'Toegevoegd:',
   debugAddPanelV2: 'Compact toevoegen (V2)',
   debugAddPanelClassic: 'Klassiek toevoegen (V1)',
+
+  // Persoonlijke catalogus & streepjescode koppelen (Pro)
+  proBenefitPersonalCatalog: 'Persoonlijk productgeheugen (aliassen, streepjescodes en foto’s)',
+  linkBarcodeBtn: 'Streepjescode koppelen',
+  linkBarcodeScanBadge: 'Koppelen: {name}',
+  alignLinkBarcodeHint: 'Lijn de streepjescode uit om te koppelen aan « {name} »',
+  aliasesLabel: 'Opgeslagen aliassen:',
+  linkBarcodeExistingTitle: 'Streepjescode al opgeslagen',
+  linkBarcodeExistingMsg: 'Deze streepjescode staat al opgeslagen als « {catalogName} ». Je label « {typedName} » wordt toegevoegd als zoekalias zonder het artikel te overschrijven.',
+  linkBarcodeKeepNameBtn: '« {name} » behouden',
+  linkBarcodeUseCatalogNameBtn: '« {name} » gebruiken',
+  linkBarcodeFoundTitle: 'Product herkend',
+  linkBarcodeFoundMsg: 'Gevonden: « {officialName} ».\nWil je « {typedName} » behouden of vervangen door de officiële naam? (In beide gevallen blijft je invoer als alias bewaard.)',
+  linkBarcodeReplaceNameBtn: 'Vervangen door « {name} »',
+  linkBarcodeUnknownTitle: 'Onbekende streepjescode',
+  linkBarcodeUnknownMsg: 'Streepjescode {barcode} is online niet gevonden. Toch koppelen aan « {typedName} » in je geheugen?',
+  linkBarcodeAssociateAnywayBtn: 'Toch koppelen',
+
+  catalogSuggestionsHeader: 'In geheugen ({count}) — tik om te kiezen',
+  catalogSavedBadge: 'Opgeslagen',
+  catalogMatchedAlias: 'via « {alias} »',
+  catalogSelectedHint: 'Opgeslagen • pas het aantal aan en bevestig',
+  scanSelectedHint: 'Gescand • pas het aantal aan en bevestig',
 };

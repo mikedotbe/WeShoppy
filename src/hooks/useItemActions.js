@@ -17,6 +17,7 @@ import { FEATURES } from '../constants/features';
 import { fetchGenericProductImage } from '../services/productService';
 import { DEFAULT_BOFROST_PRESET } from '../services/bofrostService';
 import { ensureNotificationPermission } from '../services/notificationService';
+import { mergeAliases } from '../services/catalogService';
 import {
   normalizeTagKey,
   clearCheckedItemsDoc,
@@ -45,6 +46,9 @@ export default function useItemActions({
   ensureTagInActiveList,
   hasFeature,
   onRequireProFeature,
+  catalogEnabled = false,
+  saveCatalogEntry = null,
+  resetCatalogBarcode = null,
   language = 'fr',
 }) {
   const [textInput, setTextInput] = useState('');
@@ -67,6 +71,7 @@ export default function useItemActions({
     setBofrostDateModalVisible(false);
   }, [activeListId]);
 
+  // Réinitialise le compteur manuel si l'utilisateur tape une quantité explicite dans le texte
   const handleChangeTextInput = (nextText) => {
     setTextInput(nextText);
     if (!nextText || !nextText.trim()) {
@@ -102,6 +107,10 @@ export default function useItemActions({
     [pickProgressItem, items]
   );
 
+  /**
+   * Enregistre les modifications issues d'EditItemModal (ou BofrostEditItemModal)
+   * et répercute proprement les changements ou le Reset dans la Mémoire Pro.
+   */
   const handleSaveEditedItem = async (itemId, updatedPayload) => {
     const targetId = typeof itemId === 'string' ? itemId : editingItem?.id;
     if (!targetId || !activeListId) return;
@@ -163,6 +172,15 @@ export default function useItemActions({
         }
       : {};
 
+    // Si l'article est renommé, on conserve l'ancien nom dans les alias de recherche
+    const nextAliases = !activeIsBofrost
+      ? mergeAliases(
+          targetItem?.aliases || [],
+          targetItem?.name && targetItem.name !== cleanName ? [targetItem.name] : [],
+          cleanName
+        )
+      : undefined;
+
     const updates = {
       name: cleanName,
       quantity: validQty,
@@ -176,6 +194,10 @@ export default function useItemActions({
       tag: canonicalTag,
       note: activeIsBofrost ? '' : String(payload.note ?? targetItem?.note ?? '').trim(),
       ...(hasImageProp ? { image: payload.image } : {}),
+      ...(!activeIsBofrost ? { aliases: nextAliases } : {}),
+      ...(!activeIsBofrost && payload.resetBarcodePref && payload.resetSourceDefaults
+        ? { sourceDefaults: payload.resetSourceDefaults }
+        : {}),
       ...bofrostFieldUpdates,
     };
 
@@ -190,6 +212,38 @@ export default function useItemActions({
       hasImageProp,
       isBofrost: activeIsBofrost,
     });
+
+    // Mise à jour de la Mémoire Pro en arrière-plan (listes classiques uniquement)
+    if (catalogEnabled && !activeIsBofrost) {
+      if (payload.resetBarcodePref && targetItem?.barcode && resetCatalogBarcode) {
+        resetCatalogBarcode(
+          targetItem.barcode,
+          payload.resetSourceDefaults || null
+        ).catch(() => {});
+      } else if (saveCatalogEntry) {
+        const resolvedImage = hasImageProp
+          ? payload.image ?? null
+          : targetItem?.image ?? null;
+
+        saveCatalogEntry({
+          name: cleanName,
+          aliases: nextAliases,
+          barcode: targetItem?.barcode || null,
+          brand: targetItem?.brand || null,
+          image: resolvedImage,
+          unit: newUnit,
+          unitWeight: validUnitWeight,
+          unitWeightType: validUnitWeight
+            ? payload.unitWeightType || targetItem?.unitWeightType || 'g'
+            : null,
+          category: updates.category,
+          source: targetItem?.source || (targetItem?.barcode ? 'scan' : 'manual'),
+          ...(targetItem?.sourceDefaults !== undefined
+            ? { sourceDefaults: targetItem.sourceDefaults }
+            : {}),
+        }).catch(() => {});
+      }
+    }
   };
 
   const handleConfirmMoveItem = async (targetListId) => {
@@ -314,6 +368,99 @@ export default function useItemActions({
       setBofrostAddVisible(true);
     } else {
       setAddPanelOpen(true);
+    }
+  };
+
+  /**
+   * Ajoute un article pré-chargé depuis la Mémoire Pro ou tout juste scanné.
+   * Restaure code-barres, photo, rayon, `sourceDefaults` et alias, et enregistre
+   * le produit dans le catalogue Pro uniquement au moment de la validation.
+   */
+  const addCatalogItem = async (
+    entry,
+    { explicitQty = null, explicitUnit = null } = {}
+  ) => {
+    if (!activeListId || !entry?.name) return;
+
+    const trimmedNote = newItemNoteInput.trim();
+    const finalUnit = explicitUnit || entry.unit || 'p';
+    const unitCfg = getUnitConfig(finalUnit);
+    const initialQty = explicitQty ?? unitCfg.min;
+
+    // Vide immédiatement le champ pour la saisie en rafale (le Tag reste conservé)
+    setTextInput('');
+    setNewItemNoteInput('');
+    setSelectedUnit('p');
+    setSelectedQuantity(null);
+
+    const canonicalTag = await ensureTagInActiveList(selectedTag);
+
+    const existing = items.find(
+      (i) =>
+        !i.checked &&
+        (i.unit || 'p') === finalUnit &&
+        normalizeTagKey(i.tag) === normalizeTagKey(canonicalTag) &&
+        !trimmedNote &&
+        ((entry.barcode && i.barcode && String(i.barcode) === String(entry.barcode)) ||
+          i.name.toLowerCase() === entry.name.toLowerCase())
+    );
+
+    if (existing) {
+      const increment = explicitQty ?? unitCfg.step;
+      const nextQty = roundQuantity((existing.quantity || unitCfg.min) + increment);
+      await updateDoc(doc(db, 'lists', activeListId, 'items', existing.id), {
+        quantity: nextQty,
+      });
+    } else {
+      const authorName = user?.email ? user.email.split('@')[0] : t(language, 'me');
+      const itemPayload = {
+        name: entry.name,
+        brand: entry.brand || t(language, 'addedBy', { name: authorName }),
+        image: entry.image || null,
+        barcode: entry.barcode || null,
+        source: entry.source || 'catalog',
+        sourceDefaults: entry.sourceDefaults ?? null,
+        aliases: Array.isArray(entry.aliases) ? entry.aliases : [],
+        quantity: initialQty,
+        unit: finalUnit,
+        unitWeight: entry.unitWeight ?? null,
+        unitWeightType: entry.unitWeightType || null,
+        pickedQuantity: 0,
+        category: entry.category || 'Autres',
+        tag: canonicalTag,
+        note: trimmedNote,
+        checked: false,
+        createdAtMs: Date.now(),
+      };
+
+      await addDoc(collection(db, 'lists', activeListId, 'items'), itemPayload);
+    }
+
+    // Enregistrement ou incrément d'usage dans la Mémoire Pro au moment de la validation
+    if (catalogEnabled && saveCatalogEntry) {
+      if (entry.id) {
+        saveCatalogEntry({
+          id: entry.id,
+          name: entry.name,
+          barcode: entry.barcode || null,
+          incrementUse: true,
+        }).catch(() => {});
+      } else if (entry.barcode) {
+        saveCatalogEntry({
+          barcode: entry.barcode,
+          name: entry.name,
+          aliases: Array.isArray(entry.aliases) ? entry.aliases : [],
+          brand: entry.brand || null,
+          image: entry.image || null,
+          unit: finalUnit,
+          unitWeight: entry.unitWeight ?? null,
+          unitWeightType: entry.unitWeightType || null,
+          category: entry.category || 'Autres',
+          source: entry.source || 'scan',
+          sourceDefaults: entry.sourceDefaults ?? null,
+          incrementUse: true,
+        }).catch(() => {});
+      }
     }
   };
 
@@ -510,6 +657,7 @@ export default function useItemActions({
     handleAddBofrostProduct,
     handleSaveBofrostNextDelivery,
     handleOpenAddModal,
+    addCatalogItem,
     addManualItem,
     addMultipleManualItems,
     handleToggleItemChecked,

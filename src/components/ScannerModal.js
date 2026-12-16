@@ -12,14 +12,22 @@ import { CameraView } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
 import { t } from '../i18n/translations';
 
+/**
+ * Modale caméra plein écran pour le scan de codes-barres.
+ * Supporte 3 modes :
+ * - 'product'     : ajout rapide d'un produit scanné dans la liste active
+ * - 'loyaltyCard' : scan d'une carte de fidélité
+ * - 'linkBarcode' : association d'un code-barres à un article manuel existant (Pro)
+ */
 export default function ScannerModal({
   visible,
   scanned,
   loadingProduct,
   selectedTag = '',
   selectedRecipient = '',
-  scanMode = 'product', // 'product' | 'loyaltyCard'
+  scanMode = 'product', // 'product' | 'loyaltyCard' | 'linkBarcode'
   storeName = '',
+  linkItemName = '',
   language = 'en',
   onBarCodeScanned,
   onClose,
@@ -28,8 +36,10 @@ export default function ScannerModal({
   const [mountError, setMountError] = useState(null);
 
   const isCardMode = scanMode === 'loyaltyCard';
+  const isLinkMode = scanMode === 'linkBarcode';
   const activeTag = selectedTag || selectedRecipient || '';
 
+  // Intercepte le bouton Retour matériel sur Android pour fermer proprement le scanner
   useEffect(() => {
     if (!visible) {
       setTorchOn(false);
@@ -44,6 +54,26 @@ export default function ScannerModal({
   }, [visible, onClose]);
 
   if (!visible) return null;
+
+  // Libellé du badge supérieur selon le mode actif
+  const topBadgeLabel = isCardMode
+    ? t(language, 'cardScanBadge', {
+        store: storeName || t(language, 'loyaltyDefaultName'),
+      })
+    : isLinkMode
+    ? t(language, 'linkBarcodeScanBadge', {
+        name: linkItemName || '...',
+      })
+    : t(language, 'tagScanBadge', {
+        tag: activeTag || t(language, 'me'),
+      });
+
+  // Texte d'aide sous le viseur selon le mode actif
+  const hintLabel = isCardMode
+    ? t(language, 'alignCardBarcodeHint', { store: storeName || '' }).trim()
+    : isLinkMode
+    ? t(language, 'alignLinkBarcodeHint', { name: linkItemName || '' }).trim()
+    : t(language, 'alignProductBarcodeHint');
 
   return (
     <View style={styles.fullScreenContainer}>
@@ -77,6 +107,7 @@ export default function ScannerModal({
               'itf14',
             ],
           }}
+          // Désactive la lecture tant qu'un code-barres est déjà en cours de traitement
           onBarcodeScanned={
             scanned
               ? undefined
@@ -85,7 +116,7 @@ export default function ScannerModal({
         />
       )}
 
-      {/* Transparent Modal overlay so Android renders controls above video SurfaceView */}
+      {/* Modal transparent indispensable sur Android pour afficher l'UI au-dessus de SurfaceView */}
       <Modal
         visible={visible}
         transparent
@@ -94,21 +125,15 @@ export default function ScannerModal({
         onRequestClose={onClose}
       >
         <View style={styles.overlay} pointerEvents="box-none">
-          {/* Top bar */}
+          {/* Barre supérieure : fermer, contexte du scan, torche */}
           <View style={styles.topBar}>
             <TouchableOpacity style={styles.iconBtn} onPress={onClose}>
               <Ionicons name="close" size={26} color="#FFFFFF" />
             </TouchableOpacity>
 
             <View style={styles.tagBadge}>
-              <Text style={styles.tagBadgeText}>
-                {isCardMode
-                  ? t(language, 'cardScanBadge', {
-                      store: storeName || t(language, 'loyaltyDefaultName'),
-                    })
-                  : t(language, 'tagScanBadge', {
-                      tag: activeTag || t(language, 'me'),
-                    })}
+              <Text style={styles.tagBadgeText} numberOfLines={1}>
+                {topBadgeLabel}
               </Text>
             </View>
 
@@ -124,7 +149,7 @@ export default function ScannerModal({
             </TouchableOpacity>
           </View>
 
-          {/* Center viewfinder */}
+          {/* Viseur central */}
           <View style={styles.centerZone} pointerEvents="none">
             <View style={styles.viewfinder}>
               <View style={[styles.corner, styles.topLeft]} />
@@ -142,17 +167,11 @@ export default function ScannerModal({
                 </Text>
               </View>
             ) : (
-              <Text style={styles.hintText}>
-                {isCardMode
-                  ? t(language, 'alignCardBarcodeHint', {
-                      store: storeName || '',
-                    }).trim()
-                  : t(language, 'alignProductBarcodeHint')}
-              </Text>
+              <Text style={styles.hintText}>{hintLabel}</Text>
             )}
           </View>
 
-          {/* Bottom close button */}
+          {/* Bouton fermer en bas */}
           <View style={styles.bottomBar}>
             <TouchableOpacity style={styles.cancelBottomBtn} onPress={onClose}>
               <Text style={styles.cancelBottomText}>
@@ -204,6 +223,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 10,
   },
   iconBtn: {
     backgroundColor: 'rgba(15, 23, 42, 0.75)',
@@ -217,6 +237,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FACC15',
   },
   tagBadge: {
+    flexShrink: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.75)',
     paddingHorizontal: 14,
     paddingVertical: 8,
@@ -288,6 +309,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     marginTop: 20,
+    textAlign: 'center',
     overflow: 'hidden',
   },
   statusPill: {

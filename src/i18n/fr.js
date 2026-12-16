@@ -364,4 +364,27 @@ export default {
   scanToastAdded: 'Ajouté :',
   debugAddPanelV2: 'Ajout compact (V2)',
   debugAddPanelClassic: 'Ajout classique (V1)',
+
+  // Catalogue Personnel & association code-barres (Pro)
+  proBenefitPersonalCatalog: 'Catalogue personnel mémorisé (alias, codes-barres et photos)',
+  linkBarcodeBtn: 'Associer un code-barres',
+  linkBarcodeScanBadge: 'Associer : {name}',
+  alignLinkBarcodeHint: 'Aligne le code-barres à associer à « {name} »',
+  aliasesLabel: 'Alias mémorisés :',
+  linkBarcodeExistingTitle: 'Code-barres déjà en mémoire',
+  linkBarcodeExistingMsg: 'Ce code-barres est déjà mémorisé sous « {catalogName} ». Votre libellé « {typedName} » sera ajouté comme terme de recherche sans écraser la fiche.',
+  linkBarcodeKeepNameBtn: 'Garder « {name} »',
+  linkBarcodeUseCatalogNameBtn: 'Utiliser « {name} »',
+  linkBarcodeFoundTitle: 'Produit reconnu',
+  linkBarcodeFoundMsg: 'Trouvé : « {officialName} ».\nSouhaitez-vous garder « {typedName} » ou utiliser le nom officiel ? (Dans les deux cas, votre saisie reste mémorisée comme alias.)',
+  linkBarcodeReplaceNameBtn: 'Remplacer par « {name} »',
+  linkBarcodeUnknownTitle: 'Code-barres inconnu',
+  linkBarcodeUnknownMsg: 'Le code {barcode} n’est pas référencé en ligne. L’associer tout de même à « {typedName} » dans votre mémoire ?',
+  linkBarcodeAssociateAnywayBtn: 'Associer quand même',
+  
+  catalogSuggestionsHeader: 'En mémoire ({count}) — toucher pour choisir',
+  catalogSavedBadge: 'Mémorisé',
+  catalogMatchedAlias: 'via « {alias} »',
+  catalogSelectedHint: 'Mémorisé • ajuste la quantité puis valide',
+  scanSelectedHint: 'Scanné • ajuste la quantité puis valide'
 };

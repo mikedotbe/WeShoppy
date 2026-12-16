@@ -1,43 +1,48 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { Alert } from 'react-native';
 import { useCameraPermissions } from 'expo-camera';
-import {
-  collection,
-  addDoc,
-  doc,
-  getDoc,
-  updateDoc,
-} from 'firebase/firestore';
+import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../../firebaseConfig';
-import { getUnitConfig, roundQuantity } from '../constants/units';
-import { lookupBarcode } from '../services/productService';
+import { detectCategory, lookupBarcode } from '../services/productService';
 import { extractOpenFoodFactsNetWeight } from '../services/unitConversionService';
+import { resolveCategoryWithMemoryDoc } from '../services/listService';
 import {
-  normalizeTagKey,
-  resolveCategoryWithMemoryDoc,
-} from '../services/listService';
+  canonicalCatalogKey,
+  mergeAliases,
+} from '../services/catalogService';
+import { isBase64DataImage } from '../utils/imageUtils';
 import { t } from '../i18n/translations';
 
+/**
+ * Hook centralisant le scanner caméra :
+ * - 'product'     : résout le produit via la cascade et le pré-charge dans AddItemPanelV2
+ * - 'loyaltyCard' : scanne une carte de fidélité
+ * - 'linkBarcode' : associe un code-barres à un article manuel existant (Pro)
+ */
 export default function useBarcodeScanner({
   activeListId,
-  items = [],
   categories = [],
-  selectedTag = '',
-  newItemNoteInput = '',
   language = 'fr',
   debugActive = false,
-  ensureTagInActiveList,
-  onClearNewItemNote,
+  catalogEnabled = false,
+  findCatalogByBarcode = null,
+  linkBarcodeToCatalog = null,
   onLoyaltyCardScanned,
   onProductScanned,
+  onProductScannedToPanel,
+  onLinkBarcodeCancelled,
 }) {
   const [scannerVisible, setScannerVisible] = useState(false);
   const [scannerMode, setScannerMode] = useState('product');
   const [scanned, setScanned] = useState(false);
   const [loadingProduct, setLoadingProduct] = useState(false);
+  const [linkingItemName, setLinkingItemName] = useState('');
   const [permission, requestPermission] = useCameraPermissions();
 
-  const handleOpenScanner = async (mode = 'product') => {
+  // Ref synchrone pour éviter tout problème de closure si l'utilisateur scanne vite
+  const linkTargetRef = useRef(null);
+
+  const handleOpenScanner = async (mode = 'product', options = {}) => {
     if (!permission?.granted) {
       const result = await requestPermission();
       if (!result.granted) {
@@ -48,45 +53,351 @@ export default function useBarcodeScanner({
         return;
       }
     }
+
+    if (mode === 'linkBarcode' && options?.itemDraft) {
+      linkTargetRef.current = options.itemDraft;
+      setLinkingItemName(String(options.itemDraft.name || '').trim());
+    } else {
+      linkTargetRef.current = null;
+      setLinkingItemName('');
+    }
+
     setScannerMode(mode);
     setScanned(false);
     setScannerVisible(true);
   };
 
-  const handleBarCodeScanned = async ({ data, type }) => {
-    if (scanned || (!activeListId && scannerMode !== 'loyaltyCard')) return;
-    setScanned(true);
+  const closeScanner = () => {
+    const cancelledDraft =
+      scannerMode === 'linkBarcode' ? linkTargetRef.current : null;
+    linkTargetRef.current = null;
+    setLinkingItemName('');
+    setScannerVisible(false);
+    setScanned(false);
+    setLoadingProduct(false);
+    return cancelledDraft;
+  };
 
-    if (scannerMode === 'loyaltyCard') {
-      setScannerVisible(false);
-      onLoyaltyCardScanned?.({ number: String(data), format: type });
+  const applyLinkedBarcodeToListItem = async (targetDraft, updates) => {
+    if (!activeListId || !targetDraft?.id) return;
+    await updateDoc(doc(db, 'lists', activeListId, 'items', targetDraft.id), updates);
+
+    onProductScanned?.({
+      id: targetDraft.id,
+      name: updates.name || targetDraft.name,
+      quantity: targetDraft.quantity || 1,
+      unit: updates.unit || targetDraft.unit || 'p',
+    });
+  };
+
+  const handleLinkBarcodeScan = async (barcodeData) => {
+    const targetDraft = linkTargetRef.current;
+    if (!targetDraft?.id || !activeListId) {
+      closeScanner();
       return;
     }
 
+    const typedName = String(targetDraft.name || '').trim();
+    const userCustomPhoto = isBase64DataImage(targetDraft.image)
+      ? targetDraft.image
+      : null;
+
     setLoadingProduct(true);
-    const trimmedNote = String(newItemNoteInput || '').trim();
 
     try {
-      let listBarcodePref = null;
-      try {
-        const barcodePrefSnap = await getDoc(
-          doc(db, 'lists', activeListId, 'preferences', `barcode_${data}`)
-        );
-        if (barcodePrefSnap.exists()) {
-          listBarcodePref = barcodePrefSnap.data();
+      // ÉTAPE 1 : Mémoire Pro locale
+      const existingCatalog =
+        catalogEnabled && findCatalogByBarcode
+          ? findCatalogByBarcode(barcodeData)
+          : null;
+
+      if (existingCatalog) {
+        linkTargetRef.current = null;
+        setLinkingItemName('');
+        setScannerVisible(false);
+
+        const sameCanonicalName =
+          canonicalCatalogKey(typedName) === canonicalCatalogKey(existingCatalog.name);
+
+        const commitExistingLink = async (useCatalogName) => {
+          const linkRes = linkBarcodeToCatalog
+            ? await linkBarcodeToCatalog({
+                barcode: barcodeData,
+                typedAlias: typedName,
+              })
+            : null;
+          const mergedEntry = linkRes?.entry || existingCatalog;
+          const finalName = useCatalogName ? mergedEntry.name : typedName;
+          const finalImage = useCatalogName
+            ? mergedEntry.image || userCustomPhoto || targetDraft.image || null
+            : userCustomPhoto || mergedEntry.image || targetDraft.image || null;
+
+          await applyLinkedBarcodeToListItem(targetDraft, {
+            barcode: barcodeData,
+            name: finalName,
+            brand: mergedEntry.brand || targetDraft.brand || null,
+            image: finalImage,
+            category: useCatalogName
+              ? mergedEntry.category || targetDraft.category || 'Autres'
+              : targetDraft.category || mergedEntry.category || 'Autres',
+            unit: targetDraft.unit || mergedEntry.unit || 'p',
+            unitWeight: mergedEntry.unitWeight ?? targetDraft.unitWeight ?? null,
+            unitWeightType:
+              mergedEntry.unitWeightType || targetDraft.unitWeightType || null,
+            source: mergedEntry.source || 'catalog',
+            sourceDefaults: mergedEntry.sourceDefaults ?? null,
+            aliases: mergeAliases(
+              mergedEntry.aliases || [],
+              [typedName],
+              finalName
+            ),
+          });
+        };
+
+        if (sameCanonicalName) {
+          await commitExistingLink(true);
+          return;
         }
-      } catch {
-        // Préférence absente ou inaccessible
+
+        Alert.alert(
+          t(language, 'linkBarcodeExistingTitle'),
+          t(language, 'linkBarcodeExistingMsg', {
+            catalogName: existingCatalog.name,
+            typedName,
+          }),
+          [
+            {
+              text: t(language, 'cancel'),
+              style: 'cancel',
+              onPress: () => onLinkBarcodeCancelled?.(targetDraft),
+            },
+            {
+              text: t(language, 'linkBarcodeKeepNameBtn', { name: typedName }),
+              onPress: () => commitExistingLink(false),
+            },
+            {
+              text: t(language, 'linkBarcodeUseCatalogNameBtn', {
+                name: existingCatalog.name,
+              }),
+              onPress: () => commitExistingLink(true),
+            },
+          ]
+        );
+        return;
       }
 
-      const found = await lookupBarcode(data, language);
-      const resolvedSource = listBarcodePref
-        ? 'preference'
-        : found?.source || 'unknown';
+      // ÉTAPES 2 à 4 : Collect & Go -> OpenFoodFacts -> autres Open*Facts
+      const found = await lookupBarcode(barcodeData, language);
 
-      if (listBarcodePref || (found && found.name)) {
-        const productName = listBarcodePref?.name || found.name;
+      linkTargetRef.current = null;
+      setLinkingItemName('');
+      setScannerVisible(false);
+
+      if (found && found.name) {
+        const officialCategory = detectCategory(
+          found.name,
+          categories,
+          found.categoriesTags || []
+        );
+        const netWeight = found.rawProduct
+          ? extractOpenFoodFactsNetWeight(found.rawProduct)
+          : null;
+
+        const sourceDefaults = {
+          name: found.name,
+          brand: found.brand || null,
+          image: found.image || null,
+          category: officialCategory || 'Autres',
+          source: found.source || 'scan',
+        };
+
+        const officialData = {
+          ...sourceDefaults,
+          unitWeight: netWeight?.amount || null,
+          unitWeightType: netWeight?.unit || null,
+        };
+
+        const commitNewLink = async (replaceWithOfficial) => {
+          const finalName = replaceWithOfficial ? found.name : typedName;
+          const finalCategory = replaceWithOfficial
+            ? officialCategory
+            : targetDraft.category || officialCategory;
+          const finalImage = replaceWithOfficial
+            ? found.image || userCustomPhoto || null
+            : userCustomPhoto || found.image || targetDraft.image || null;
+
+          const linkRes = linkBarcodeToCatalog
+            ? await linkBarcodeToCatalog({
+                barcode: barcodeData,
+                typedAlias: typedName,
+                chosenName: finalName,
+                officialData,
+                category: finalCategory,
+                unit: targetDraft.unit || 'p',
+                image: finalImage,
+              })
+            : null;
+
+          const savedAliases =
+            linkRes?.entry?.aliases ||
+            mergeAliases([], [typedName, found.name], finalName);
+
+          await applyLinkedBarcodeToListItem(targetDraft, {
+            barcode: barcodeData,
+            name: finalName,
+            brand: found.brand || targetDraft.brand || null,
+            image: finalImage,
+            category: finalCategory,
+            unit: targetDraft.unit || 'p',
+            unitWeight: officialData.unitWeight ?? targetDraft.unitWeight ?? null,
+            unitWeightType:
+              officialData.unitWeightType || targetDraft.unitWeightType || null,
+            source: found.source || 'scan',
+            sourceDefaults,
+            aliases: savedAliases,
+          });
+        };
+
+        Alert.alert(
+          t(language, 'linkBarcodeFoundTitle'),
+          t(language, 'linkBarcodeFoundMsg', {
+            officialName: found.name,
+            typedName,
+          }),
+          [
+            {
+              text: t(language, 'cancel'),
+              style: 'cancel',
+              onPress: () => onLinkBarcodeCancelled?.(targetDraft),
+            },
+            {
+              text: t(language, 'linkBarcodeKeepNameBtn', { name: typedName }),
+              onPress: () => commitNewLink(false),
+            },
+            {
+              text: t(language, 'linkBarcodeReplaceNameBtn', {
+                name: found.name,
+              }),
+              onPress: () => commitNewLink(true),
+            },
+          ]
+        );
+      } else {
+        Alert.alert(
+          t(language, 'linkBarcodeUnknownTitle'),
+          t(language, 'linkBarcodeUnknownMsg', {
+            barcode: barcodeData,
+            typedName,
+          }),
+          [
+            {
+              text: t(language, 'cancel'),
+              style: 'cancel',
+              onPress: () => onLinkBarcodeCancelled?.(targetDraft),
+            },
+            {
+              text: t(language, 'linkBarcodeAssociateAnywayBtn'),
+              onPress: async () => {
+                if (linkBarcodeToCatalog) {
+                  await linkBarcodeToCatalog({
+                    barcode: barcodeData,
+                    typedAlias: typedName,
+                    chosenName: typedName,
+                    officialData: null,
+                    category: targetDraft.category || 'Autres',
+                    unit: targetDraft.unit || 'p',
+                    image: targetDraft.image || null,
+                  });
+                }
+                await applyLinkedBarcodeToListItem(targetDraft, {
+                  barcode: barcodeData,
+                  name: typedName,
+                  image: targetDraft.image || null,
+                  category: targetDraft.category || 'Autres',
+                  source: 'manual_barcode',
+                  sourceDefaults: null,
+                  aliases: Array.isArray(targetDraft.aliases)
+                    ? targetDraft.aliases
+                    : [],
+                });
+              },
+            },
+          ]
+        );
+      }
+    } catch {
+      linkTargetRef.current = null;
+      setLinkingItemName('');
+      setScannerVisible(false);
+      Alert.alert(
+        t(language, 'networkErrorTitle'),
+        t(language, 'productReadErrorMsg')
+      );
+      onLinkBarcodeCancelled?.(targetDraft);
+    } finally {
+      setLoadingProduct(false);
+    }
+  };
+
+  const handleBarCodeScanned = async ({ data, type }) => {
+    const cleanCode = String(data || '').trim();
+    if (!cleanCode || scanned || (!activeListId && scannerMode !== 'loyaltyCard')) {
+      return;
+    }
+    setScanned(true);
+
+    // Mode 1 : carte de fidélité
+    if (scannerMode === 'loyaltyCard') {
+      setScannerVisible(false);
+      onLoyaltyCardScanned?.({ number: cleanCode, format: type });
+      return;
+    }
+
+    // Mode 2 : association d'un code-barres à un article manuel existant
+    if (scannerMode === 'linkBarcode') {
+      await handleLinkBarcodeScan(cleanCode);
+      return;
+    }
+
+    // Mode 3 : résolution du produit et pré-chargement dans AddItemPanelV2
+    setLoadingProduct(true);
+
+    try {
+      // ÉTAPE 1 DE LA CASCADE : Mémoire Pro locale (instantanée, 0 appel réseau)
+      const catalogHit =
+        catalogEnabled && findCatalogByBarcode
+          ? findCatalogByBarcode(cleanCode)
+          : null;
+
+      let listBarcodePref = null;
+      let found = null;
+
+      // ÉTAPES 2 à 4 : uniquement si absent de la Mémoire Pro
+      if (!catalogHit) {
+        try {
+          const barcodePrefSnap = await getDoc(
+            doc(db, 'lists', activeListId, 'preferences', `barcode_${cleanCode}`)
+          );
+          if (barcodePrefSnap.exists()) {
+            listBarcodePref = barcodePrefSnap.data();
+          }
+        } catch {
+          // Préférence de liste absente ou inaccessible
+        }
+
+        found = await lookupBarcode(cleanCode, language);
+      }
+
+      if (catalogHit || listBarcodePref || (found && found.name)) {
+        const productName =
+          catalogHit?.name || listBarcodePref?.name || found.name;
+
+        const officialCategory = found?.name
+          ? detectCategory(found.name, categories, found.categoriesTags || [])
+          : null;
+
         const autoCategory =
+          catalogHit?.category ||
           listBarcodePref?.category ||
           (await resolveCategoryWithMemoryDoc(
             activeListId,
@@ -94,85 +405,94 @@ export default function useBarcodeScanner({
             categories,
             found?.categoriesTags || []
           ));
-        const canonicalTag = ensureTagInActiveList
-          ? await ensureTagInActiveList(selectedTag)
-          : String(selectedTag || '').trim();
 
-        const existing = items.find(
-          (i) =>
-            !i.checked &&
-            normalizeTagKey(i.tag) === normalizeTagKey(canonicalTag) &&
-            !trimmedNote &&
-            (i.barcode === data || i.name.toLowerCase() === productName.toLowerCase())
-        );
+        const resolvedUnit = catalogHit?.unit || 'p';
+        const resolvedBrand =
+          catalogHit?.brand || found?.brand || t(language, 'unknownBrand');
+        const resolvedImage = catalogHit
+          ? catalogHit.image || null
+          : found?.image || null;
 
-        let scannedResultInfo = null;
+        const netWeight = found?.rawProduct
+          ? extractOpenFoodFactsNetWeight(found.rawProduct)
+          : null;
+        const resolvedUnitWeight =
+          catalogHit?.unitWeight ?? netWeight?.amount ?? null;
+        const resolvedUnitWeightType =
+          catalogHit?.unitWeightType || netWeight?.unit || null;
 
-        if (existing) {
-          const uCfg = getUnitConfig(existing.unit || 'p');
-          const nextQty = roundQuantity((existing.quantity || uCfg.min) + uCfg.step);
-          await updateDoc(doc(db, 'lists', activeListId, 'items', existing.id), {
-            quantity: nextQty,
-          });
-          scannedResultInfo = {
-            id: existing.id,
-            name: existing.name,
-            quantity: nextQty,
-            unit: existing.unit || 'p',
-          };
-        } else {
-          const netWeight = found?.rawProduct
-            ? extractOpenFoodFactsNetWeight(found.rawProduct)
-            : null;
+        const resolvedSource = catalogHit
+          ? 'catalog'
+          : listBarcodePref
+          ? 'preference'
+          : found?.source || 'unknown';
 
-          const createdRef = await addDoc(collection(db, 'lists', activeListId, 'items'), {
-            name: productName,
-            brand: found?.brand || t(language, 'unknownBrand'),
-            image: found?.image || null,
-            barcode: data,
-            source: resolvedSource,
-            quantity: 1,
-            unit: 'p',
-            unitWeight: netWeight?.amount || null,
-            unitWeightType: netWeight?.unit || null,
-            pickedQuantity: 0,
-            category: autoCategory,
-            tag: canonicalTag,
-            note: trimmedNote,
-            checked: false,
-            createdAtMs: Date.now(),
-          });
-          scannedResultInfo = {
-            id: createdRef.id,
-            name: productName,
-            quantity: 1,
-            unit: 'p',
-          };
-        }
-        onClearNewItemNote?.();
-        if (scannedResultInfo) {
-          onProductScanned?.(scannedResultInfo);
-        }
+        const resolvedSourceDefaults = catalogHit
+          ? catalogHit.sourceDefaults ?? null
+          : found?.name
+          ? {
+              name: found.name,
+              brand: found.brand || null,
+              image: found.image || null,
+              category: officialCategory || autoCategory || 'Autres',
+              source: found.source || 'scan',
+            }
+          : null;
+
+        const resolvedAliases = catalogHit
+          ? Array.isArray(catalogHit.aliases)
+            ? catalogHit.aliases
+            : []
+          : found?.name &&
+            canonicalCatalogKey(found.name) !== canonicalCatalogKey(productName)
+          ? [found.name]
+          : [];
+
+        // Fiche normalisée pré-chargée dans AddItemPanelV2 (ajout différé après choix de quantité)
+        const resolvedEntry = {
+          id: catalogHit?.id || null,
+          barcode: cleanCode,
+          name: productName,
+          brand: resolvedBrand,
+          image: resolvedImage,
+          unit: resolvedUnit,
+          unitWeight: resolvedUnitWeight,
+          unitWeightType: resolvedUnitWeightType,
+          category: autoCategory,
+          source: resolvedSource,
+          sourceDefaults: resolvedSourceDefaults,
+          aliases: resolvedAliases,
+          _fromScan: true,
+        };
+
+        onProductScannedToPanel?.(resolvedEntry);
 
         if (debugActive) {
-          const sourceLabel = listBarcodePref
+          const sourceLabel = catalogHit
+            ? `Mémoire Pro (${catalogHit.source || 'catalog'})`
+            : listBarcodePref
             ? `Préférence liste (API : ${found?.source || 'aucune'})`
             : found?.source || 'inconnue';
           const priceLine =
             found?.price !== null && found?.price !== undefined
               ? `\nPrix C&G : ${found.price} €`
               : '';
+          const debugDiag = catalogHit
+            ? 'Hit instantané dans la Mémoire Pro (aucun appel API externe).'
+            : found?.collectAndGoDebug || 'N/A';
 
           Alert.alert(
             `Debug Scan — ${sourceLabel}`,
-            `Code : ${data}\nArticle : ${productName}${priceLine}\n\nDiagnostic Collect & Go :\n${found?.collectAndGoDebug || 'N/A'}`,
+            `Code : ${cleanCode}\nArticle : ${productName}${priceLine}\n\nDiagnostic :\n${debugDiag}`,
             [{ text: t(language, 'ok'), onPress: () => setScannerVisible(false) }]
           );
         } else {
           setScannerVisible(false);
         }
       } else {
-        const baseUnknownMsg = t(language, 'unknownProductMsg', { barcode: data });
+        const baseUnknownMsg = t(language, 'unknownProductMsg', {
+          barcode: cleanCode,
+        });
         const fullUnknownMsg =
           debugActive && found?.collectAndGoDebug
             ? `${baseUnknownMsg}\n\n[Debug Collect & Go]\n${found.collectAndGoDebug}`
@@ -201,7 +521,9 @@ export default function useBarcodeScanner({
     scannerMode,
     scanned,
     loadingProduct,
+    linkingItemName,
     handleOpenScanner,
+    closeScanner,
     handleBarCodeScanned,
   };
 }

@@ -364,4 +364,27 @@ export default {
   scanToastAdded: 'Added:',
   debugAddPanelV2: 'Compact add (V2)',
   debugAddPanelClassic: 'Classic add (V1)',
+
+  // Personal Catalog & barcode linking (Pro)
+  proBenefitPersonalCatalog: 'Personal product memory (aliases, barcodes & photos)',
+  linkBarcodeBtn: 'Link a barcode',
+  linkBarcodeScanBadge: 'Link: {name}',
+  alignLinkBarcodeHint: 'Align the barcode to link with "{name}"',
+  aliasesLabel: 'Saved aliases:',
+  linkBarcodeExistingTitle: 'Barcode already memorized',
+  linkBarcodeExistingMsg: 'This barcode is already saved as "{catalogName}". Your label "{typedName}" will be added as a search alias without overwriting the entry.',
+  linkBarcodeKeepNameBtn: 'Keep "{name}"',
+  linkBarcodeUseCatalogNameBtn: 'Use "{name}"',
+  linkBarcodeFoundTitle: 'Product found',
+  linkBarcodeFoundMsg: 'Found: "{officialName}".\nKeep "{typedName}" or replace with the official name? (Either way, your label is saved as an alias.)',
+  linkBarcodeReplaceNameBtn: 'Replace with "{name}"',
+  linkBarcodeUnknownTitle: 'Unknown barcode',
+  linkBarcodeUnknownMsg: 'Barcode {barcode} was not found online. Link it to "{typedName}" in your memory anyway?',
+  linkBarcodeAssociateAnywayBtn: 'Link anyway',
+
+  catalogSuggestionsHeader: 'In memory ({count}) — tap to pick',
+  catalogSavedBadge: 'Saved',
+  catalogMatchedAlias: 'via "{alias}"',
+  catalogSelectedHint: 'Saved • adjust quantity then confirm',
+  scanSelectedHint: 'Scanned • adjust quantity then confirm',
 };
