@@ -20,7 +20,10 @@ import {
   getGenericImageUrl,
   lookupBarcode,
 } from '../services/productService';
-import { hasCatalogDeviatedFromSourceDefaults } from '../services/catalogService';
+import {
+  getCatalogCustomizationState,
+  hasCatalogDeviatedFromSourceDefaults,
+} from '../services/catalogService';
 import {
   compressImageToThumbnailBase64,
   estimateDataUrlKb,
@@ -73,27 +76,40 @@ export default function EditItemModal({
 
   const hasBarcode = Boolean(item?.barcode);
 
+  const customizationState = useMemo(() => {
+    if (!item || !hasBarcode) return null;
+    return getCatalogCustomizationState({
+      ...item,
+      name,
+      image: imageUri,
+      category,
+    });
+  }, [item, hasBarcode, name, imageUri, category]);
+
   /**
    * Détermine si le bouton Reset doit être affiché :
-   * - Article purement manuel (sans code-barres) : jamais affiché.
-   * - Code-barres inconnu des API (`sourceDefaults === null`) : jamais affiché.
-   * - Code-barres avec `sourceDefaults` : affiché uniquement si le nom, la photo
-   *   ou le rayon ont été modifiés par rapport aux données Collect&Go / Open*Facts.
-   * - Ancien article scanné avant `sourceDefaults` (`undefined`) : autorisé (repli API).
+   * - Article sans code-barres : jamais affiché.
+   * - Déjà réinitialisé sur la session d'édition courante : masqué.
+   * - `sourceDefaults === null` : code-barres inconnu des sources externes -> pas de reset source.
+   * - `sourceDefaults === undefined` : ancien article scanné avant `sourceDefaults` -> repli API possible.
+   * - `sourceDefaults` présent : affiché dès qu'il y a un écart avec les valeurs de référence.
    */
   const canReset = useMemo(() => {
     if (!item || !hasBarcode || wasReset) return false;
     if (item.sourceDefaults === null) return false;
     if (item.sourceDefaults === undefined) return true;
 
-    return hasCatalogDeviatedFromSourceDefaults({
+    const deviatedFromDefaults = hasCatalogDeviatedFromSourceDefaults({
       barcode: item.barcode,
+      brand: item.brand,
       name,
       image: imageUri,
       category,
       sourceDefaults: item.sourceDefaults,
     });
-  }, [item, hasBarcode, wasReset, name, imageUri, category]);
+
+    return Boolean(deviatedFromDefaults || customizationState?.canResetToSource);
+  }, [item, hasBarcode, wasReset, name, imageUri, category, customizationState]);
 
   if (!item) return null;
 
@@ -160,14 +176,13 @@ export default function EditItemModal({
     if (!hasBarcode || resetting) return;
 
     if (item.sourceDefaults?.name) {
-      setName(item.sourceDefaults.name);
-      setCategory(item.sourceDefaults.category || 'Autres');
+      const baseline = item.sourceDefaults;
+      setName(baseline.name);
+      setCategory(baseline.category || 'Autres');
       setImageUri(
-        item.sourceDefaults.image ||
-          getGenericImageUrl(item.sourceDefaults.name) ||
-          null
+        baseline.image || getGenericImageUrl(baseline.name) || null
       );
-      setResetSourceDefaults(item.sourceDefaults);
+      setResetSourceDefaults(baseline);
       setWasReset(true);
       return;
     }
@@ -302,7 +317,6 @@ export default function EditItemModal({
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false}>
-            {/* Bouton d'association code-barres pour les articles saisis manuellement */}
             {!hasBarcode && onRequestLinkBarcode && (
               <TouchableOpacity
                 style={styles.linkBarcodeBtn}
@@ -322,7 +336,6 @@ export default function EditItemModal({
               </TouchableOpacity>
             )}
 
-            {/* Section photo (Caméra / Galerie compressée en Base64 ~15-25 Ko) */}
             <View style={styles.imageSection}>
               <View style={{ alignItems: 'center' }}>
                 {previewImage ? (
@@ -364,7 +377,6 @@ export default function EditItemModal({
               </View>
             </View>
 
-            {/* Nom de l'article */}
             <Text style={styles.label}>{t(language, 'itemNameLabel')}</Text>
             <TextInput
               style={styles.input}
@@ -377,7 +389,6 @@ export default function EditItemModal({
               placeholderTextColor="#94A3B8"
             />
 
-            {/* Rayon / Catégorie */}
             <Text style={styles.label}>{t(language, 'aisleLabel')}</Text>
             <ScrollView
               horizontal
@@ -424,7 +435,6 @@ export default function EditItemModal({
               })}
             </ScrollView>
 
-            {/* Tag */}
             <Text style={styles.label}>{t(language, 'tagLabel')}</Text>
             <ScrollView
               horizontal
@@ -483,7 +493,6 @@ export default function EditItemModal({
               })}
             </ScrollView>
 
-            {/* Note / précision */}
             <Text style={styles.label}>{t(language, 'noteLabel')}</Text>
             <TextInput
               style={styles.input}

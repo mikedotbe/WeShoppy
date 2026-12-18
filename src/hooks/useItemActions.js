@@ -71,7 +71,6 @@ export default function useItemActions({
     setBofrostDateModalVisible(false);
   }, [activeListId]);
 
-  // Réinitialise le compteur manuel si l'utilisateur tape une quantité explicite dans le texte
   const handleChangeTextInput = (nextText) => {
     setTextInput(nextText);
     if (!nextText || !nextText.trim()) {
@@ -172,7 +171,6 @@ export default function useItemActions({
         }
       : {};
 
-    // Si l'article est renommé, on conserve l'ancien nom dans les alias de recherche
     const nextAliases = !activeIsBofrost
       ? mergeAliases(
           targetItem?.aliases || [],
@@ -180,6 +178,11 @@ export default function useItemActions({
           cleanName
         )
       : undefined;
+
+    const resolvedSourceDefaults =
+      !activeIsBofrost && payload.resetBarcodePref && payload.resetSourceDefaults
+        ? payload.resetSourceDefaults
+        : undefined;
 
     const updates = {
       name: cleanName,
@@ -195,9 +198,7 @@ export default function useItemActions({
       note: activeIsBofrost ? '' : String(payload.note ?? targetItem?.note ?? '').trim(),
       ...(hasImageProp ? { image: payload.image } : {}),
       ...(!activeIsBofrost ? { aliases: nextAliases } : {}),
-      ...(!activeIsBofrost && payload.resetBarcodePref && payload.resetSourceDefaults
-        ? { sourceDefaults: payload.resetSourceDefaults }
-        : {}),
+      ...(resolvedSourceDefaults ? { sourceDefaults: resolvedSourceDefaults } : {}),
       ...bofrostFieldUpdates,
     };
 
@@ -213,12 +214,16 @@ export default function useItemActions({
       isBofrost: activeIsBofrost,
     });
 
-    // Mise à jour de la Mémoire Pro en arrière-plan (listes classiques uniquement)
     if (catalogEnabled && !activeIsBofrost) {
-      if (payload.resetBarcodePref && targetItem?.barcode && resetCatalogBarcode) {
+      if (
+        payload.resetBarcodePref &&
+        targetItem?.barcode &&
+        resetCatalogBarcode &&
+        payload.resetSourceDefaults
+      ) {
         resetCatalogBarcode(
           targetItem.barcode,
-          payload.resetSourceDefaults || null
+          payload.resetSourceDefaults
         ).catch(() => {});
       } else if (saveCatalogEntry) {
         const resolvedImage = hasImageProp
@@ -229,7 +234,10 @@ export default function useItemActions({
           name: cleanName,
           aliases: nextAliases,
           barcode: targetItem?.barcode || null,
-          brand: targetItem?.brand || null,
+          brand:
+            resolvedSourceDefaults?.brand !== undefined
+              ? resolvedSourceDefaults.brand
+              : targetItem?.brand || null,
           image: resolvedImage,
           unit: newUnit,
           unitWeight: validUnitWeight,
@@ -238,7 +246,9 @@ export default function useItemActions({
             : null,
           category: updates.category,
           source: targetItem?.source || (targetItem?.barcode ? 'scan' : 'manual'),
-          ...(targetItem?.sourceDefaults !== undefined
+          ...(resolvedSourceDefaults !== undefined
+            ? { sourceDefaults: resolvedSourceDefaults }
+            : targetItem?.sourceDefaults !== undefined
             ? { sourceDefaults: targetItem.sourceDefaults }
             : {}),
         }).catch(() => {});
@@ -371,11 +381,6 @@ export default function useItemActions({
     }
   };
 
-  /**
-   * Ajoute un article pré-chargé depuis la Mémoire Pro ou tout juste scanné.
-   * Restaure code-barres, photo, rayon, `sourceDefaults` et alias, et enregistre
-   * le produit dans le catalogue Pro uniquement au moment de la validation.
-   */
   const addCatalogItem = async (
     entry,
     { explicitQty = null, explicitUnit = null } = {}
@@ -387,7 +392,6 @@ export default function useItemActions({
     const unitCfg = getUnitConfig(finalUnit);
     const initialQty = explicitQty ?? unitCfg.min;
 
-    // Vide immédiatement le champ pour la saisie en rafale (le Tag reste conservé)
     setTextInput('');
     setNewItemNoteInput('');
     setSelectedUnit('p');
@@ -436,7 +440,6 @@ export default function useItemActions({
       await addDoc(collection(db, 'lists', activeListId, 'items'), itemPayload);
     }
 
-    // Enregistrement ou incrément d'usage dans la Mémoire Pro au moment de la validation
     if (catalogEnabled && saveCatalogEntry) {
       if (entry.id) {
         saveCatalogEntry({

@@ -24,6 +24,7 @@ import {
   fetchGenericProductImage,
   getGenericImageUrl,
 } from './productService';
+import { getBookGenreConfig, getBookGenreLabel } from './bookService';
 
 export const DEFAULT_BOFROST_PRESET = 'be-fr';
 
@@ -571,6 +572,7 @@ export function buildListSections({
   groupMode = 'category',
   showSortToggleBar = true,
   activeIsBofrost = false,
+  activeIsBookList = false,
   selfColor = '#0F172A',
   language = 'fr',
   resolveCanonicalTag,
@@ -646,6 +648,32 @@ export function buildListSections({
     });
 
     resultSections = Array.from(bofrostGroupsMap.values()).sort((a, b) => {
+      if (a.isFallback && !b.isFallback) return 1;
+      if (!a.isFallback && b.isFallback) return -1;
+      return a.displayTitle.localeCompare(b.displayTitle);
+    });
+  } else if (activeIsBookList) {
+    const bookGroupsMap = new Map();
+
+    pendingItems.forEach((item) => {
+      const cfg = getBookGenreConfig(item.genre || item.category);
+      const isFallback = cfg.id === 'livre';
+      const groupKey = cfg.id;
+
+      if (!bookGroupsMap.has(groupKey)) {
+        bookGroupsMap.set(groupKey, {
+          id: `book_genre_${cfg.id}`,
+          displayTitle: getBookGenreLabel(cfg.id, language),
+          icon: cfg.icon,
+          color: cfg.color,
+          isFallback,
+          data: [],
+        });
+      }
+      bookGroupsMap.get(groupKey).data.push(item);
+    });
+
+    resultSections = Array.from(bookGroupsMap.values()).sort((a, b) => {
       if (a.isFallback && !b.isFallback) return 1;
       if (!a.isFallback && b.isFallback) return -1;
       return a.displayTitle.localeCompare(b.displayTitle);

@@ -1,5 +1,4 @@
 import {
-  collection,
   doc,
   getDoc,
   setDoc,
@@ -18,10 +17,8 @@ const STOP_EQUIVALENTS = {
   une: 'un',
 };
 
-/**
- * Normalise une chaîne pour la recherche et le dédoublonnage :
- * minuscules, sans accents, œ -> oe, ponctuation -> espace.
- */
+export const DEFAULT_CATALOG_DATASET_ID = 'default_test_set';
+
 export function normalizeCatalogText(str = '') {
   return String(str || '')
     .toLowerCase()
@@ -34,10 +31,6 @@ export function normalizeCatalogText(str = '') {
     .trim();
 }
 
-/**
- * Normalisation symétrique des pluriels courants (FR / NL / EN) pour que
- * "pains aux laits" corresponde exactement à "pain au lait".
- */
 export function stemCatalogToken(token = '') {
   const clean = String(token || '').trim();
   if (!clean) return '';
@@ -45,13 +38,13 @@ export function stemCatalogToken(token = '') {
   if (clean.length <= 3) return clean;
 
   if (clean.endsWith('eaux') && clean.length >= 5) {
-    return clean.slice(0, -1); // poireaux -> poireau
+    return clean.slice(0, -1);
   }
   if (clean.endsWith('oux') && clean.length >= 5) {
-    return clean.slice(0, -1); // choux -> chou
+    return clean.slice(0, -1);
   }
   if (clean.endsWith('ies') && clean.length >= 5) {
-    return `${clean.slice(0, -3)}y`; // berries -> berry
+    return `${clean.slice(0, -3)}y`;
   }
   if (clean.endsWith('s') || clean.endsWith('x')) {
     return clean.slice(0, -1);
@@ -73,6 +66,14 @@ export function sanitizeBarcode(barcode = '') {
   return String(barcode || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
 }
 
+export function isSuspectCatalogBarcode(barcode = '') {
+  const clean = sanitizeBarcode(barcode);
+  if (!clean) return false;
+  if (clean.length > 14) return true;
+  if (!/^\d+$/.test(clean) && clean.length > 10) return true;
+  return false;
+}
+
 export function buildBarcodeCatalogId(barcode) {
   const clean = sanitizeBarcode(barcode);
   return clean ? `barcode_${clean}` : null;
@@ -86,31 +87,26 @@ export function buildManualCatalogId(name) {
   return slug ? `manual_${slug}` : null;
 }
 
-/**
- * Fusionne et dédoublonne une liste d'alias en ignorant ceux identiques au nom principal.
- */
 export function mergeAliases(existingAliases = [], incomingAliases = [], primaryName = '') {
   const primaryKey = canonicalCatalogKey(primaryName);
   const seen = new Map();
 
-  [...(Array.isArray(existingAliases) ? existingAliases : []), ...(Array.isArray(incomingAliases) ? incomingAliases : [])]
-    .forEach((raw) => {
-      const clean = String(raw || '').trim();
-      if (!clean) return;
-      const key = canonicalCatalogKey(clean);
-      if (!key || key === primaryKey) return;
-      if (!seen.has(key)) {
-        seen.set(key, clean);
-      }
-    });
+  [
+    ...(Array.isArray(existingAliases) ? existingAliases : []),
+    ...(Array.isArray(incomingAliases) ? incomingAliases : []),
+  ].forEach((raw) => {
+    const clean = String(raw || '').trim();
+    if (!clean) return;
+    const key = canonicalCatalogKey(clean);
+    if (!key || key === primaryKey) return;
+    if (!seen.has(key)) {
+      seen.set(key, clean);
+    }
+  });
 
   return Array.from(seen.values());
 }
 
-/**
- * Score une fiche catalogue vis-à-vis d'une saisie utilisateur.
- * Retourne 0 si aucune correspondance, sinon un score positif croissant.
- */
 function scoreCandidateText(candidateRaw, queryNorm, queryTokens, queryCanonical) {
   const candNorm = normalizeCatalogText(candidateRaw);
   if (!candNorm) return 0;
@@ -125,7 +121,6 @@ function scoreCandidateText(candidateRaw, queryNorm, queryTokens, queryCanonical
     return 85;
   }
 
-  // Tous les mots de la recherche doivent matcher un mot du candidat
   let allStartMatch = true;
   let allContainMatch = true;
 
@@ -152,10 +147,6 @@ function scoreCandidateText(candidateRaw, queryNorm, queryTokens, queryCanonical
   return 0;
 }
 
-/**
- * Recherche locale instantanée dans le catalogue mémoire.
- * Renvoie TOUTES les fiches correspondantes (nom ou alias), triées par pertinence.
- */
 export function searchCatalogEntries(entries = [], rawQuery = '', { limit = 12 } = {}) {
   const queryNorm = normalizeCatalogText(rawQuery);
   if (queryNorm.length < 2 || !Array.isArray(entries) || entries.length === 0) {
@@ -217,9 +208,6 @@ export function searchCatalogEntries(entries = [], rawQuery = '', { limit = 12 }
   }));
 }
 
-/**
- * Trouve une correspondance exacte (après normalisation des pluriels/accents) sur le nom ou un alias.
- */
 export function findExactCatalogMatches(entries = [], rawName = '') {
   const targetKey = canonicalCatalogKey(rawName);
   if (!targetKey || !Array.isArray(entries)) return [];
@@ -238,6 +226,10 @@ function getCatalogDocRef(uid, entryId) {
   return doc(db, 'users', uid, 'catalog', entryId);
 }
 
+function getCatalogDatasetDocRef(uid, datasetId = DEFAULT_CATALOG_DATASET_ID) {
+  return doc(db, 'users', uid, 'catalogDatasets', datasetId);
+}
+
 export async function getCatalogEntryByBarcodeDoc(uid, barcode) {
   if (!uid) return null;
   const entryId = buildBarcodeCatalogId(barcode);
@@ -246,10 +238,106 @@ export async function getCatalogEntryByBarcodeDoc(uid, barcode) {
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 }
 
-/**
- * Enregistre ou met à jour une fiche catalogue (manuelle ou avec code-barres).
- * Préserve systématiquement `sourceDefaults` et enrichit `aliases[]` sans jamais en perdre.
- */
+export function getCatalogCustomizationState(entry) {
+  if (!entry) {
+    return {
+      isManual: false,
+      hasSuspectBarcode: false,
+      hasModifiedFields: false,
+      hasExtraAliases: false,
+      hasCustomUnit: false,
+      isCustomized: false,
+      canResetToSource: false,
+    };
+  }
+
+  const source = String(entry.source || '').toLowerCase();
+  const hasBarcode = Boolean(sanitizeBarcode(entry.barcode || ''));
+  const hasSuspectBarcode = isSuspectCatalogBarcode(entry.barcode || '');
+  const isManual = !hasBarcode || source === 'manual' || source === 'manual_linked';
+
+  const defaults = entry.sourceDefaults || null;
+  let hasModifiedFields = false;
+
+  if (hasBarcode) {
+    if (!defaults) {
+      hasModifiedFields = true;
+    } else {
+      const nameChanged =
+        canonicalCatalogKey(entry.name || '') !==
+        canonicalCatalogKey(defaults.name || '');
+      const imageChanged = (entry.image || null) !== (defaults.image || null);
+      const categoryChanged =
+        defaults.category && entry.category
+          ? String(entry.category) !== String(defaults.category)
+          : false;
+      const brandChanged =
+        defaults.brand !== undefined && defaults.brand !== null
+          ? String(entry.brand || '') !== String(defaults.brand || '')
+          : false;
+
+      hasModifiedFields = Boolean(
+        nameChanged || imageChanged || categoryChanged || brandChanged
+      );
+    }
+  }
+
+  const defaultKey = defaults ? canonicalCatalogKey(defaults.name || '') : '';
+  const hasExtraAliases = (entry.aliases || []).some((alias) => {
+    const key = canonicalCatalogKey(alias);
+    return key && key !== defaultKey;
+  });
+
+  const hasCustomUnit = Boolean(entry.unit && entry.unit !== 'p');
+
+  const isCustomized = Boolean(
+    isManual ||
+      hasSuspectBarcode ||
+      hasModifiedFields ||
+      hasExtraAliases ||
+      hasCustomUnit
+  );
+
+  const canResetToSource = Boolean(
+    hasBarcode && (hasModifiedFields || (defaults && defaults.name))
+  );
+
+  return {
+    isManual,
+    hasSuspectBarcode,
+    hasModifiedFields,
+    hasExtraAliases,
+    hasCustomUnit,
+    isCustomized,
+    canResetToSource,
+  };
+}
+
+export function isCustomizedCatalogEntry(entry) {
+  return getCatalogCustomizationState(entry).isCustomized;
+}
+
+export function hasCatalogDeviatedFromSourceDefaults(itemOrEntry) {
+  if (!itemOrEntry?.barcode) return false;
+  const defaults = itemOrEntry.sourceDefaults;
+  if (!defaults) return true;
+
+  const nameChanged =
+    canonicalCatalogKey(itemOrEntry.name || '') !==
+    canonicalCatalogKey(defaults.name || '');
+  const imageChanged = (itemOrEntry.image || null) !== (defaults.image || null);
+  const catChanged =
+    defaults.category && itemOrEntry.category
+      ? String(itemOrEntry.category) !== String(defaults.category)
+      : false;
+  const brandChanged =
+    defaults.brand !== undefined && defaults.brand !== null
+      ? String(itemOrEntry.brand || '') !== String(defaults.brand || '')
+      : false;
+
+  return Boolean(nameChanged || imageChanged || catChanged || brandChanged);
+}
+
 export async function upsertCatalogEntryDoc(uid, payload = {}) {
   if (!uid) return null;
 
@@ -277,7 +365,6 @@ export async function upsertCatalogEntryDoc(uid, payload = {}) {
     resolvedName
   );
 
-  // Ne remplace sourceDefaults que s'il est explicitement fourni et absent jusqu'ici
   const resolvedSourceDefaults =
     payload.sourceDefaults !== undefined
       ? payload.sourceDefaults
@@ -313,12 +400,134 @@ export async function upsertCatalogEntryDoc(uid, payload = {}) {
   return { id: entryId, ...docData };
 }
 
-/**
- * Association intelligente d'un code-barres depuis un article manuel :
- * - Si ce code-barres existe déjà dans le catalogue, n'écrase rien et ajoute uniquement
- *   le libellé saisi (alias) aux termes de recherche de la fiche existante.
- * - Sinon, crée la nouvelle fiche code-barres avec `sourceDefaults` figé et les alias.
- */
+export async function updateCatalogEntryDoc(uid, entryId, updates = {}) {
+  if (!uid || !entryId) return null;
+
+  const ref = getCatalogDocRef(uid, entryId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return null;
+
+  const existing = snap.data();
+  const nextName =
+    typeof updates.name === 'string' && updates.name.trim()
+      ? updates.name.trim()
+      : existing.name;
+
+  const previousBarcode = sanitizeBarcode(existing.barcode || '') || null;
+  const nextBarcode =
+    'barcode' in updates
+      ? sanitizeBarcode(updates.barcode || '') || null
+      : previousBarcode;
+
+  const nextAliases = Array.isArray(updates.aliases)
+    ? mergeAliases([], updates.aliases, nextName)
+    : mergeAliases(existing.aliases || [], [], nextName);
+
+  const now = Date.now();
+  const payload = {
+    name: nextName,
+    barcode: nextBarcode,
+    aliases: nextAliases,
+    updatedAtMs: now,
+  };
+
+  if ('unit' in updates) {
+    payload.unit = updates.unit || 'p';
+  }
+  if ('category' in updates && updates.category) {
+    payload.category = updates.category;
+  }
+  if ('image' in updates) {
+    payload.image = updates.image || null;
+  }
+
+  if (nextBarcode && nextBarcode !== previousBarcode) {
+    const newDocId = buildBarcodeCatalogId(nextBarcode);
+    if (newDocId && newDocId !== entryId) {
+      const targetRef = getCatalogDocRef(uid, newDocId);
+      const targetSnap = await getDoc(targetRef);
+      const targetData = targetSnap.exists() ? targetSnap.data() : {};
+
+      const migratedData = {
+        ...existing,
+        ...targetData,
+        ...payload,
+        barcode: nextBarcode,
+        aliases: mergeAliases(
+          targetData.aliases || [],
+          nextAliases,
+          nextName
+        ),
+        createdAtMs: targetData.createdAtMs || existing.createdAtMs || now,
+        updatedAtMs: now,
+      };
+
+      await setDoc(targetRef, migratedData, { merge: true });
+
+      if (entryId.startsWith('barcode_')) {
+        await deleteDoc(ref);
+      }
+
+      return { id: newDocId, ...migratedData };
+    }
+  }
+
+  await updateDoc(ref, payload);
+  return { id: entryId, ...existing, ...payload };
+}
+
+export async function mergeCatalogEntriesDoc(
+  uid,
+  targetEntry,
+  sourceEntry,
+  overrides = {}
+) {
+  if (
+    !uid ||
+    !targetEntry?.id ||
+    !sourceEntry?.id ||
+    targetEntry.id === sourceEntry.id
+  ) {
+    return null;
+  }
+
+  const targetName = String(
+    overrides.name || targetEntry.name || sourceEntry.name || ''
+  ).trim();
+
+  const mergedAliases = mergeAliases(
+    [targetEntry.name, ...(targetEntry.aliases || [])],
+    [sourceEntry.name, ...(sourceEntry.aliases || [])],
+    targetName
+  );
+
+  const chosenImage =
+    'image' in overrides
+      ? overrides.image
+      : targetEntry.image || sourceEntry.image || null;
+
+  const chosenBarcode =
+    'barcode' in overrides
+      ? overrides.barcode
+      : targetEntry.barcode || sourceEntry.barcode || null;
+
+  const updatedTarget = await updateCatalogEntryDoc(uid, targetEntry.id, {
+    name: targetName,
+    barcode: chosenBarcode,
+    image: chosenImage,
+    unit: overrides.unit || targetEntry.unit || sourceEntry.unit || 'p',
+    category:
+      overrides.category ||
+      targetEntry.category ||
+      sourceEntry.category ||
+      'Autres',
+    aliases: mergedAliases,
+  });
+
+  await deleteCatalogEntryDoc(uid, sourceEntry.id);
+  return updatedTarget;
+}
+
 export async function linkBarcodeInCatalogDoc(
   uid,
   {
@@ -402,10 +611,6 @@ export async function linkBarcodeInCatalogDoc(
   };
 }
 
-/**
- * Réinitialise une fiche code-barres sur ses données API d'origine (`sourceDefaults`)
- * tout en conservant ses alias de recherche. Ne fait rien sur une fiche manuelle sans code-barres.
- */
 export async function resetCatalogEntryToSourceDefaultsDoc(
   uid,
   barcode,
@@ -444,32 +649,133 @@ export async function resetCatalogEntryToSourceDefaultsDoc(
   return { id: entryId, ...existing, ...updates };
 }
 
-/**
- * Vérifie si une fiche code-barres a été modifiée par rapport à `sourceDefaults`.
- */
-export function hasCatalogDeviatedFromSourceDefaults(itemOrEntry) {
-  if (!itemOrEntry?.barcode) return false;
-  const defaults = itemOrEntry.sourceDefaults;
-  if (!defaults) return true; // Ancien article scanné avant sourceDefaults : reset reste autorisé
-
-  const nameChanged =
-    normalizeCatalogText(itemOrEntry.name) !== normalizeCatalogText(defaults.name);
-  const imageChanged = (itemOrEntry.image || null) !== (defaults.image || null);
-  const catChanged =
-    defaults.category && itemOrEntry.category && itemOrEntry.category !== defaults.category;
-
-  return Boolean(nameChanged || imageChanged || catChanged);
-}
-
 export async function deleteCatalogEntryDoc(uid, entryId) {
   if (!uid || !entryId) return;
   await deleteDoc(getCatalogDocRef(uid, entryId));
 }
 
-/**
- * Importe en douceur des articles enrichis d'une liste partagée dans le catalogue d'un membre Pro,
- * sans jamais écraser ses préférences déjà existantes (ajout d'alias uniquement si le code-barres existe).
- */
+export function serializeCatalogEntriesForDataset(entries = []) {
+  if (!Array.isArray(entries)) return [];
+  return entries
+    .filter((item) => item && (item.name || item.barcode))
+    .map((item) => {
+      const cleanBarcode = sanitizeBarcode(item.barcode || '') || null;
+      const cleanName = String(item.name || '').trim();
+      const docId =
+        item.id ||
+        (cleanBarcode
+          ? buildBarcodeCatalogId(cleanBarcode)
+          : buildManualCatalogId(cleanName));
+
+      return {
+        id: docId,
+        name: cleanName,
+        aliases: mergeAliases([], item.aliases || [], cleanName),
+        barcode: cleanBarcode,
+        brand: item.brand || null,
+        image: item.image || null,
+        unit: item.unit || 'p',
+        unitWeight: item.unitWeight ?? null,
+        unitWeightType: item.unitWeightType || null,
+        category: item.category || 'Autres',
+        source: item.source || (cleanBarcode ? 'scan' : 'manual'),
+        sourceDefaults: item.sourceDefaults || null,
+        useCount: Number(item.useCount) || 1,
+      };
+    });
+}
+
+export async function saveCatalogDatasetDoc(
+  uid,
+  entries = [],
+  datasetId = DEFAULT_CATALOG_DATASET_ID
+) {
+  if (!uid || !datasetId) return 0;
+  const serialized = serializeCatalogEntriesForDataset(entries);
+  const datasetRef = getCatalogDatasetDocRef(uid, datasetId);
+  await setDoc(datasetRef, {
+    name: datasetId,
+    entries: serialized,
+    count: serialized.length,
+    updatedAtMs: Date.now(),
+  });
+  return serialized.length;
+}
+
+export async function getCatalogDatasetDoc(
+  uid,
+  datasetId = DEFAULT_CATALOG_DATASET_ID
+) {
+  if (!uid || !datasetId) return null;
+  const datasetRef = getCatalogDatasetDocRef(uid, datasetId);
+  const snap = await getDoc(datasetRef);
+  if (!snap.exists()) return null;
+  return { id: snap.id, ...snap.data() };
+}
+
+export async function injectCatalogDatasetEntriesDoc(
+  uid,
+  fixtureEntries = []
+) {
+  if (!uid || !Array.isArray(fixtureEntries) || fixtureEntries.length === 0) {
+    return 0;
+  }
+
+  const batch = writeBatch(db);
+  const now = Date.now();
+  let count = 0;
+
+  for (const raw of fixtureEntries) {
+    const cleanBarcode = sanitizeBarcode(raw.barcode || '') || null;
+    const cleanName = String(raw.name || '').trim();
+    const docId =
+      raw.id ||
+      (cleanBarcode
+        ? buildBarcodeCatalogId(cleanBarcode)
+        : buildManualCatalogId(cleanName));
+
+    if (!docId || (!cleanName && !cleanBarcode)) continue;
+
+    const ref = getCatalogDocRef(uid, docId);
+    const payload = {
+      name: cleanName,
+      aliases: mergeAliases([], raw.aliases || [], cleanName),
+      barcode: cleanBarcode,
+      brand: raw.brand || null,
+      image: raw.image || null,
+      unit: raw.unit || 'p',
+      unitWeight: raw.unitWeight ?? null,
+      unitWeightType: raw.unitWeightType || null,
+      category: raw.category || 'Autres',
+      source: raw.source || (cleanBarcode ? 'scan' : 'manual'),
+      sourceDefaults: raw.sourceDefaults || null,
+      useCount: Number(raw.useCount) || 1,
+      createdAtMs: now,
+      updatedAtMs: now,
+    };
+
+    // Écrase uniquement ce document précis, sans toucher aux autres fiches du catalogue
+    batch.set(ref, payload);
+    count += 1;
+  }
+
+  if (count > 0) {
+    await batch.commit();
+  }
+  return count;
+}
+
+export async function restoreCatalogDatasetDoc(
+  uid,
+  datasetId = DEFAULT_CATALOG_DATASET_ID
+) {
+  if (!uid || !datasetId) return 0;
+  const dataset = await getCatalogDatasetDoc(uid, datasetId);
+  const entries = Array.isArray(dataset?.entries) ? dataset.entries : [];
+  if (entries.length === 0) return 0;
+  return injectCatalogDatasetEntriesDoc(uid, entries);
+}
+
 export async function importSharedItemsToCatalogDoc(
   uid,
   listItems = [],
@@ -487,7 +793,9 @@ export async function importSharedItemsToCatalogDoc(
     const cleanBarcode = sanitizeBarcode(item.barcode || '');
     const hasRichManualData = Boolean(
       !cleanBarcode &&
-        (item.image || (item.unit && item.unit !== 'p') || (Array.isArray(item.aliases) && item.aliases.length > 0))
+        (item.image ||
+          (item.unit && item.unit !== 'p') ||
+          (Array.isArray(item.aliases) && item.aliases.length > 0))
     );
 
     if (!cleanBarcode && !hasRichManualData) continue;

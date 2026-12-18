@@ -13,9 +13,11 @@ import {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { signOut } from 'firebase/auth';
+import { addDoc, collection, doc, updateDoc } from 'firebase/firestore';
 import appConfig from './app.json';
-import { auth } from './firebaseConfig';
+import { auth, db } from './firebaseConfig';
 import { DEFAULT_CATEGORIES, getCategoryLabel } from './src/constants/categories';
+import { FEATURES, FREE_LIMITS } from './src/constants/features';
 import { formatQuantityWithUnit } from './src/constants/units';
 import { detectCategory } from './src/services/productService';
 import {
@@ -39,12 +41,15 @@ import useItemActions from './src/hooks/useItemActions';
 import useBarcodeScanner from './src/hooks/useBarcodeScanner';
 import {
   buildListSections,
+  createListDoc,
   updateUserDoc,
 } from './src/services/listService';
+import { isBookList } from './src/services/bookService';
 import ListHeaderBar from './src/components/ListHeaderBar';
 import TagFilterBar from './src/components/TagFilterBar';
 import BottomContextBar from './src/components/BottomContextBar';
 import SwipeableItemRow from './src/components/SwipeableItemRow';
+import BookItemRow from './src/components/BookItemRow';
 import BofrostItemRow from './src/components/BofrostItemRow';
 import BofrostListHeader from './src/components/BofrostListHeader';
 import BofrostAddModal from './src/components/BofrostAddModal';
@@ -52,9 +57,11 @@ import BofrostProductDetailModal from './src/components/BofrostProductDetailModa
 import BofrostEditItemModal from './src/components/BofrostEditItemModal';
 import BofrostDeliveryDateModal from './src/components/BofrostDeliveryDateModal';
 import EditItemModal from './src/components/EditItemModal';
+import BookDetailModal from './src/components/BookDetailModal';
 import MoveItemModal from './src/components/MoveItemModal';
 import TagsManagerModal from './src/components/TagsManagerModal';
 import ScannerModal from './src/components/ScannerModal';
+import BookDetectedModal from './src/components/BookDetectedModal';
 import PickQuantityModal from './src/components/PickQuantityModal';
 import LoyaltyCardModal from './src/components/LoyaltyCardModal';
 import WalletScreen from './src/components/WalletScreen';
@@ -106,6 +113,7 @@ export default function App() {
   const [pendingNotificationListId, setPendingNotificationListId] = useState(null);
   const [scannedBanner, setScannedBanner] = useState(null);
   const [scannedProductDraft, setScannedProductDraft] = useState(null);
+  const [detectedBook, setDetectedBook] = useState(null);
   const scannedBannerTimerRef = useRef(null);
   const lastSharedCatalogSyncSigRef = useRef('');
   const catalogScanCallbackRef = useRef(null);
@@ -219,6 +227,8 @@ export default function App() {
     onRequireProFeature: setProGateFeature,
   });
 
+  const activeIsBookList = useMemo(() => isBookList(activeList), [activeList]);
+
   const {
     tagFilter,
     groupMode,
@@ -313,6 +323,33 @@ export default function App() {
     language,
   });
 
+  // Détecte si l'utilisateur possède déjà une liste Librairie Club
+  const clubList = useMemo(
+    () =>
+      lists.find(
+        (l) =>
+          String(l.storeId || '').toLowerCase() === 'club' ||
+          /\bclub\b/i.test(String(l.name || ''))
+      ) || null,
+    [lists]
+  );
+
+  const createClubLocked =
+    !hasFeature(FEATURES.UNLIMITED_LISTS) && lists.length >= FREE_LIMITS.maxLists;
+
+  const handleSaveEditedBook = async (itemId, payload) => {
+    if (!activeListId || !itemId) return;
+    try {
+      await updateDoc(doc(db, 'lists', activeListId, 'items', itemId), payload);
+      setEditingItem(null);
+    } catch {
+      Alert.alert(
+        t(language, 'networkErrorTitle'),
+        t(language, 'productReadErrorMsg')
+      );
+    }
+  };
+
   // Import doux pour les membres Pro sur une liste partagée :
   // enrichit leur catalogue personnel avec les articles scannés/aliasés présents sur la liste
   useEffect(() => {
@@ -363,6 +400,7 @@ export default function App() {
   useEffect(() => {
     setScannedBanner(null);
     setScannedProductDraft(null);
+    setDetectedBook(null);
     if (scannedBannerTimerRef.current) {
       clearTimeout(scannedBannerTimerRef.current);
       scannedBannerTimerRef.current = null;
@@ -388,6 +426,7 @@ export default function App() {
     handleBarCodeScanned,
   } = useBarcodeScanner({
     activeListId,
+    activeStoreId: activeList?.storeId || null,
     categories,
     language,
     debugActive,
@@ -398,6 +437,9 @@ export default function App() {
     onProductScannedToPanel: (entry) => {
       setScannedProductDraft(entry);
       setAddPanelOpen(true);
+    },
+    onBookDetectedFallback: (book) => {
+      setDetectedBook(book);
     },
     onLinkBarcodeCancelled: (draft) => {
       if (draft) setEditingItem(draft);
@@ -416,7 +458,7 @@ export default function App() {
     setCatalogManagerVisible(true);
   };
 
-  const handleScannerBarcodeInput = ({ data }) => {
+  const handleScannerBarcodeInput = ({ data, type }) => {
     if (catalogScanCallbackRef.current) {
       const cb = catalogScanCallbackRef.current;
       catalogScanCallbackRef.current = null;
@@ -424,7 +466,121 @@ export default function App() {
       if (data) cb(String(data).trim());
       return;
     }
-    handleBarCodeScanned({ data });
+    handleBarCodeScanned({ data, type });
+  };
+
+  const handleAddDetectedBookToClub = async (book, targetClubList) => {
+    if (!book || !targetClubList?.id) return;
+    try {
+      const bookGenre = book.genre || 'Livre';
+      await addDoc(collection(db, 'lists', targetClubList.id, 'items'), {
+        name: book.name,
+        productName: book.productName || null,
+        genre: bookGenre,
+        category: bookGenre,
+        brand: book.brand || null,
+        image: book.image || null,
+        barcode: book.barcode || null,
+        bookFormat: book.bookFormat || null,
+        packaging: book.packaging || null,
+        price: book.price ?? null,
+        priceFormatted: book.priceFormatted || null,
+        publisher: book.publisher || null,
+        pages: book.pages ?? null,
+        publishedDate: book.publishedDate || null,
+        description: book.description || null,
+        productUrl: book.productUrl || null,
+        source: book.source || 'club',
+        quantity: 1,
+        unit: 'p',
+        pickedQuantity: 0,
+        tag: '',
+        note: '',
+        checked: false,
+        createdAtMs: Date.now(),
+      });
+      setDetectedBook(null);
+      showScannedBanner({
+        id: `book_${book.barcode}_${Date.now()}`,
+        name: `${book.productName || book.name} → ${targetClubList.name}`,
+        quantity: 1,
+        unit: 'p',
+        _readOnly: true,
+      });
+    } catch {
+      Alert.alert(
+        t(language, 'networkErrorTitle'),
+        t(language, 'productReadErrorMsg')
+      );
+    }
+  };
+
+  const handleCreateClubListAndAddBook = async (book) => {
+    if (!book || !user?.uid) return;
+
+    if (createClubLocked) {
+      setDetectedBook(null);
+      setProGateFeature(t(language, 'proBenefitUnlimitedLists'));
+      return;
+    }
+
+    try {
+      const newListName = 'Librairie Club';
+      const newListId = await createListDoc({
+        uid: user.uid,
+        name: newListName,
+        storeId: 'club',
+        tags: [],
+      });
+
+      await handleAddDetectedBookToClub(book, {
+        id: newListId,
+        name: newListName,
+      });
+    } catch {
+      Alert.alert(
+        t(language, 'networkErrorTitle'),
+        t(language, 'productReadErrorMsg')
+      );
+    }
+  };
+
+  const handleKeepDetectedBookInActiveList = (book) => {
+    if (!book) return;
+    const bookGenre = book.genre || 'Livre';
+    const resolvedCategory = activeIsBookList ? bookGenre : 'Livres';
+    setDetectedBook(null);
+    setScannedProductDraft({
+      id: null,
+      barcode: book.barcode,
+      name: book.name,
+      productName: book.productName || null,
+      brand: book.brand || null,
+      image: book.image || null,
+      unit: 'p',
+      genre: bookGenre,
+      category: resolvedCategory,
+      bookFormat: book.bookFormat || null,
+      packaging: book.packaging || null,
+      price: book.price ?? null,
+      priceFormatted: book.priceFormatted || null,
+      publisher: book.publisher || null,
+      pages: book.pages ?? null,
+      publishedDate: book.publishedDate || null,
+      description: book.description || null,
+      productUrl: book.productUrl || null,
+      source: book.source || 'club',
+      sourceDefaults: {
+        name: book.name,
+        brand: book.brand || null,
+        image: book.image || null,
+        category: resolvedCategory,
+        source: book.source || 'club',
+      },
+      aliases: [],
+      _fromScan: true,
+    });
+    setAddPanelOpen(true);
   };
 
   const listsRef = useRef(lists);
@@ -502,6 +658,7 @@ export default function App() {
         groupMode,
         showSortToggleBar,
         activeIsBofrost,
+        activeIsBookList,
         selfColor,
         language,
         resolveCanonicalTag,
@@ -513,6 +670,7 @@ export default function App() {
       groupMode,
       showSortToggleBar,
       activeIsBofrost,
+      activeIsBookList,
       selfColor,
       language,
       resolveCanonicalTag,
@@ -522,11 +680,12 @@ export default function App() {
 
   const liveScannedBannerItem = useMemo(() => {
     if (!scannedBanner?.id) return null;
+    if (scannedBanner._readOnly) return scannedBanner;
     return items.find((i) => i.id === scannedBanner.id) || scannedBanner;
   }, [scannedBanner, items]);
 
   const handleStepScannedBanner = (dir) => {
-    if (!liveScannedBannerItem) return;
+    if (!liveScannedBannerItem || liveScannedBannerItem._readOnly) return;
     handleChangeItemQuantity(liveScannedBannerItem, dir);
     showScannedBanner(liveScannedBannerItem);
   };
@@ -613,6 +772,9 @@ export default function App() {
             <AddItemPanelV2
               language={language}
               activeListColor={activeListColor}
+              activeStoreId={activeList?.storeId || null}
+              categories={safeCategories}
+              isBookList={activeIsBookList}
               debugMode={debugActive}
               catalogEnabled={catalogEnabled}
               searchCatalog={searchCatalog}
@@ -664,6 +826,16 @@ export default function App() {
                   onToggleChecked={handleToggleItemChecked}
                   onChangeQuantity={handleChangeItemQuantity}
                   onOpenDetail={setBofrostDetailItem}
+                  onDelete={handleDeleteItem}
+                />
+              ) : activeIsBookList ? (
+                <BookItemRow
+                  item={item}
+                  tagColor={getColorForTag((item.tag || '').trim())}
+                  canMove={canMoveCurrentListItems}
+                  onMove={setItemToMove}
+                  onCheckPress={handleToggleItemChecked}
+                  onEditPress={setEditingItem}
                   onDelete={handleDeleteItem}
                 />
               ) : (
@@ -738,27 +910,29 @@ export default function App() {
                   {t(language, 'scanToastAdded')} {liveScannedBannerItem.name}
                 </Text>
 
-                <View style={styles.scanToastStepper}>
-                  <TouchableOpacity
-                    style={styles.scanToastStepBtn}
-                    onPress={() => handleStepScannedBanner(-1)}
-                  >
-                    <Ionicons name="remove" size={15} color="#FFFFFF" />
-                  </TouchableOpacity>
-                  <Text style={styles.scanToastQty}>
-                    {formatQuantityWithUnit(
-                      liveScannedBannerItem.quantity || 1,
-                      liveScannedBannerItem.unit || 'p',
-                      language
-                    )}
-                  </Text>
-                  <TouchableOpacity
-                    style={styles.scanToastStepBtn}
-                    onPress={() => handleStepScannedBanner(1)}
-                  >
-                    <Ionicons name="add" size={15} color="#FFFFFF" />
-                  </TouchableOpacity>
-                </View>
+                {!liveScannedBannerItem._readOnly && (
+                  <View style={styles.scanToastStepper}>
+                    <TouchableOpacity
+                      style={styles.scanToastStepBtn}
+                      onPress={() => handleStepScannedBanner(-1)}
+                    >
+                      <Ionicons name="remove" size={15} color="#FFFFFF" />
+                    </TouchableOpacity>
+                    <Text style={styles.scanToastQty}>
+                      {formatQuantityWithUnit(
+                        liveScannedBannerItem.quantity || 1,
+                        liveScannedBannerItem.unit || 'p',
+                        language
+                      )}
+                    </Text>
+                    <TouchableOpacity
+                      style={styles.scanToastStepBtn}
+                      onPress={() => handleStepScannedBanner(1)}
+                    >
+                      <Ionicons name="add" size={15} color="#FFFFFF" />
+                    </TouchableOpacity>
+                  </View>
+                )}
 
                 <TouchableOpacity
                   onPress={() => setScannedBanner(null)}
@@ -920,6 +1094,16 @@ export default function App() {
               onClose={() => setEditingItem(null)}
               onSave={handleSaveEditedItem}
             />
+          ) : activeIsBookList && !isDebugPreviewId(editingItem?.id) ? (
+            <BookDetailModal
+              item={editingItem}
+              allTags={allTags}
+              tagColors={resolvedTagColors}
+              language={language}
+              debugMode={debugActive}
+              onClose={() => setEditingItem(null)}
+              onSave={handleSaveEditedBook}
+            />
           ) : (
             <EditItemModal
               item={editingItem}
@@ -1064,6 +1248,19 @@ export default function App() {
             tagColors={resolvedTagColors}
             onClose={closeNewListModal}
             onCreateList={handleCreateList}
+          />
+
+          <BookDetectedModal
+            visible={Boolean(detectedBook)}
+            book={detectedBook}
+            clubList={clubList}
+            language={language}
+            activeListName={activeList?.name || ''}
+            createClubLocked={createClubLocked}
+            onAddToClubList={handleAddDetectedBookToClub}
+            onCreateClubListAndAdd={handleCreateClubListAndAddBook}
+            onKeepInActiveList={handleKeepDetectedBookInActiveList}
+            onClose={() => setDetectedBook(null)}
           />
 
           <ProGateModal

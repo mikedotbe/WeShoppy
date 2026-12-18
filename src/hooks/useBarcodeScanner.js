@@ -12,15 +12,22 @@ import {
 } from '../services/catalogService';
 import { isBase64DataImage } from '../utils/imageUtils';
 import { t } from '../i18n/translations';
+import {
+  BOOK_STORE_IDS,
+  isIsbnBarcode,
+  lookupBookByIsbn,
+} from '../services/bookService';
 
 /**
  * Hook centralisant le scanner caméra :
  * - 'product'     : résout le produit via la cascade et le pré-charge dans AddItemPanelV2
+ *                   (avec filet de sécurité ISBN -> BookDetectedModal si introuvable en supermarché)
  * - 'loyaltyCard' : scanne une carte de fidélité
  * - 'linkBarcode' : associe un code-barres à un article manuel existant (Pro)
  */
 export default function useBarcodeScanner({
   activeListId,
+  activeStoreId = null,
   categories = [],
   language = 'fr',
   debugActive = false,
@@ -30,6 +37,7 @@ export default function useBarcodeScanner({
   onLoyaltyCardScanned,
   onProductScanned,
   onProductScannedToPanel,
+  onBookDetectedFallback,
   onLinkBarcodeCancelled,
 }) {
   const [scannerVisible, setScannerVisible] = useState(false);
@@ -186,8 +194,10 @@ export default function useBarcodeScanner({
         return;
       }
 
-      // ÉTAPES 2 à 4 : Collect & Go -> OpenFoodFacts -> autres Open*Facts
-      const found = await lookupBarcode(barcodeData, language);
+      // ÉTAPES 2 à 4 : Supermarchés -> Open*Facts (sans toucher à bookService)
+      const found = await lookupBarcode(barcodeData, language, {
+        storeId: activeStoreId,
+      });
 
       linkTargetRef.current = null;
       setLinkingItemName('');
@@ -363,6 +373,10 @@ export default function useBarcodeScanner({
     setLoadingProduct(true);
 
     try {
+      const isBookStore = BOOK_STORE_IDS.includes(
+        String(activeStoreId || '').trim().toLowerCase()
+      );
+
       // ÉTAPE 1 DE LA CASCADE : Mémoire Pro locale (instantanée, 0 appel réseau)
       const catalogHit =
         catalogEnabled && findCatalogByBarcode
@@ -385,26 +399,45 @@ export default function useBarcodeScanner({
           // Préférence de liste absente ou inaccessible
         }
 
-        found = await lookupBarcode(cleanCode, language);
+        if (isBookStore && isIsbnBarcode(cleanCode)) {
+          // Sur une liste de type livre : résolution directe via bookService
+          found = await lookupBookByIsbn(cleanCode);
+        } else {
+          // Sur les listes supermarchés : cascade habituelle sans bookService
+          found = await lookupBarcode(cleanCode, language, {
+            storeId: activeStoreId,
+          });
+        }
       }
 
       if (catalogHit || listBarcodePref || (found && found.name)) {
         const productName =
           catalogHit?.name || listBarcodePref?.name || found.name;
 
+        const isBookSource =
+          found?.source === 'club' ||
+          found?.source === 'ol' ||
+          found?.source === 'bnf';
+
+        const bookGenre = found?.genre || 'Livre';
+
         const officialCategory = found?.name
-          ? detectCategory(found.name, categories, found.categoriesTags || [])
+          ? isBookSource
+            ? bookGenre
+            : detectCategory(found.name, categories, found.categoriesTags || [])
           : null;
 
         const autoCategory =
           catalogHit?.category ||
           listBarcodePref?.category ||
-          (await resolveCategoryWithMemoryDoc(
-            activeListId,
-            productName,
-            categories,
-            found?.categoriesTags || []
-          ));
+          (isBookSource
+            ? bookGenre
+            : await resolveCategoryWithMemoryDoc(
+                activeListId,
+                productName,
+                categories,
+                found?.categoriesTags || []
+              ));
 
         const resolvedUnit = catalogHit?.unit || 'p';
         const resolvedBrand =
@@ -448,17 +481,28 @@ export default function useBarcodeScanner({
           ? [found.name]
           : [];
 
-        // Fiche normalisée pré-chargée dans AddItemPanelV2 (ajout différé après choix de quantité)
+        // Fiche normalisée pré-chargée dans AddItemPanelV2 (ajout différé après validation)
         const resolvedEntry = {
           id: catalogHit?.id || null,
           barcode: cleanCode,
           name: productName,
+          productName: found?.productName || null,
           brand: resolvedBrand,
           image: resolvedImage,
           unit: resolvedUnit,
           unitWeight: resolvedUnitWeight,
           unitWeightType: resolvedUnitWeightType,
           category: autoCategory,
+          genre: isBookSource ? bookGenre : null,
+          bookFormat: found?.bookFormat || null,
+          packaging: found?.packaging || null,
+          price: found?.price ?? null,
+          priceFormatted: found?.priceFormatted || null,
+          publisher: found?.publisher || null,
+          pages: found?.pages ?? null,
+          publishedDate: found?.publishedDate || null,
+          description: found?.description || null,
+          productUrl: found?.productUrl || null,
           source: resolvedSource,
           sourceDefaults: resolvedSourceDefaults,
           aliases: resolvedAliases,
@@ -475,11 +519,11 @@ export default function useBarcodeScanner({
             : found?.source || 'inconnue';
           const priceLine =
             found?.price !== null && found?.price !== undefined
-              ? `\nPrix C&G : ${found.price} €`
+              ? `\nPrix : ${found.priceFormatted || `${found.price} €`}`
               : '';
           const debugDiag = catalogHit
             ? 'Hit instantané dans la Mémoire Pro (aucun appel API externe).'
-            : found?.collectAndGoDebug || 'N/A';
+            : found?.collectAndGoDebug || found?.debug || 'N/A';
 
           Alert.alert(
             `Debug Scan — ${sourceLabel}`,
@@ -490,6 +534,16 @@ export default function useBarcodeScanner({
           setScannerVisible(false);
         }
       } else {
+        // Filet de sécurité ISBN (978 / 979) : uniquement si introuvable dans le supermarché
+        if (!isBookStore && isIsbnBarcode(cleanCode)) {
+          const book = await lookupBookByIsbn(cleanCode);
+          if (book && book.name) {
+            setScannerVisible(false);
+            onBookDetectedFallback?.(book);
+            return;
+          }
+        }
+
         const baseUnknownMsg = t(language, 'unknownProductMsg', {
           barcode: cleanCode,
         });

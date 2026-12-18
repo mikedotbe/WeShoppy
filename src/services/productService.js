@@ -1,4 +1,19 @@
-import { lookupCollectAndGoBarcodeWithDebug } from './collectAndGoService';
+import {
+  lookupCollectAndGoBarcodeWithDebug,
+  searchCollectAndGo,
+} from './collectAndGoService';
+import {
+  lookupCarrefourBeByBarcode,
+  searchCarrefourBe,
+} from './carrefourBeService';
+import {
+  lookupCarrefourFrByBarcode,
+  searchCarrefourFr,
+} from './carrefourFrService';
+import {
+  lookupDelhaizeByBarcode,
+  searchDelhaize,
+} from './delhaizeService';
 
 const MEALDB_BASE = 'https://www.themealdb.com/images/ingredients';
 
@@ -14,6 +29,17 @@ const GENERIC_OFF_TAGS = new Set([
   'en:foods',
   'en:groceries',
 ]);
+
+// Codes courts des sources produit
+export const SOURCE_CODES = {
+  COLLECT_AND_GO: 'cag',
+  CARREFOUR_BE: 'cbe',
+  CARREFOUR_FR: 'cfr',
+  DELHAIZE: 'del',
+  OPEN_FACTS: 'off',
+};
+
+const PRICE_HISTORY_MAX_ENTRIES = 12;
 
 // Correspondance entre les rayons Collect & Go (parentCatgroup_id_search) et les catégories de l'app
 const COLLECT_AND_GO_DEPT_RULES = {
@@ -656,8 +682,6 @@ function normalizeText(str) {
     .trim();
 }
 
-// Precomputed index sorted from longest keyword to shortest
-// Ensures "boudin noir" or "white wine" matches before "boudin" or "wine"
 const SORTED_KEYWORD_INDEX = GENERIC_INGREDIENTS.flatMap((entry) =>
   entry.keywords.map((kw) => ({
     normKw: normalizeText(kw),
@@ -671,13 +695,11 @@ export function getGenericImageUrl(productName) {
   const clean = normalizeText(productName);
   if (!clean) return null;
 
-  // 1. Exact match
   const exact = SORTED_KEYWORD_INDEX.find((item) => item.normKw === clean);
   if (exact) {
     return `${MEALDB_BASE}/${encodeURIComponent(exact.ingredient)}-Small.png`;
   }
 
-  // 2. Whole word or multi-word phrase match (e.g., "black pudding compote", "trout fillet")
   const words = clean.split(' ');
   const partial = SORTED_KEYWORD_INDEX.find((item) => {
     if (item.normKw.includes(' ')) {
@@ -729,7 +751,7 @@ export function detectCategory(productName, categories = [], apiTags = []) {
 
   const normalizedApiTags = [];
   const cgDeptIds = [];
-  const cgFuncTexts = [];
+  const extraHintTexts = [];
 
   if (Array.isArray(apiTags)) {
     for (const raw of apiTags) {
@@ -741,11 +763,19 @@ export function detectCategory(productName, categories = [], apiTags = []) {
         if (deptId) cgDeptIds.push(deptId);
       } else if (str.startsWith('cg-func:')) {
         const norm = normalizeText(str.slice('cg-func:'.length));
-        if (norm) cgFuncTexts.push({ text: norm, words: norm.split(' ') });
+        if (norm) extraHintTexts.push({ text: norm, words: norm.split(' '), weight: 1.3 });
+      } else if (str.startsWith('store-cat:')) {
+        const norm = normalizeText(str.slice('store-cat:'.length));
+        if (norm) extraHintTexts.push({ text: norm, words: norm.split(' '), weight: 1.25 });
       } else if (!str.startsWith('cg-facet:')) {
         const lower = str.toLowerCase();
-        if (!GENERIC_OFF_TAGS.has(lower)) {
-          normalizedApiTags.push(lower);
+        if (/^[a-z]{2}:/.test(lower)) {
+          if (!GENERIC_OFF_TAGS.has(lower)) {
+            normalizedApiTags.push(lower);
+          }
+        } else {
+          const norm = normalizeText(str);
+          if (norm) extraHintTexts.push({ text: norm, words: norm.split(' '), weight: 1.2 });
         }
       }
     }
@@ -809,11 +839,11 @@ export function detectCategory(productName, categories = [], apiTags = []) {
       }
     }
 
-    // 3. Score sur les mots-clés (nom du produit + SEOFunctionalName)
+    // 3. Score sur les mots-clés (nom du produit + rayons Carrefour/Delhaize/C&G)
     score += scoreTextAgainstKeywords(cleanName, nameWords, keywords, 1);
 
-    for (const func of cgFuncTexts) {
-      score += scoreTextAgainstKeywords(func.text, func.words, keywords, 1.3);
+    for (const hint of extraHintTexts) {
+      score += scoreTextAgainstKeywords(hint.text, hint.words, keywords, hint.weight);
     }
 
     if (score > bestScore) {
@@ -849,7 +879,207 @@ function buildCollectAndGoTags(cgProduct) {
   return tags;
 }
 
-export async function lookupBarcode(barcode, lang = 'en') {
+/**
+ * Associe le storeId d'une liste WeShoppy au code court de source API correspondant.
+ */
+export function resolvePreferredSourceForStore(storeId) {
+  const clean = String(storeId || '')
+    .trim()
+    .toLowerCase();
+  if (!clean) return null;
+
+  if (clean.includes('colruyt') || clean.includes('collect') || clean === 'cag') {
+    return SOURCE_CODES.COLLECT_AND_GO;
+  }
+  if (clean === 'carrefour_fr' || clean === 'carrefour-fr' || clean === 'cfr') {
+    return SOURCE_CODES.CARREFOUR_FR;
+  }
+  if (clean.includes('carrefour') || clean === 'cbe') {
+    return SOURCE_CODES.CARREFOUR_BE;
+  }
+  if (clean.includes('delhaize') || clean === 'del') {
+    return SOURCE_CODES.DELHAIZE;
+  }
+  return null;
+}
+
+function scoreCandidateCompleteness(candidate) {
+  if (!candidate || !candidate.name) return -1;
+  let score = 0;
+  if (candidate.image) score += 3;
+  if (typeof candidate.price === 'number' && Number.isFinite(candidate.price)) score += 2;
+  if (candidate.brand) score += 2;
+  if (Array.isArray(candidate.categoriesTags) && candidate.categoriesTags.length > 0) {
+    score += 1;
+  }
+  if (candidate.unitPrice || candidate.packaging) score += 1;
+  return score;
+}
+
+/**
+ * Fusionne les prix relevés dans un historique glissant (max 12 entrées).
+ * N'ajoute une entrée que si le prix a réellement changé pour cette enseigne.
+ */
+export function mergePriceHistory(existingHistory = [], pricesByStore = {}) {
+  const history = Array.isArray(existingHistory) ? [...existingHistory] : [];
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  Object.entries(pricesByStore || {}).forEach(([storeCode, info]) => {
+    if (!info || typeof info.price !== 'number' || !Number.isFinite(info.price)) {
+      return;
+    }
+
+    const roundedPrice = Math.round(info.price * 100) / 100;
+    const lastForStore = [...history]
+      .reverse()
+      .find((entry) => entry?.store === storeCode);
+
+    if (lastForStore && Number(lastForStore.price) === roundedPrice) {
+      return;
+    }
+
+    history.push({
+      store: storeCode,
+      price: roundedPrice,
+      date: todayIso,
+    });
+  });
+
+  if (history.length > PRICE_HISTORY_MAX_ENTRIES) {
+    return history.slice(history.length - PRICE_HISTORY_MAX_ENTRIES);
+  }
+  return history;
+}
+
+function normalizeCollectAndGoItem(cgProduct, fallbackBarcode = null) {
+  if (!cgProduct?.name) return null;
+
+  const cleanName = cgProduct.name.trim();
+  const rawProduct = cgProduct.netWeight
+    ? {
+        product_quantity: cgProduct.netWeight.amount,
+        product_quantity_unit: cgProduct.netWeight.unit,
+        quantity: cgProduct.content || '',
+      }
+    : cgProduct.content
+    ? { quantity: cgProduct.content }
+    : null;
+
+  const priceNum =
+    typeof cgProduct.price === 'number' && Number.isFinite(cgProduct.price)
+      ? cgProduct.price
+      : null;
+
+  const normalizedBarcode = cgProduct.barcode
+    ? String(cgProduct.barcode).replace(/^0+(?=\d{13}$)/, '')
+    : fallbackBarcode;
+
+  return {
+    source: SOURCE_CODES.COLLECT_AND_GO,
+    externalId: String(cgProduct.uniqueId || cgProduct.partNumber || ''),
+    barcode: normalizedBarcode || null,
+    name: cleanName,
+    brand: (cgProduct.brand || '').trim() || null,
+    image: cgProduct.image || cgProduct.thumbnailUrl || null,
+    price: priceNum,
+    priceFormatted:
+      priceNum !== null ? `${priceNum.toFixed(2).replace('.', ',')} €` : null,
+    unitPrice: cgProduct.pricePerVolRaw ? `${cgProduct.pricePerVolRaw} €` : null,
+    packaging: cgProduct.content || null,
+    nutriscore: cgProduct.nutriscore || null,
+    categoriesTags: buildCollectAndGoTags(cgProduct),
+    rawProduct,
+    fetchedAt: Date.now(),
+  };
+}
+
+function pickAndMergeCandidates(candidates, preferredSource, lang, debugLines) {
+  if (!candidates.length) return null;
+
+  const unknownBrandFallback = {
+    en: 'Unknown brand',
+    fr: 'Marque inconnue',
+    nl: 'Onbekend merk',
+  };
+
+  let primary =
+    (preferredSource && candidates.find((c) => c.source === preferredSource)) ||
+    null;
+
+  if (!primary) {
+    primary = [...candidates].sort(
+      (a, b) => scoreCandidateCompleteness(b) - scoreCandidateCompleteness(a)
+    )[0];
+  }
+
+  const pricesByStore = {};
+  candidates.forEach((c) => {
+    if (typeof c.price === 'number' && Number.isFinite(c.price)) {
+      pricesByStore[c.source] = {
+        price: Math.round(c.price * 100) / 100,
+        priceFormatted:
+          c.priceFormatted || `${c.price.toFixed(2).replace('.', ',')} €`,
+        unitPrice: c.unitPrice || null,
+        updatedAt: c.fetchedAt || Date.now(),
+      };
+    }
+  });
+
+  const fallbackImage =
+    primary.image ||
+    candidates.find((c) => c.image)?.image ||
+    getGenericImageUrl(primary.name) ||
+    null;
+
+  const fallbackBrand =
+    primary.brand ||
+    candidates.find((c) => c.brand)?.brand ||
+    unknownBrandFallback[lang] ||
+    unknownBrandFallback.en;
+
+  const fallbackRawProduct =
+    primary.rawProduct || candidates.find((c) => c.rawProduct)?.rawProduct || null;
+
+  const mergedCategoriesTags = Array.from(
+    new Set([
+      ...(Array.isArray(primary.categoriesTags) ? primary.categoriesTags : []),
+      ...candidates.flatMap((c) =>
+        Array.isArray(c.categoriesTags) ? c.categoriesTags : []
+      ),
+    ])
+  );
+
+  const primaryPrice =
+    typeof primary.price === 'number' && Number.isFinite(primary.price)
+      ? primary.price
+      : null;
+
+  return {
+    name: primary.name,
+    brand: fallbackBrand,
+    image: fallbackImage,
+    barcode: primary.barcode || candidates.find((c) => c.barcode)?.barcode || null,
+    categoriesTags: mergedCategoriesTags,
+    source: primary.source,
+    sourcesFound: candidates.map((c) => c.source),
+    price: primaryPrice,
+    priceFormatted: primary.priceFormatted || null,
+    unitPrice: primary.unitPrice || null,
+    packaging: primary.packaging || null,
+    nutriscore: primary.nutriscore || null,
+    pricesByStore,
+    collectAndGoDebug: debugLines.join('\n'),
+    rawProduct: fallbackRawProduct,
+  };
+}
+
+/**
+ * Recherche un produit par code-barres EAN.
+ * - Par défaut (Belgique) : interroge cag + cbe + del EN PARALLÈLE.
+ * - Si storeId === 'carrefour_fr' (ou country === 'FR') : interroge cfr seul (hors groupe BE).
+ * - Si aucune enseigne ne répond : fallback sur Open Food / Beauty / Products Facts (off).
+ */
+export async function lookupBarcode(barcode, lang = 'en', options = {}) {
   const cleanCode = String(barcode || '').trim();
   if (!cleanCode) return null;
 
@@ -859,46 +1089,78 @@ export async function lookupBarcode(barcode, lang = 'en') {
     nl: 'Onbekend merk',
   };
 
-  // 1. Recherche prioritaire via Collect & Go (Belgique)
-  let cgRes = null;
-  let cgDebug = 'Aucune réponse Collect & Go';
+  const preferredSource = resolvePreferredSourceForStore(options?.storeId);
+  const useFranceOnly =
+    preferredSource === SOURCE_CODES.CARREFOUR_FR ||
+    String(options?.country || '').toUpperCase() === 'FR';
 
-  try {
-    cgRes = await lookupCollectAndGoBarcodeWithDebug(cleanCode, lang);
-    cgDebug = cgRes?.debugReason || cgDebug;
-  } catch (err) {
-    cgDebug = `Exception Collect & Go : ${err?.message || String(err)}`;
+  const debugLines = [];
+  const candidates = [];
+
+  if (useFranceOnly) {
+    try {
+      const cfrProduct = await lookupCarrefourFrByBarcode(cleanCode);
+      if (cfrProduct?.name) {
+        candidates.push(cfrProduct);
+        debugLines.push(cfrProduct.debug || 'cfr: OK');
+      } else {
+        debugLines.push('cfr: introuvable');
+      }
+    } catch (err) {
+      debugLines.push(`cfr: erreur (${err?.message || String(err)})`);
+    }
+  } else {
+    const [cgSettled, cbeSettled, delSettled] = await Promise.allSettled([
+      lookupCollectAndGoBarcodeWithDebug(cleanCode, lang),
+      lookupCarrefourBeByBarcode(cleanCode, lang),
+      lookupDelhaizeByBarcode(cleanCode, lang),
+    ]);
+
+    if (cgSettled.status === 'fulfilled') {
+      const cgRes = cgSettled.value;
+      const cgCandidate = normalizeCollectAndGoItem(cgRes?.product, cleanCode);
+      if (cgCandidate) {
+        candidates.push(cgCandidate);
+        debugLines.push(
+          `cag: OK (${cgCandidate.priceFormatted || 'sans prix'})`
+        );
+      } else {
+        debugLines.push(`cag: ${cgRes?.debugReason || 'introuvable'}`);
+      }
+    } else {
+      debugLines.push(
+        `cag: erreur (${cgSettled.reason?.message || String(cgSettled.reason)})`
+      );
+    }
+
+    if (cbeSettled.status === 'fulfilled' && cbeSettled.value?.name) {
+      candidates.push(cbeSettled.value);
+      debugLines.push(cbeSettled.value.debug || 'cbe: OK');
+    } else if (cbeSettled.status === 'rejected') {
+      debugLines.push(
+        `cbe: erreur (${cbeSettled.reason?.message || String(cbeSettled.reason)})`
+      );
+    } else {
+      debugLines.push('cbe: introuvable');
+    }
+
+    if (delSettled.status === 'fulfilled' && delSettled.value?.name) {
+      candidates.push(delSettled.value);
+      debugLines.push(delSettled.value.debug || 'del: OK');
+    } else if (delSettled.status === 'rejected') {
+      debugLines.push(
+        `del: erreur (${delSettled.reason?.message || String(delSettled.reason)})`
+      );
+    } else {
+      debugLines.push('del: introuvable');
+    }
   }
 
-  if (cgRes?.product?.name) {
-    const cgProduct = cgRes.product;
-    const cleanName = cgProduct.name.trim();
-    const rawProduct = cgProduct.netWeight
-      ? {
-          product_quantity: cgProduct.netWeight.amount,
-          product_quantity_unit: cgProduct.netWeight.unit,
-          quantity: cgProduct.content || '',
-        }
-      : cgProduct.content
-      ? { quantity: cgProduct.content }
-      : null;
-
-    return {
-      name: cleanName,
-      brand:
-        (cgProduct.brand || '').trim() ||
-        unknownBrandFallback[lang] ||
-        unknownBrandFallback.en,
-      image: cgProduct.image || getGenericImageUrl(cleanName) || null,
-      categoriesTags: buildCollectAndGoTags(cgProduct),
-      source: 'collectandgo',
-      price: cgProduct.price ?? null,
-      collectAndGoDebug: cgDebug,
-      rawProduct,
-    };
+  if (candidates.length > 0) {
+    return pickAndMergeCandidates(candidates, preferredSource, lang, debugLines);
   }
 
-  // 2. Fallback sur les bases Open Food / Beauty / Products Facts
+  // Fallback sur les bases Open Food / Beauty / Products Facts (off)
   for (const baseUrl of OFF_ENDPOINTS) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
@@ -932,6 +1194,8 @@ export async function lookupBarcode(barcode, lang = 'en') {
 
       if (!name.trim()) continue;
 
+      debugLines.push('off: OK');
+
       return {
         name: name.trim(),
         brand:
@@ -939,18 +1203,150 @@ export async function lookupBarcode(barcode, lang = 'en') {
           unknownBrandFallback[lang] ||
           unknownBrandFallback.en,
         image: p.image_front_small_url || p.image_small_url || p.image_url || null,
+        barcode: cleanCode,
         categoriesTags: Array.isArray(p.categories_tags) ? p.categories_tags : [],
-        source: 'openfoodfacts',
-        collectAndGoDebug: cgDebug,
+        source: SOURCE_CODES.OPEN_FACTS,
+        sourcesFound: [SOURCE_CODES.OPEN_FACTS],
+        price: null,
+        pricesByStore: {},
+        collectAndGoDebug: debugLines.join('\n'),
         rawProduct: p,
       };
-    } catch (err) {
+    } catch {
       clearTimeout(timeoutId);
     }
   }
 
   return {
     notFound: true,
-    collectAndGoDebug: cgDebug,
+    collectAndGoDebug: debugLines.join('\n'),
   };
+}
+
+/**
+ * Recherche en ligne déclenchée par la loupe d'AddItemPanelV2.
+ * - Si la saisie est un code-barres (8 à 14 chiffres) : appelle lookupBarcode.
+ * - Sinon : lance une recherche texte en parallèle (cag + cbe + del, ou cfr seul si France).
+ */
+export async function searchProductsOnline(query, lang = 'fr', options = {}) {
+  const cleanQuery = String(query || '').trim();
+  if (cleanQuery.length < 2) return [];
+
+  // Cas 1 : code-barres tapé à la main
+  if (/^\d{8,14}$/.test(cleanQuery)) {
+    const found = await lookupBarcode(cleanQuery, lang, options);
+    if (!found || found.notFound || !found.name) return [];
+    return [
+      {
+        ...found,
+        id: `online_${found.source}_${cleanQuery}`,
+        barcode: cleanQuery,
+        unit: 'p',
+        _isOnlineResult: true,
+        _isExactBarcode: true,
+      },
+    ];
+  }
+
+  // Cas 2 : recherche par texte
+  const preferredSource = resolvePreferredSourceForStore(options?.storeId);
+  const useFranceOnly =
+    preferredSource === SOURCE_CODES.CARREFOUR_FR ||
+    String(options?.country || '').toUpperCase() === 'FR';
+
+  const perSourceLimit = options?.limitPerSource || 5;
+  let buckets = [];
+
+  if (useFranceOnly) {
+    const cfrItems = await searchCarrefourFr(cleanQuery, {
+      limit: perSourceLimit + 3,
+    }).catch(() => []);
+    buckets = [{ source: SOURCE_CODES.CARREFOUR_FR, items: cfrItems }];
+  } else {
+    const [cgSettled, cbeSettled, delSettled] = await Promise.allSettled([
+      searchCollectAndGo(cleanQuery, {
+        pageNumber: 1,
+        pageSize: perSourceLimit,
+        onlyInStock: false,
+        language: lang,
+      }),
+      searchCarrefourBe(cleanQuery, lang, { limit: perSourceLimit }),
+      searchDelhaize(cleanQuery, lang, { limit: perSourceLimit }),
+    ]);
+
+    const cagItems =
+      cgSettled.status === 'fulfilled' && Array.isArray(cgSettled.value?.items)
+        ? cgSettled.value.items
+            .map((it) => normalizeCollectAndGoItem(it, null))
+            .filter(Boolean)
+        : [];
+    const cbeItems =
+      cbeSettled.status === 'fulfilled' && Array.isArray(cbeSettled.value)
+        ? cbeSettled.value
+        : [];
+    const delItems =
+      delSettled.status === 'fulfilled' && Array.isArray(delSettled.value)
+        ? delSettled.value
+        : [];
+
+    buckets = [
+      { source: SOURCE_CODES.COLLECT_AND_GO, items: cagItems },
+      { source: SOURCE_CODES.CARREFOUR_BE, items: cbeItems },
+      { source: SOURCE_CODES.DELHAIZE, items: delItems },
+    ];
+
+    // Met en tête les résultats de l'enseigne de la liste active
+    if (preferredSource) {
+      buckets.sort((a, b) => {
+        if (a.source === preferredSource && b.source !== preferredSource) return -1;
+        if (b.source === preferredSource && a.source !== preferredSource) return 1;
+        return 0;
+      });
+    }
+  }
+
+  const allFormatted = [];
+  const seenKeys = new Set();
+
+  buckets.forEach((bucket) => {
+    bucket.items.forEach((item, idx) => {
+      if (!item?.name) return;
+      const dedupeKey = `${item.source}:${item.externalId || item.barcode || item.name.toLowerCase()}`;
+      if (seenKeys.has(dedupeKey)) return;
+      seenKeys.add(dedupeKey);
+
+      const pricesByStore = {};
+      if (typeof item.price === 'number' && Number.isFinite(item.price)) {
+        pricesByStore[item.source] = {
+          price: Math.round(item.price * 100) / 100,
+          priceFormatted:
+            item.priceFormatted || `${item.price.toFixed(2).replace('.', ',')} €`,
+          unitPrice: item.unitPrice || null,
+          updatedAt: item.fetchedAt || Date.now(),
+        };
+      }
+
+      allFormatted.push({
+        id: `online_${item.source}_${item.externalId || idx}_${Date.now()}`,
+        barcode: item.barcode || null,
+        name: item.name,
+        brand: item.brand || null,
+        image: item.image || null,
+        unit: 'p',
+        categoriesTags: Array.isArray(item.categoriesTags) ? item.categoriesTags : [],
+        source: item.source,
+        price: item.price ?? null,
+        priceFormatted: item.priceFormatted || null,
+        unitPrice: item.unitPrice || null,
+        packaging: item.packaging || null,
+        nutriscore: item.nutriscore || null,
+        pricesByStore,
+        priceHistory: mergePriceHistory([], pricesByStore),
+        rawProduct: item.rawProduct || null,
+        _isOnlineResult: true,
+      });
+    });
+  });
+
+  return allFormatted;
 }

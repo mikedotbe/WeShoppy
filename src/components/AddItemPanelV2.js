@@ -8,6 +8,7 @@ import {
   ScrollView,
   Image,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -19,11 +20,26 @@ import {
   parseMultiItemPaste,
 } from '../constants/units';
 import { getContrastTextColor } from '../constants/colors';
-import { getGenericImageUrl } from '../services/productService';
+import {
+  detectCategory,
+  getGenericImageUrl,
+  searchProductsOnline,
+} from '../services/productService';
 import { t } from '../i18n/translations';
 
 const normalizeTagKey = (name) =>
   String(name || '').trim().toLowerCase();
+
+const SOURCE_BADGE_COLORS = {
+  cag: { bg: '#FEF3C7', text: '#92400E' },
+  cbe: { bg: '#DBEAFE', text: '#1D4ED8' },
+  cfr: { bg: '#E0F2FE', text: '#0369A1' },
+  del: { bg: '#FCE7F3', text: '#9D174D' },
+  off: { bg: '#E2E8F0', text: '#334155' },
+  club: { bg: '#EEF2FF', text: '#4338CA' },
+  ol: { bg: '#EEF2FF', text: '#4338CA' },
+  bnf: { bg: '#EEF2FF', text: '#4338CA' },
+};
 
 // Jeu de 20 articles fictifs (mode Debug uniquement, déclenché en tapant "test")
 // pour valider le scroll et la sélection sans écrire dans Firestore
@@ -44,6 +60,9 @@ const DEBUG_MOCK_SUGGESTIONS = Array.from({ length: 20 }, (_, idx) => {
 export default function AddItemPanelV2({
   language = 'fr',
   activeListColor = '#0F172A',
+  activeStoreId = null,
+  isBookList = false,
+  categories = [],
   debugMode = false,
   catalogEnabled = false,
   searchCatalog = null,
@@ -72,8 +91,11 @@ export default function AddItemPanelV2({
   const inputRef = useRef(null);
   const prevTextInputRef = useRef(textInput);
   const [noteOpen, setNoteOpen] = useState(Boolean(newItemNoteInput?.trim()));
-  // Fiche (issue de la Mémoire Pro ou d'un scan) chargée en attente de validation
+  // Fiche (issue de la Mémoire Pro, d'un scan ou de la loupe en ligne) en attente de validation
   const [selectedCatalogEntry, setSelectedCatalogEntry] = useState(null);
+  const [searchingOnline, setSearchingOnline] = useState(false);
+  const [onlineResults, setOnlineResults] = useState([]);
+  const [onlineEmpty, setOnlineEmpty] = useState(false);
 
   const accentColor = activeListColor || '#0F172A';
   const accentTextColor = getContrastTextColor(accentColor);
@@ -84,6 +106,8 @@ export default function AddItemPanelV2({
     prevTextInputRef.current = textInput;
     if (wasNonEmpty && !textInput) {
       setSelectedCatalogEntry(null);
+      setOnlineResults([]);
+      setOnlineEmpty(false);
       if (!newItemNoteInput) {
         setNoteOpen(false);
       }
@@ -94,15 +118,16 @@ export default function AddItemPanelV2({
   useEffect(() => {
     if (!scannedProductDraft) return;
 
-    const targetUnit = scannedProductDraft.unit || 'p';
+    const targetUnit = isBookList ? 'p' : scannedProductDraft.unit || 'p';
     const targetUnitCfg = getUnitConfig(targetUnit);
-    const targetQty = selectedQuantity ?? targetUnitCfg.min;
+    const targetQty = isBookList ? 1 : selectedQuantity ?? targetUnitCfg.min;
 
-    // Ordre important : onChangeQuantity en dernier pour ne pas être écrasé par onSelectUnit / onChangeTextInput
     onSelectUnit?.(targetUnit);
     onChangeTextInput?.(scannedProductDraft.name || '');
     onChangeQuantity?.(targetQty);
     setSelectedCatalogEntry(scannedProductDraft);
+    setOnlineResults([]);
+    setOnlineEmpty(false);
     onConsumeScannedProductDraft?.();
   }, [scannedProductDraft]);
 
@@ -112,38 +137,43 @@ export default function AddItemPanelV2({
     [selectedCatalogEntry, textInput]
   );
 
-  // Décode quantité et unité en temps réel uniquement en saisie libre
+  // Décode quantité et unité en temps réel uniquement en saisie libre (désactivé pour les livres)
   const liveParsed = useMemo(() => {
-    if (selectedCatalogEntry) {
+    if (selectedCatalogEntry || isBookList) {
       return {
-        name: selectedCatalogEntry.name,
-        quantity: null,
-        unit: selectedUnit,
+        name: selectedCatalogEntry ? selectedCatalogEntry.name : textInput,
+        quantity: 1,
+        unit: 'p',
         hasExplicitQuantity: false,
         hasExplicitUnit: false,
       };
     }
     return parseQuickQuantityAndUnit(textInput, selectedUnit);
-  }, [selectedCatalogEntry, textInput, selectedUnit]);
+  }, [selectedCatalogEntry, isBookList, textInput, selectedUnit]);
 
-  const effectiveUnit = liveParsed.hasExplicitUnit
+  const effectiveUnit = isBookList
+    ? 'p'
+    : liveParsed.hasExplicitUnit
     ? liveParsed.unit
     : selectedUnit;
   const effectiveUnitCfg = getUnitConfig(effectiveUnit);
-  const effectiveQty =
-    selectedQuantity ?? liveParsed.quantity ?? effectiveUnitCfg.min;
+  const effectiveQty = isBookList
+    ? 1
+    : selectedQuantity ?? liveParsed.quantity ?? effectiveUnitCfg.min;
 
   const showQtyBadge =
+    !isBookList &&
     multiPasteItems.length < 2 &&
     (liveParsed.hasExplicitQuantity ||
       (selectedQuantity !== null && selectedQuantity !== effectiveUnitCfg.min));
 
-  // Recherche locale instantanée dans la Mémoire Pro (jusqu'à 25 résultats)
+  // Recherche locale instantanée dans la Mémoire Pro (masquée si des résultats en ligne sont ouverts)
   const catalogSuggestions = useMemo(() => {
     if (
       !catalogEnabled ||
       !searchCatalog ||
       selectedCatalogEntry ||
+      onlineResults.length > 0 ||
       multiPasteItems.length >= 2
     ) {
       return [];
@@ -153,7 +183,6 @@ export default function AddItemPanelV2({
 
     const realResults = searchCatalog(searchTerm, { limit: 25 });
 
-    // En mode Debug, taper "test" injecte les 20 articles fictifs pour tester le scroll
     if (debugMode && searchTerm.toLowerCase().startsWith('test')) {
       const q = searchTerm.toLowerCase();
       const mockHits = DEBUG_MOCK_SUGGESTIONS.filter(
@@ -170,19 +199,36 @@ export default function AddItemPanelV2({
     debugMode,
     searchCatalog,
     selectedCatalogEntry,
+    onlineResults.length,
     multiPasteItems.length,
     liveParsed.name,
     textInput,
   ]);
 
+  const cleanSearchTerm = String(liveParsed.name || textInput || '').trim();
+  const canSearchOnline =
+    !searchingOnline &&
+    !selectedCatalogEntry &&
+    multiPasteItems.length < 2 &&
+    cleanSearchTerm.length >= 2;
+
   const isScrollableList = catalogSuggestions.length > 3;
+  const isScrollableOnlineList = onlineResults.length > 3;
   const canSubmit = Boolean(selectedCatalogEntry || (textInput && textInput.trim()));
   const hasNote = Boolean(newItemNoteInput && newItemNoteInput.trim());
+
+  const basePlaceholder = isBookList
+    ? t(language, 'bookInputPlaceholder')
+    : t(language, 'inputPlaceholder');
 
   // Si l'utilisateur modifie manuellement le texte après sélection, on repasse en saisie libre
   const handleTextChange = (nextText) => {
     if (selectedCatalogEntry) {
       setSelectedCatalogEntry(null);
+    }
+    if (onlineResults.length > 0 || onlineEmpty) {
+      setOnlineResults([]);
+      setOnlineEmpty(false);
     }
     onChangeTextInput?.(nextText);
   };
@@ -195,28 +241,83 @@ export default function AddItemPanelV2({
   };
 
   /**
-   * Charge une fiche de la Mémoire Pro dans le panneau sans l'ajouter tout de suite,
-   * afin de permettre l'ajustement de la quantité, de l'unité, de la note ou du tag.
+   * Charge une fiche (Mémoire Pro ou résultat en ligne) dans le panneau avant validation.
    */
   const handlePickSuggestion = (entry) => {
     if (!entry) return;
 
-    const targetUnit = liveParsed.hasExplicitUnit
+    const detectedCat =
+      entry.category && entry.category !== 'Autres'
+        ? entry.category
+        : detectCategory(entry.name, categories, entry.categoriesTags || []);
+
+    const enrichedEntry = {
+      ...entry,
+      category: detectedCat || 'Autres',
+      sourceDefaults:
+        entry.sourceDefaults ??
+        (entry._isOnlineResult
+          ? {
+              name: entry.name,
+              brand: entry.brand || null,
+              image: entry.image || null,
+              category: detectedCat || 'Autres',
+              source: entry.source || 'scan',
+            }
+          : null),
+    };
+
+    const targetUnit = isBookList
+      ? 'p'
+      : liveParsed.hasExplicitUnit
       ? liveParsed.unit
       : selectedUnit !== 'p'
       ? selectedUnit
-      : entry.unit || 'p';
+      : enrichedEntry.unit || 'p';
     const targetUnitCfg = getUnitConfig(targetUnit);
-    const targetQty =
-      selectedQuantity ?? liveParsed.quantity ?? targetUnitCfg.min;
+    const targetQty = isBookList
+      ? 1
+      : selectedQuantity ?? liveParsed.quantity ?? targetUnitCfg.min;
 
     onSelectUnit?.(targetUnit);
-    onChangeTextInput?.(entry.name);
+    onChangeTextInput?.(enrichedEntry.name);
     onChangeQuantity?.(targetQty);
-    setSelectedCatalogEntry(entry);
+    setSelectedCatalogEntry(enrichedEntry);
+    setOnlineResults([]);
+    setOnlineEmpty(false);
   };
 
-  // Détache la fiche pré-chargée tout en gardant le texte pour une saisie libre
+  /**
+   * Recherche manuelle via la loupe (code-barres tapé ou mot-clé texte)
+   * sur les APIs enseignes (cag + cbe + del, ou cfr si liste France).
+   */
+  const handleSearchOnlinePress = async () => {
+    if (!canSearchOnline) return;
+    setSearchingOnline(true);
+    setOnlineEmpty(false);
+
+    try {
+      const results = await searchProductsOnline(cleanSearchTerm, language, {
+        storeId: activeStoreId,
+      });
+
+      if (results.length === 1 && results[0]._isExactBarcode) {
+        handlePickSuggestion(results[0]);
+      } else if (results.length > 0) {
+        setOnlineResults(results);
+        setOnlineEmpty(false);
+      } else {
+        setOnlineResults([]);
+        setOnlineEmpty(true);
+      }
+    } catch {
+      setOnlineResults([]);
+      setOnlineEmpty(true);
+    } finally {
+      setSearchingOnline(false);
+    }
+  };
+
   const handleDetachCatalogEntry = () => {
     setSelectedCatalogEntry(null);
     onChangeQuantity?.(null);
@@ -225,7 +326,6 @@ export default function AddItemPanelV2({
     }, 30);
   };
 
-  // Valide soit la fiche mémoire/scannée (avec la quantité ajustée), soit un nouvel article manuel
   const handleSubmit = async () => {
     if (!canSubmit) return;
 
@@ -245,6 +345,8 @@ export default function AddItemPanelV2({
     if (selectedCatalogEntry && onSelectCatalogSuggestion) {
       const entryToAdd = selectedCatalogEntry;
       setSelectedCatalogEntry(null);
+      setOnlineResults([]);
+      setOnlineEmpty(false);
       setNoteOpen(false);
 
       await onSelectCatalogSuggestion(entryToAdd, {
@@ -253,6 +355,8 @@ export default function AddItemPanelV2({
       });
     } else {
       await onAddManualItem?.();
+      setOnlineResults([]);
+      setOnlineEmpty(false);
       setNoteOpen(false);
     }
 
@@ -264,6 +368,8 @@ export default function AddItemPanelV2({
   const handleSubmitMulti = async () => {
     if (multiPasteItems.length < 2) return;
     setSelectedCatalogEntry(null);
+    setOnlineResults([]);
+    setOnlineEmpty(false);
     await onAddMultipleItems?.(multiPasteItems);
     setNoteOpen(false);
     setTimeout(() => {
@@ -275,9 +381,23 @@ export default function AddItemPanelV2({
     ? selectedCatalogEntry.image || getGenericImageUrl(selectedCatalogEntry.name)
     : null;
 
+  const onlineHeaderLabel =
+    language === 'nl'
+      ? `Online resultaten (${onlineResults.length})`
+      : language === 'en'
+      ? `Online results (${onlineResults.length})`
+      : `Résultats en ligne (${onlineResults.length})`;
+
+  const onlineEmptyLabel =
+    language === 'nl'
+      ? 'Geen product online gevonden'
+      : language === 'en'
+      ? 'No product found online'
+      : 'Aucun produit trouvé en ligne';
+
   return (
     <View style={[styles.panel, { borderColor: accentColor }]}>
-      {/* Ligne 1 : Champ pleine largeur + badge ×N + scan intégré + bouton + + croix */}
+      {/* Ligne 1 : Champ pleine largeur + badge ×N + loupe + scan + bouton + + croix */}
       <View style={styles.topRow}>
         <View style={styles.inputWrapper}>
           <TextInput
@@ -285,8 +405,8 @@ export default function AddItemPanelV2({
             style={styles.input}
             placeholder={
               selectedTag
-                ? `${t(language, 'inputPlaceholder')} (${selectedTag})`
-                : t(language, 'inputPlaceholder')
+                ? `${basePlaceholder} (${selectedTag})`
+                : basePlaceholder
             }
             placeholderTextColor="#94A3B8"
             value={textInput}
@@ -307,9 +427,26 @@ export default function AddItemPanelV2({
           )}
 
           <TouchableOpacity
+            style={styles.searchInsideBtn}
+            onPress={handleSearchOnlinePress}
+            disabled={!canSearchOnline && !searchingOnline}
+            hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+          >
+            {searchingOnline ? (
+              <ActivityIndicator size="small" color={accentColor} />
+            ) : (
+              <Ionicons
+                name="search"
+                size={19}
+                color={canSearchOnline ? accentColor : '#CBD5E1'}
+              />
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
             style={styles.scanInsideBtn}
             onPress={onOpenScanner}
-            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            hitSlop={{ top: 6, bottom: 6, left: 4, right: 6 }}
           >
             <Ionicons name="barcode-outline" size={22} color={accentColor} />
           </TouchableOpacity>
@@ -339,7 +476,7 @@ export default function AddItemPanelV2({
         </TouchableOpacity>
       </View>
 
-      {/* Bandeau compact lorsqu'une fiche (Mémoire Pro ou Scan) est pré-chargée */}
+      {/* Bandeau compact lorsqu'une fiche (Mémoire Pro, Scan ou Loupe) est pré-chargée */}
       {selectedCatalogEntry && (
         <View style={styles.selectedCatalogBanner}>
           {selectedThumbUri ? (
@@ -361,11 +498,39 @@ export default function AddItemPanelV2({
 
           <View style={styles.selectedCatalogInfo}>
             <View style={styles.selectedCatalogMetaRow}>
-              {selectedCatalogEntry.barcode && (
-                <Ionicons name="barcode-outline" size={12} color="#065F46" />
+              {selectedCatalogEntry.source &&
+                SOURCE_BADGE_COLORS[selectedCatalogEntry.source] && (
+                  <View
+                    style={[
+                      styles.sourceCodeBadge,
+                      {
+                        backgroundColor:
+                          SOURCE_BADGE_COLORS[selectedCatalogEntry.source].bg,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.sourceCodeBadgeText,
+                        {
+                          color:
+                            SOURCE_BADGE_COLORS[selectedCatalogEntry.source].text,
+                        },
+                      ]}
+                    >
+                      {selectedCatalogEntry.source}
+                    </Text>
+                  </View>
+                )}
+
+              {selectedCatalogEntry.priceFormatted && (
+                <Text style={styles.selectedPriceText}>
+                  {selectedCatalogEntry.priceFormatted}
+                </Text>
               )}
+
               <Text style={styles.selectedCatalogText} numberOfLines={1}>
-                {selectedCatalogEntry._fromScan
+                {selectedCatalogEntry._fromScan || selectedCatalogEntry._isOnlineResult
                   ? t(language, 'scanSelectedHint')
                   : t(language, 'catalogSelectedHint')}
               </Text>
@@ -379,6 +544,121 @@ export default function AddItemPanelV2({
           >
             <Ionicons name="close-circle" size={18} color="#059669" />
           </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Message discret si la recherche loupe ne trouve rien */}
+      {onlineEmpty && !searchingOnline && onlineResults.length === 0 && (
+        <View style={styles.onlineEmptyBanner}>
+          <Ionicons name="search-outline" size={14} color="#64748B" />
+          <Text style={styles.onlineEmptyText}>{onlineEmptyLabel}</Text>
+          <TouchableOpacity onPress={() => setOnlineEmpty(false)}>
+            <Ionicons name="close" size={15} color="#94A3B8" />
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Résultats de la recherche en ligne déclenchée par la loupe */}
+      {onlineResults.length > 0 && (
+        <View style={styles.suggestionsBox}>
+          <View style={styles.suggestionsHeader}>
+            <Ionicons name="search" size={12} color={accentColor} />
+            <Text style={[styles.suggestionsHeaderText, { flex: 1 }]}>
+              {onlineHeaderLabel}
+            </Text>
+            <TouchableOpacity
+              onPress={() => setOnlineResults([])}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            >
+              <Ionicons name="close" size={15} color="#64748B" />
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView
+            style={[
+              styles.suggestionsScroll,
+              isScrollableOnlineList && styles.suggestionsScrollFixed,
+            ]}
+            contentContainerStyle={styles.suggestionsScrollContent}
+            nestedScrollEnabled
+            overScrollMode="always"
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator
+            persistentScrollbar
+          >
+            {onlineResults.map((entry) => {
+              const thumbUri = entry.image || getGenericImageUrl(entry.name);
+              const badgePalette = SOURCE_BADGE_COLORS[entry.source] || {
+                bg: '#E2E8F0',
+                text: '#334155',
+              };
+
+              return (
+                <TouchableOpacity
+                  key={entry.id}
+                  style={styles.suggestionRow}
+                  activeOpacity={0.75}
+                  onPress={() => handlePickSuggestion(entry)}
+                >
+                  {thumbUri ? (
+                    <Image
+                      source={{ uri: thumbUri }}
+                      style={styles.suggestionThumb}
+                    />
+                  ) : (
+                    <View style={styles.suggestionThumbPlaceholder}>
+                      <Ionicons name="cube-outline" size={16} color="#64748B" />
+                    </View>
+                  )}
+
+                  <View style={styles.suggestionTextCol}>
+                    <Text style={styles.suggestionName} numberOfLines={1}>
+                      {entry.name}
+                    </Text>
+
+                    <View style={styles.suggestionMetaRow}>
+                      <View
+                        style={[
+                          styles.sourceCodeBadge,
+                          { backgroundColor: badgePalette.bg },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.sourceCodeBadgeText,
+                            { color: badgePalette.text },
+                          ]}
+                        >
+                          {entry.source}
+                        </Text>
+                      </View>
+
+                      {entry.priceFormatted && (
+                        <Text style={styles.onlinePriceText}>
+                          {entry.priceFormatted}
+                        </Text>
+                      )}
+
+                      {entry.packaging && (
+                        <Text style={styles.suggestionAliasText} numberOfLines={1}>
+                          • {entry.packaging}
+                        </Text>
+                      )}
+                    </View>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.suggestionSelectIcon,
+                      { borderColor: accentColor },
+                    ]}
+                  >
+                    <Ionicons name="arrow-up" size={15} color={accentColor} />
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
         </View>
       )}
 
@@ -498,73 +778,75 @@ export default function AddItemPanelV2({
         </TouchableOpacity>
       )}
 
-      {/* Ligne 2 : Sélecteur [- 1 +] + Unités (surlignage auto en temps réel) */}
-      <View style={styles.unitAndQtyRow}>
-        <View
-          style={[
-            styles.qtyStepper,
-            (showQtyBadge || selectedCatalogEntry) && {
-              borderColor: accentColor,
-            },
-          ]}
-        >
-          <TouchableOpacity
-            style={styles.qtyStepBtn}
-            disabled={effectiveQty <= effectiveUnitCfg.min}
-            onPress={() => handleStepQuantity(-1)}
+      {/* Ligne 2 : Sélecteur [- 1 +] + Unités (masquée sur les listes de type livre) */}
+      {!isBookList && (
+        <View style={styles.unitAndQtyRow}>
+          <View
+            style={[
+              styles.qtyStepper,
+              (showQtyBadge || selectedCatalogEntry) && {
+                borderColor: accentColor,
+              },
+            ]}
           >
-            <Ionicons
-              name="remove"
-              size={14}
-              color={effectiveQty <= effectiveUnitCfg.min ? '#CBD5E1' : '#0F172A'}
-            />
-          </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.qtyStepBtn}
+              disabled={effectiveQty <= effectiveUnitCfg.min}
+              onPress={() => handleStepQuantity(-1)}
+            >
+              <Ionicons
+                name="remove"
+                size={14}
+                color={effectiveQty <= effectiveUnitCfg.min ? '#CBD5E1' : '#0F172A'}
+              />
+            </TouchableOpacity>
 
-          <Text style={styles.qtyStepValue}>{effectiveQty}</Text>
+            <Text style={styles.qtyStepValue}>{effectiveQty}</Text>
 
-          <TouchableOpacity
-            style={styles.qtyStepBtn}
-            onPress={() => handleStepQuantity(1)}
+            <TouchableOpacity
+              style={styles.qtyStepBtn}
+              onPress={() => handleStepQuantity(1)}
+            >
+              <Ionicons name="add" size={14} color="#0F172A" />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.verticalDivider} />
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.unitScrollContent}
           >
-            <Ionicons name="add" size={14} color="#0F172A" />
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.verticalDivider} />
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.unitScrollContent}
-        >
-          {UNIT_OPTIONS.map((u) => {
-            const isSelected = effectiveUnit === u.id;
-            return (
-              <TouchableOpacity
-                key={u.id}
-                style={[
-                  styles.unitChip,
-                  isSelected && {
-                    backgroundColor: accentColor,
-                    borderColor: accentColor,
-                  },
-                ]}
-                onPress={() => onSelectUnit(u.id)}
-              >
-                <Text
+            {UNIT_OPTIONS.map((u) => {
+              const isSelected = effectiveUnit === u.id;
+              return (
+                <TouchableOpacity
+                  key={u.id}
                   style={[
-                    styles.unitChipText,
-                    isSelected && { color: accentTextColor },
+                    styles.unitChip,
+                    isSelected && {
+                      backgroundColor: accentColor,
+                      borderColor: accentColor,
+                    },
                   ]}
+                  onPress={() => onSelectUnit(u.id)}
                 >
-                  {getUnitShortLabel(u.id, language)}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-      </View>
+                  <Text
+                    style={[
+                      styles.unitChipText,
+                      isSelected && { color: accentTextColor },
+                    ]}
+                  >
+                    {getUnitShortLabel(u.id, language)}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
 
       {/* Ligne 3 : + Note dépliable + Tags + Gérer */}
       <ScrollView
@@ -733,6 +1015,11 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '800',
   },
+  searchInsideBtn: {
+    padding: 5,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   scanInsideBtn: {
     padding: 6,
     justifyContent: 'center',
@@ -788,6 +1075,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
   },
+  selectedPriceText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#065F46',
+  },
   selectedCatalogText: {
     flex: 1,
     fontSize: 11,
@@ -796,6 +1088,39 @@ const styles = StyleSheet.create({
   },
   selectedCatalogDetachBtn: {
     padding: 2,
+  },
+  onlineEmptyBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 6,
+  },
+  onlineEmptyText: {
+    flex: 1,
+    fontSize: 12,
+    color: '#64748B',
+    fontWeight: '600',
+  },
+  sourceCodeBadge: {
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 5,
+  },
+  sourceCodeBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+  },
+  onlinePriceText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#0F172A',
   },
   suggestionsBox: {
     marginHorizontal: 10,
@@ -826,7 +1151,6 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 11,
     borderBottomRightRadius: 11,
   },
-  // Hauteur fixe dès 4+ résultats : force le scroll natif Android et laisse le 4e item dépasser
   suggestionsScrollFixed: {
     height: 172,
   },
