@@ -1,6 +1,6 @@
 {
   "name": "weshoppy",
-  "version": "0.2.1",
+  "version": "0.2.3-books-i18n",
   "main": "index.js",
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
