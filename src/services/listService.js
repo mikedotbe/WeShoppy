@@ -16,7 +16,11 @@ import {
   where,
 } from 'firebase/firestore';
 import { db } from '../../firebaseConfig';
-import { DEFAULT_CATEGORIES, getCategoryLabel } from '../constants/categories';
+import {
+  DEFAULT_CATEGORIES,
+  getCategoryLabel,
+  normalizeCategoryId,
+} from '../constants/categories';
 import { getUnitConfig, roundQuantity } from '../constants/units';
 import { t } from '../i18n/translations';
 import {
@@ -330,7 +334,7 @@ export const resolveCategoryWithMemoryDoc = async (
         doc(db, 'lists', activeListId, 'preferences', cleanKey)
       );
       if (prefSnap.exists()) {
-        return prefSnap.data().category;
+        return normalizeCategoryId(prefSnap.data().category);
       }
     } catch {}
   }
@@ -627,16 +631,17 @@ export function buildListSections({
     resultSections = Array.from(groupsMap.values());
   } else if (activeIsBofrost) {
     const bofrostGroupsMap = new Map();
-    const fallbackLabel = getCategoryLabel('Autres', language) || 'Autres';
+    const fallbackLabel = getCategoryLabel('catOther', language);
 
     pendingItems.forEach((item) => {
       const rawCat = String(item.category || '').trim();
-      const isFallback = !rawCat || rawCat.toLowerCase() === 'autres';
+      const lower = rawCat.toLowerCase();
+      const isFallback = !rawCat || lower === 'autres' || lower === 'catother';
       const groupKey = isFallback ? '__BOFROST_OTHER__' : rawCat;
 
       if (!bofrostGroupsMap.has(groupKey)) {
         bofrostGroupsMap.set(groupKey, {
-          id: isFallback ? 'Autres' : `bofrost_cat_${rawCat}`,
+          id: isFallback ? 'catOther' : `bofrost_cat_${rawCat}`,
           displayTitle: isFallback ? fallbackLabel : rawCat,
           icon: isFallback ? 'pricetag-outline' : 'snow-outline',
           color: isFallback ? '#64748B' : '#00417A',
@@ -684,17 +689,19 @@ export function buildListSections({
       .map((cat) => ({
         ...cat,
         displayTitle: getCategoryLabel(cat, language),
-        data: pendingItems.filter((item) => (item.category || 'Autres') === cat.id),
+        data: pendingItems.filter(
+          (item) => normalizeCategoryId(item.category) === cat.id
+        ),
       }))
       .filter((sec) => sec.data.length > 0);
 
     const orphanItems = pendingItems.filter(
-      (item) => !knownIds.includes(item.category || 'Autres')
+      (item) => !knownIds.includes(normalizeCategoryId(item.category))
     );
     if (orphanItems.length > 0) {
       grouped.push({
-        id: 'Autres',
-        displayTitle: getCategoryLabel('Autres', language),
+        id: 'catOther',
+        displayTitle: getCategoryLabel('catOther', language),
         icon: 'pricetag-outline',
         color: '#64748B',
         data: orphanItems,

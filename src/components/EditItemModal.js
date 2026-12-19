@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { getCategoryLabel } from '../constants/categories';
+import { getCategoryLabel, normalizeCategoryId } from '../constants/categories';
 import { getContrastTextColor } from '../constants/colors';
 import {
   detectCategory,
@@ -45,7 +45,7 @@ export default function EditItemModal({
   onSave,
 }) {
   const [name, setName] = useState('');
-  const [category, setCategory] = useState('Autres');
+  const [category, setCategory] = useState('catOther');
   const [orderedCategories, setOrderedCategories] = useState([]);
   const [tag, setTag] = useState('');
   const [note, setNote] = useState('');
@@ -56,7 +56,7 @@ export default function EditItemModal({
 
   useEffect(() => {
     if (item) {
-      const initialCategory = item.category || 'Autres';
+      const initialCategory = normalizeCategoryId(item.category);
       setName(item.name || '');
       setCategory(initialCategory);
       setTag(item.tag || '');
@@ -178,7 +178,7 @@ export default function EditItemModal({
     if (item.sourceDefaults?.name) {
       const baseline = item.sourceDefaults;
       setName(baseline.name);
-      setCategory(baseline.category || 'Autres');
+      setCategory(normalizeCategoryId(baseline.category));
       setImageUri(
         baseline.image || getGenericImageUrl(baseline.name) || null
       );

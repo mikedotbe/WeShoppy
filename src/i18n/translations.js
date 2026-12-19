@@ -33,3 +33,27 @@ export function t(lang = 'en', key, params = {}) {
     raw
   );
 }
+
+export function getAllCategoryWords(categoryId) {
+  if (!categoryId) return [];
+  return Object.values(TRANSLATIONS).flatMap((dict) =>
+    Array.isArray(dict?.categoryWords?.[categoryId])
+      ? dict.categoryWords[categoryId]
+      : []
+  );
+}
+
+export function getAllIngredientWords() {
+  const entries = [];
+  for (const dict of Object.values(TRANSLATIONS)) {
+    const map = dict?.ingredientWords;
+    if (!map || typeof map !== 'object') continue;
+    for (const [ingredient, words] of Object.entries(map)) {
+      if (!Array.isArray(words)) continue;
+      for (const kw of words) {
+        if (kw) entries.push({ ingredient, kw });
+      }
+    }
+  }
+  return entries;
+}

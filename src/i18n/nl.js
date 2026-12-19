@@ -1,5 +1,5 @@
 export default {
-  // Navigation & main screen
+  // Navigatie & hoofdscherm
   remaining: 'resterend',
   picked: 'gepakt',
   me: 'Ik',
@@ -23,13 +23,13 @@ export default {
   share: 'Delen',
   newList: 'Lijst',
 
-  // Empty states
+  // Lege statussen
   emptyListTitle: 'Deze lijst is leeg',
   emptyFilterTitle: 'Geen artikelen voor dit filter',
   emptyListSub: 'Tik rechtsonder op « + Toevoegen » om je lijst te vullen!',
   emptyFilterSub: 'Tik nogmaals op de filterknop om alles te tonen.',
 
-  // Global menu & settings
+  // Hoofdmenu & instellingen
   menuTitle: 'WeShoppy Menu',
   guestModeStatus: 'Gastmodus (niet opgeslagen)',
   saveAccountTitle: 'Mijn account opslaan',
@@ -44,7 +44,7 @@ export default {
   debugModeOff: 'Uitgeschakeld',
   logout: 'Uitloggen',
 
-  // Authentication & Guest linking
+  // Authenticatie & gastaccount koppelen
   authLinkTitle: 'Mijn account opslaan',
   authLinkSubtitle: 'Koppel je gastaccount aan Google, Apple of een e-mailadres zodat je je lijsten nooit verliest',
   authRegisterSubtitle: 'Maak een account aan om je lijsten te synchroniseren',
@@ -59,6 +59,8 @@ export default {
   alreadyHaveAccount: 'Heb je al een account? Inloggen',
   noAccountYet: 'Nog geen account? Account aanmaken',
   continueAsGuest: 'Doorgaan als gast',
+
+  // Algemene knoppen & acties
   cancel: 'Annuleren',
   save: 'Opslaan',
   confirm: 'Bevestigen',
@@ -72,7 +74,7 @@ export default {
   savedBadge: 'Opgeslagen',
   ok: 'OK',
 
-  // Auth alerts & errors
+  // Authenticatiemeldingen & fouten
   requiredFieldsTitle: 'Verplichte velden',
   requiredFieldsMsg: 'Vul je e-mailadres en een wachtwoord in.',
   accountSavedTitle: 'Account opgeslagen!',
@@ -97,7 +99,7 @@ export default {
   guestLogoutWarningMsg: 'Je gebruikt een niet-opgeslagen gastaccount. Als je uitlogt zonder het te koppelen, gaan je lijsten verloren.',
   leaveAnywayBtn: 'Toch uitloggen',
 
-  // Lists & Sharing modals
+  // Lijsten beheren & delen
   manageListTitle: 'Lijst beheren',
   listNamePlaceholder: 'Naam van de lijst',
   listTagsLabel: 'Tags van de lijst',
@@ -134,7 +136,7 @@ export default {
   leaveListConfirm: 'Geen toegang meer tot de lijst « {name} »?',
   removeMemberErrorMsg: 'Kan dit lid niet verwijderen.',
 
-  // EditItemModal
+  // Artikel bewerken (EditItemModal)
   editItemTitle: 'Artikel bewerken',
   barcodeBadge: 'Streepjescode: {barcode}',
   manualEntryBadge: 'Handmatig toegevoegd',
@@ -159,7 +161,7 @@ export default {
   nameRequiredTitle: 'Naam vereist',
   nameRequiredMsg: 'De naam van het artikel mag niet leeg zijn.',
 
-  // LoyaltyCardModal & WalletModal
+  // Klantenkaarten & portefeuille (LoyaltyCardModal & WalletScreen)
   sharedCardBadge: 'Gedeelde kaart met lijst',
   personalCardBadge: 'Persoonlijke kaart',
   sharedListCardInfo: 'Gedeelde lijst « {name} »',
@@ -186,7 +188,7 @@ export default {
   noSavedCardTitle: 'Geen opgeslagen kaarten',
   noSavedCardSub: 'Tik hierboven op « + Nieuwe kaart » om je eerste klantenkaart te scannen.',
 
-  // TagsManagerModal
+  // Tags beheren (TagsManagerModal)
   tagsManagerTitle: 'Tags beheren',
   tagsManagerSub: 'Tags en kleuren opgeslagen in Firebase',
   newTagPlaceholder: 'Nieuwe tag (bijv: Spoed, Bio, Nathan)...',
@@ -194,7 +196,7 @@ export default {
   colorLabel: 'Kleur: {color}',
   chooseColorTitle: 'Kies een kleur',
 
-  // PickQuantityModal
+  // Gepakte hoeveelheid (PickQuantityModal)
   unitSectionLabel: 'Eenheid',
   estimatingPackaging: 'Verpakking schatten...',
   applySuggestion: 'Toepassen',
@@ -206,7 +208,7 @@ export default {
   noneQuickBtn: 'Niets (0)',
   allQuickBtn: 'Alles ({picked}/{total}{unit})',
 
-  // ScannerModal
+  // Camerascanner (ScannerModal)
   cameraErrorPrefix: 'Camerafout:',
   cameraUnavailable: 'Camera niet beschikbaar',
   cardScanBadge: 'Kaart: {store}',
@@ -217,14 +219,14 @@ export default {
   alignProductBarcodeHint: 'Lijn de streepjescode uit op de groene lijn',
   closeScannerBtn: 'Scanner sluiten',
 
-  // StoreDropdownPicker
+  // Winkelkiezer (StoreDropdownPicker)
   storeOptionalLabel: 'Winkel / Merk (optioneel)',
   chooseStoreTrigger: 'Kies een winkel (A → Z)...',
   filterStoresPlaceholder: 'Filteren (bijv: Heijn, Hubo, LEGO...)',
   noStoreOption: 'Geen winkel',
   noStoreFoundFor: 'Geen winkel gevonden voor « {query} »',
 
-  // General alerts & brands
+  // Algemene meldingen & merken
   clearPickedTitle: 'Gepakte artikelen wissen',
   clearPickedConfirm: 'De {count} weergegeven gepakte artikel(en) verwijderen?',
   deleteTagTitle: 'Tag verwijderen',
@@ -238,7 +240,7 @@ export default {
   productReadErrorMsg: 'Kan product niet lezen.',
   errorTitle: 'Fout',
 
-  // Units (short abbreviations)
+  // Eenheden (korte afkortingen)
   unitPieceShort: 'st',
   unitSliceShort: 's',
   unitPackShort: 'pk',
@@ -249,7 +251,7 @@ export default {
   unitCentiliterShort: 'cl',
   unitMilliliterShort: 'ml',
 
-  // Units (dropdown & full labels)
+  // Eenheden (keuzelijst & volledige labels)
   unitPiece: 'Stuk (st)',
   unitSlice: 'Sneetje (s)',
   unitPack: 'Pak (pk)',
@@ -278,7 +280,7 @@ export default {
   unitMilliliterFull: 'milliliter',
   unitMilliliterFullPlural: 'milliliter',
 
-  // Bofrost mode
+  // bofrost*-modus
   bofrostTotalLabel: 'Totaal bofrost*',
   bofrostRemainingLabel: 'Resterend',
   bofrostCheckedLabel: 'Afgevinkt',
@@ -348,8 +350,8 @@ export default {
   bofrostAddOneMoreBtn: 'Toevoegen (+1 st)',
   bofrostOpenWebsiteBtn: 'Bekijken op bofrost*',
   bofrostUnavailableBadge: 'Online niet beschikbaar',
-  
-  // Plan Free / Pro
+
+  // Gratis / Pro-abonnement
   planFreeBadge: 'Gratis',
   planProBadge: 'Pro',
   proModalTitle: 'WeShoppy Pro-functie',
@@ -359,6 +361,7 @@ export default {
   proBenefitBofrost: 'bofrost*-catalogusmodus en totaalberekening',
   proGuestAccountHint: 'Koppel eerst een account om de Pro-status op je toestellen te gebruiken.',
 
+  // Compact toevoegpaneel (AddItemPanelV2) & scan-banner
   addNoteBtn: 'Notitie',
   multiPasteAction: 'Deze {count} artikelen apart toevoegen',
   scanToastAdded: 'Toegevoegd:',
@@ -382,12 +385,14 @@ export default {
   linkBarcodeUnknownMsg: 'Streepjescode {barcode} is online niet gevonden. Toch koppelen aan « {typedName} » in je geheugen?',
   linkBarcodeAssociateAnywayBtn: 'Toch koppelen',
 
+  // Suggesties persoonlijke catalogus & scan-voorselectie
   catalogSuggestionsHeader: 'In geheugen ({count}) — tik om te kiezen',
   catalogSavedBadge: 'Opgeslagen',
   catalogMatchedAlias: 'via « {alias} »',
   catalogSelectedHint: 'Opgeslagen • pas het aantal aan en bevestig',
   scanSelectedHint: 'Gescand • pas het aantal aan en bevestig',
 
+  // Boekdetectie (BookDetectedModal) & boekenlijsten
   bookDetectedTitle: 'Boek gedetecteerd',
   bookDetectedFallbackTitle: 'Boek',
   bookDetectedThisList: 'deze lijst',
@@ -398,7 +403,7 @@ export default {
   bookDetectedKeepInActive: 'In deze lijst bewaren',
   bookInputPlaceholder: 'Titel, auteur, ...',
 
-  // Boekdetails (BookDetailModal)
+  // Boekfiche (BookDetailModal)
   bookDetailTitle: 'Boekfiche',
   bookPagesCount: "{count} pagina's",
   bookRefreshIsbnBtn: 'Vernieuwen (ISBN)',
@@ -415,6 +420,8 @@ export default {
   bookFormatLabel: 'Formaat',
   bookFormatPlaceholder: 'Pocket, Paperback...',
   bookPriceLabel: 'Prijs (€)',
+
+  // Boekgenres (boekenlijsten)
   bookGenreRoman: 'Roman',
   bookGenreThriller: 'Misdaad / Thriller',
   bookGenreBd: 'Strips',
@@ -424,4 +431,225 @@ export default {
   bookGenreEssai: 'Non-fictie / Essay',
   bookGenrePratique: 'Koken & Vrije tijd',
   bookGenreLivre: 'Boek',
+
+  // Afdelingen (klassieke categorieën)
+  catFruitsVeg: 'Groenten & Fruit',
+  catBook: 'Boeken, Strips & Pers',
+  catDairyEggs: 'Zuivel & Eieren',
+  catMeat: 'Vlees',
+  catFish: 'Vis & Zeevruchten',
+  catDeli: 'Charcuterie',
+  catBakery: 'Bakkerij',
+  catPantry: 'Kruidenierswaren',
+  catBeverages: 'Dranken',
+  catHousehold: 'Hygiëne & Huishouden',
+  catOther: 'Overige',
+
+  // Trefwoorden voor automatische afdelingsdetectie (NL)
+  categoryWords: {
+    catFruitsVeg: [
+      'appel', 'banaan', 'peer', 'sinaasappel', 'citroen', 'aardbei', 'tomaat',
+      'wortel', 'sla', 'courgette', 'ui', 'knoflook', 'aardappel', 'paprika',
+      'komkommer', 'avocado', 'druiven', 'kiwi', 'mandarijn', 'broccoli',
+      'kool', 'champignon', 'boon', 'peterselie', 'basilicum', 'fruit',
+      'groente', 'witloof', 'prei', 'selder', 'radijs', 'spinazie',
+    ],
+    catBook: [
+      'boek', 'boeken', 'strip', 'strips', 'manga', 'roman', 'pocket',
+      'krant', 'tijdschrift', 'pers', 'sudoku', 'kruiswoord', 'schrift', 'agenda',
+    ],
+    catDairyEggs: [
+      'melk', 'boter', 'margarine', 'planta', 'kaas', 'yoghurt', 'room',
+      'ei', 'eieren', 'gruyere', 'emmental', 'mozzarella', 'camembert',
+      'pizza', 'hummus',
+    ],
+    catMeat: [
+      'kip', 'rund', 'rundvlees', 'varkensvlees', 'steak', 'gehakt', 'worst',
+      'filet', 'schnitzel', 'vlees', 'balletjes', 'stoofvlees', 'kotelet',
+      'gebraad', 'eend', 'kalkoen', 'lamsvlees', 'merguez', 'chipolata', 'brochette',
+    ],
+    catFish: [
+      'zalm', 'tonijn', 'kabeljauw', 'garnaal', 'garnalen', 'vis', 'forel',
+      'mosselen', 'scampi', 'inktvis', 'koolvis', 'tong', 'surimi',
+      'sardine', 'makreel', 'haring', 'krab', 'kreeft', 'snotolfkaviaar', 'kaviaar',
+    ],
+    catDeli: [
+      'spek', 'spekjes', 'bloedworst', 'ham', 'hesp', 'cervela', 'pate',
+      'salami', 'chorizo', 'bacon', 'americain', 'preparé', 'droge worst',
+      'charcuterie', 'mortadella', 'coppa', 'pancetta',
+    ],
+    catBakery: [
+      'brood', 'stokbrood', 'croissant', 'brioche', 'pistolet', 'sandwich',
+      'toast', 'koffiekoek', 'taart', 'cake', 'pannenkoek', 'wafel',
+    ],
+    catPantry: [
+      'pasta', 'rijst', 'bloem', 'suiker', 'zout', 'peper', 'olie', 'azijn',
+      'saus', 'ketchup', 'mayonaise', 'mosterd', 'koekjes', 'chocolade',
+      'ontbijtgranen', 'confituur', 'nutella', 'chips', 'conserven', 'linzen',
+      'erwten', 'speculoos', 'luikse siroop', 'bruine suiker', 'prince',
+    ],
+    catBeverages: [
+      'water', 'sap', 'fruitsap', 'cola', 'frisdrank', 'bier', 'wijn', 'koffie',
+      'thee', 'siroop', 'limonade', 'ice tea', 'perrier', 'spa', 'sprite',
+      'fanta', 'chocomelk',
+    ],
+    catHousehold: [
+      'zeep', 'shampoo', 'tandpasta', 'toiletpapier', 'wc-papier',
+      'keukenrol', 'wasmiddel', 'afwasmiddel', 'spons', 'vuilniszak',
+      'deodorant', 'douchegel', 'bleekwater', 'zakdoek', 'watten',
+      'wasverzachter', 'reiniger', 'allesreiniger', 'ontkalker', 'wc-gel', 'wc-blok',
+      'woolite', 'harpic', 'dettol', 'finish', 'vanish', 'ariel', 'dash', 'lenor', 'robijn',
+    ],
+    catOther: [],
+  },
+  // Trefwoorden voor generieke ingrediënten voor TheMealDB-miniaturen (NL)
+  ingredientWords: {
+    // Vlees & charcuterie
+    'Black Pudding': ['bloedworst'],
+    Sausages: ['worst', 'worsten', 'witte worst', 'chipolata', 'merguez', 'cervela'],
+    Bacon: ['spek', 'spekblokjes', 'bacon'],
+    Ham: ['hesp', 'ham'],
+    Prosciutto: ['prosciutto', 'parmaham'],
+    Chorizo: ['chorizo'],
+    Chicken: ['kip', 'kipfilet'],
+    'Chicken Breast': ['kippenborst'],
+    Turkey: ['kalkoen'],
+    Duck: ['eend'],
+    Beef: ['rundvlees', 'biefstuk', 'steak'],
+    'Minced Beef': ['gehakt', 'americain'],
+    Pork: ['varkensvlees', 'kotelet'],
+    Lamb: ['lamsvlees'],
+    Veal: ['kalfsvlees'],
+
+    // Vis & zeevruchten
+    Salmon: ['zalm'],
+    'Smoked Salmon': ['gerookte zalm'],
+    Trout: ['forel'],
+    Cod: ['kabeljauw'],
+    Tuna: ['tonijn'],
+    Mackerel: ['makreel'],
+    Sardines: ['sardienen'],
+    Haddock: ['schelvis'],
+    Prawns: ['garnalen', 'scampi'],
+    Mussels: ['mosselen'],
+    Squid: ['inktvis'],
+
+    // Groenten & fruit
+    Apples: ['appel', 'appels', 'appelen'],
+    Pears: ['peer', 'peren'],
+    Banana: ['banaan', 'bananen'],
+    Oranges: ['sinaasappel', 'sinaasappelen', 'mandarijn'],
+    Lemons: ['citroen', 'citroenen'],
+    Lime: ['limoen'],
+    Strawberries: ['aardbei', 'aardbeien'],
+    Raspberries: ['framboos', 'frambozen'],
+    Blueberries: ['blauwe bes', 'blauwe bessen'],
+    Grapes: ['druif', 'druiven'],
+    Pineapple: ['ananas'],
+    Mango: ['mango'],
+    Kiwi: ['kiwi', 'kiwis'],
+    Peach: ['perzik', 'nectarine'],
+    Apricot: ['abrikoos', 'abrikozen'],
+    Cherries: ['kers', 'kersen'],
+    Watermelon: ['watermeloen', 'meloen'],
+    Tomatoes: ['tomaat', 'tomaten'],
+    'Cherry Tomatoes': ['kerstomaat', 'kerstomaten'],
+    Potatoes: ['aardappel', 'aardappelen'],
+    'Sweet Potato': ['zoete aardappel'],
+    Onions: ['ui', 'uien'],
+    'Red Onions': ['rode ui', 'rode uien'],
+    Shallots: ['sjalot', 'sjalotten'],
+    Garlic: ['knoflook'],
+    Carrots: ['wortel', 'wortelen'],
+    Leek: ['prei'],
+    Celery: ['selder', 'selderij'],
+    Mushrooms: ['paddenstoel', 'paddenstoelen', 'champignon', 'champignons'],
+    Lettuce: ['sla', 'kropsla', 'witloof'],
+    Cucumber: ['komkommer'],
+    Zucchini: ['courgette', 'courgettes'],
+    Eggplant: ['aubergine', 'aubergines'],
+    'Red Pepper': ['paprika', 'rode paprika'],
+    'Green Pepper': ['groene paprika'],
+    'Yellow Pepper': ['gele paprika'],
+    Broccoli: ['broccoli'],
+    Cauliflower: ['bloemkool'],
+    Cabbage: ['kool', 'witte kool', 'rode kool'],
+    'Brussels Sprouts': ['spruiten', 'spruitjes'],
+    Spinach: ['spinazie'],
+    'Green Beans': ['sperziebonen', 'prinsessenbonen'],
+    Peas: ['erwten', 'doperwten'],
+    Asparagus: ['asperge', 'asperges'],
+    Avocado: ['avocado'],
+    Sweetcorn: ['mais'],
+    Ginger: ['gember'],
+    Parsley: ['peterselie'],
+    Basil: ['basilicum'],
+    Coriander: ['koriander'],
+    Mint: ['munt'],
+
+    // Zuivel & eieren
+    Milk: ['melk'],
+    Butter: ['boter', 'margarine'],
+    Eggs: ['ei', 'eieren'],
+    Cheese: ['kaas', 'gruyere', 'emmental'],
+    'Gouda Cheese': ['gouda'],
+    Parmesan: ['parmezaan'],
+    Mozzarella: ['mozzarella', 'burrata'],
+    Feta: ['feta'],
+    'Goat Cheese': ['geitenkaas'],
+    Brie: ['brie', 'camembert'],
+    'Cream Cheese': ['roomkaas', 'philadelphia'],
+    Yogurt: ['yoghurt'],
+    'Greek Yogurt': ['griekse yoghurt'],
+    'Double Cream': ['room', 'slagroom'],
+
+    // Bakkerij, gebak & zoet
+    Bread: ['brood', 'stokbrood', 'pistolet', 'brioche'],
+    Tortillas: ['wrap', 'wraps', 'tortilla', 'tortillas'],
+    Flour: ['bloem', 'meel'],
+    Sugar: ['suiker'],
+    'Brown Sugar': ['bruine suiker'],
+    Honey: ['honing'],
+    'Maple Syrup': ['stroop', 'ahornsiroop'],
+    Jam: ['confituur', 'marmelade'],
+    'Peanut Butter': ['pindakaas'],
+    Chocolate: ['chocolade', 'pralines'],
+    Biscuits: ['koekjes', 'speculoos'],
+    Oats: ['havermout', 'muesli'],
+
+    // Kruidenierswaren, conserven & sauzen
+    Rice: ['rijst'],
+    Spaghetti: ['pasta', 'spaghetti'],
+    'Penne Rigate': ['penne', 'macaroni', 'fusilli', 'farfalle'],
+    'Lasagne Sheets': ['lasagne', 'lasagnebladen'],
+    Couscous: ['couscous'],
+    Lentils: ['linzen'],
+    Chickpeas: ['kikkererwten'],
+    'Kidney Beans': ['rode bonen'],
+    Passata: ['passata', 'tomatensaus'],
+    'Tomato Puree': ['tomatenpuree'],
+    'Olive Oil': ['olijfolie', 'olie'],
+    Vinegar: ['azijn'],
+    Salt: ['zout'],
+    'Black Pepper': ['peper'],
+    Mustard: ['mosterd'],
+    Mayonnaise: ['mayonaise', 'mayo', 'andalouse', 'tartaar'],
+    Ketchup: ['ketchup'],
+    'Soy Sauce': ['sojasaus'],
+    Pesto: ['pesto'],
+    Olives: ['olijven'],
+    Almonds: ['amandelen'],
+    Walnuts: ['walnoten'],
+    Peanuts: ['pinda', 'pindas'],
+
+    // Dranken & wijnkelder
+    Water: ['water', 'spa'],
+    'Orange Juice': ['fruitsap', 'sinaasappelsap'],
+    Coffee: ['koffie'],
+    Tea: ['thee'],
+    'White Wine': ['witte wijn'],
+    'Red Wine': ['rode wijn', 'wijn'],
+    Beer: ['bier', 'jupiler', 'leffe', 'pils'],
+    'Coconut Milk': ['kokosmelk'],
+  },
 };

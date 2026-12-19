@@ -72,6 +72,7 @@ import ShareListModal from './src/components/ShareListModal';
 import NewListModal from './src/components/NewListModal';
 import AddItemPanelV2 from './src/components/AddItemPanelV2';
 import PersonalCatalogModal from './src/components/PersonalCatalogModal';
+import BarcodeLookupDebugModal from './src/components/BarcodeLookupDebugModal';
 import ProGateModal from './src/components/ProGateModal';
 
 const isDebugPreviewId = (id) =>
@@ -97,6 +98,7 @@ export default function App() {
     activeListReady,
     setActiveListId,
     items,
+    itemsLoading,
     tagsScope,
     setTagsScope,
     tagColors,
@@ -110,6 +112,7 @@ export default function App() {
   const [linkingGuestModal, setLinkingGuestModal] = useState(false);
   const [globalMenuVisible, setGlobalMenuVisible] = useState(false);
   const [catalogManagerVisible, setCatalogManagerVisible] = useState(false);
+  const [barcodeLookupDebugVisible, setBarcodeLookupDebugVisible] = useState(false);
   const [pendingNotificationListId, setPendingNotificationListId] = useState(null);
   const [scannedBanner, setScannedBanner] = useState(null);
   const [scannedProductDraft, setScannedProductDraft] = useState(null);
@@ -472,7 +475,7 @@ export default function App() {
   const handleAddDetectedBookToClub = async (book, targetClubList) => {
     if (!book || !targetClubList?.id) return;
     try {
-      const bookGenre = book.genre || 'Livre';
+      const bookGenre = book.genre || 'livre';
       await addDoc(collection(db, 'lists', targetClubList.id, 'items'), {
         name: book.name,
         productName: book.productName || null,
@@ -545,42 +548,53 @@ export default function App() {
     }
   };
 
-  const handleKeepDetectedBookInActiveList = (book) => {
-    if (!book) return;
-    const bookGenre = book.genre || 'Livre';
-    const resolvedCategory = activeIsBookList ? bookGenre : 'Livres';
-    setDetectedBook(null);
-    setScannedProductDraft({
-      id: null,
-      barcode: book.barcode,
-      name: book.name,
-      productName: book.productName || null,
-      brand: book.brand || null,
-      image: book.image || null,
-      unit: 'p',
-      genre: bookGenre,
-      category: resolvedCategory,
-      bookFormat: book.bookFormat || null,
-      packaging: book.packaging || null,
-      price: book.price ?? null,
-      priceFormatted: book.priceFormatted || null,
-      publisher: book.publisher || null,
-      pages: book.pages ?? null,
-      publishedDate: book.publishedDate || null,
-      description: book.description || null,
-      productUrl: book.productUrl || null,
-      source: book.source || 'club',
-      sourceDefaults: {
-        name: book.name,
-        brand: book.brand || null,
-        image: book.image || null,
-        category: resolvedCategory,
-        source: book.source || 'club',
-      },
-      aliases: [],
-      _fromScan: true,
-    });
-    setAddPanelOpen(true);
+  const handleKeepDetectedBookInActiveList = async (book) => {
+    if (!book || !activeListId) return;
+    try {
+      const bookGenre = book.genre || 'livre';
+      const resolvedCategory = activeIsBookList ? bookGenre : 'catBook';
+      const createdRef = await addDoc(
+        collection(db, 'lists', activeListId, 'items'),
+        {
+          name: book.name,
+          productName: book.productName || null,
+          genre: bookGenre,
+          category: resolvedCategory,
+          brand: book.brand || null,
+          image: book.image || null,
+          barcode: book.barcode || null,
+          bookFormat: book.bookFormat || null,
+          packaging: book.packaging || null,
+          price: book.price ?? null,
+          priceFormatted: book.priceFormatted || null,
+          publisher: book.publisher || null,
+          pages: book.pages ?? null,
+          publishedDate: book.publishedDate || null,
+          description: book.description || null,
+          productUrl: book.productUrl || null,
+          source: book.source || 'club',
+          quantity: 1,
+          unit: 'p',
+          pickedQuantity: 0,
+          tag: selectedTag || '',
+          note: '',
+          checked: false,
+          createdAtMs: Date.now(),
+        }
+      );
+      setDetectedBook(null);
+      showScannedBanner({
+        id: createdRef.id,
+        name: book.productName || book.name,
+        quantity: 1,
+        unit: 'p',
+      });
+    } catch {
+      Alert.alert(
+        t(language, 'networkErrorTitle'),
+        t(language, 'productReadErrorMsg')
+      );
+    }
   };
 
   const listsRef = useRef(lists);
@@ -619,6 +633,7 @@ export default function App() {
       setManageListModalVisible(false);
       setGlobalMenuVisible(false);
       setCatalogManagerVisible(false);
+      setBarcodeLookupDebugVisible(false);
       setWalletScreenVisible(false);
       setActiveListId(pendingNotificationListId);
     }
@@ -633,10 +648,23 @@ export default function App() {
     setWalletScreenVisible,
   ]);
 
-  const safeCategories = useMemo(
-    () => (Array.isArray(categories) ? categories : DEFAULT_CATEGORIES || []),
-    [categories]
-  );
+  const safeCategories = useMemo(() => {
+    const base =
+      Array.isArray(categories) && categories.length
+        ? categories
+        : DEFAULT_CATEGORIES || [];
+    const existingIds = new Set(base.map((c) => c.id));
+    const missing = (DEFAULT_CATEGORIES || []).filter(
+      (def) => !existingIds.has(def.id)
+    );
+    if (!missing.length) return base;
+
+    const othersIdx = base.findIndex(
+      (c) => c.id === 'catOther' || c.id === 'Autres'
+    );
+    if (othersIdx === -1) return [...base, ...missing];
+    return [...base.slice(0, othersIdx), ...missing, ...base.slice(othersIdx)];
+  }, [categories]);
 
   const handlePreviewDebugItem = (previewItem) => {
     const detectedCat = detectCategory(
@@ -646,7 +674,7 @@ export default function App() {
     );
     setEditingItem({
       ...previewItem,
-      category: detectedCat || 'Autres',
+      category: detectedCat || 'catOther',
     });
   };
 
@@ -817,6 +845,7 @@ export default function App() {
 
           <SectionList
             sections={sections}
+            key={activeListId}
             keyExtractor={(item) => item.id}
             renderItem={({ item }) =>
               activeIsBofrost ? (
@@ -886,19 +915,25 @@ export default function App() {
             contentContainerStyle={styles.listContent}
             stickySectionHeadersEnabled={false}
             ListEmptyComponent={
-              <View style={styles.emptyState}>
-                <Ionicons name="cart-outline" size={64} color="#CBD5E1" />
-                <Text style={styles.emptyTitle}>
-                  {tagFilter
-                    ? t(language, 'emptyFilterTitle')
-                    : t(language, 'emptyListTitle')}
-                </Text>
-                <Text style={styles.emptySub}>
-                  {tagFilter
-                    ? t(language, 'emptyFilterSub')
-                    : t(language, 'emptyListSub')}
-                </Text>
-              </View>
+              itemsLoading ? (
+                <View style={styles.emptyState}>
+                  <ActivityIndicator size="large" color={activeListColor} />
+                </View>
+              ) : (
+                <View style={styles.emptyState}>
+                  <Ionicons name="cart-outline" size={64} color="#CBD5E1" />
+                  <Text style={styles.emptyTitle}>
+                    {tagFilter
+                      ? t(language, 'emptyFilterTitle')
+                      : t(language, 'emptyListTitle')}
+                  </Text>
+                  <Text style={styles.emptySub}>
+                    {tagFilter
+                      ? t(language, 'emptyFilterSub')
+                      : t(language, 'emptyListSub')}
+                  </Text>
+                </View>
+              )
             }
           />
 
@@ -1047,6 +1082,7 @@ export default function App() {
             onOpenWallet={() => setWalletScreenVisible(true)}
             onOpenTagsManager={() => setTagsManagerVisible(true)}
             onOpenPersonalCatalog={handleOpenPersonalCatalog}
+            onOpenBarcodeLookupDebug={() => setBarcodeLookupDebugVisible(true)}
             onChangeLanguage={async (code) => {
               setLanguage(code);
               await updateUserDoc(user?.uid, { language: code });
@@ -1081,6 +1117,13 @@ export default function App() {
               catalogScanCallbackRef.current = cb;
               handleOpenScanner('product');
             }}
+          />
+
+          <BarcodeLookupDebugModal
+            visible={barcodeLookupDebugVisible}
+            onClose={() => setBarcodeLookupDebugVisible(false)}
+            language={language}
+            extraEntries={catalogEntries}
           />
 
           {activeIsBofrost && !isDebugPreviewId(editingItem?.id) ? (

@@ -14,12 +14,12 @@ import {
   getDocs,
 } from 'firebase/firestore';
 import { auth, db } from '../../firebaseConfig';
-import {
-  CATEGORIES_SCHEMA_VERSION,
-  DEFAULT_CATEGORIES,
-} from '../constants/categories';
+import { DEFAULT_CATEGORIES } from '../constants/categories';
 import { getUnitConfig, roundQuantity } from '../constants/units';
 import { detectDeviceLanguage } from '../i18n/translations';
+
+const MAX_PERSISTENT_LISTENERS = 6;
+const ITEMS_LOAD_FALLBACK_MS = 5000;
 
 const sortListsByOrder = (rawLists, orderIds) => {
   if (!Array.isArray(rawLists)) return [];
@@ -35,7 +35,6 @@ const sortListsByOrder = (rawLists, orderIds) => {
 export default function useFirestoreSync() {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
   const [language, setLanguage] = useState(() => detectDeviceLanguage());
   const [canDebug, setCanDebug] = useState(false);
   const [debugMode, setDebugMode] = useState(false);
@@ -47,7 +46,7 @@ export default function useFirestoreSync() {
   const [activeListId, setActiveListIdState] = useState(null);
   const [activeListReady, setActiveListReady] = useState(false);
   const [lastActiveListId, setLastActiveListId] = useState(null);
-  const [items, setItems] = useState([]);
+  const [itemsByList, setItemsByList] = useState({});
 
   const [tagsScope, setTagsScope] = useState('global');
   const [tagColors, setTagColors] = useState({});
@@ -56,21 +55,59 @@ export default function useFirestoreSync() {
   const [listOrder, setListOrder] = useState([]);
 
   const userPickedListRef = useRef(false);
+  const itemsCacheRef = useRef({});
+  const itemListenersRef = useRef(new Map());
+
+  const clearAllItemListeners = useCallback((clearCache = false) => {
+    itemListenersRef.current.forEach((unsub) => {
+      try {
+        unsub();
+      } catch {}
+    });
+    itemListenersRef.current.clear();
+    if (clearCache) {
+      itemsCacheRef.current = {};
+    }
+  }, []);
 
   const orderedLists = useMemo(
     () => sortListsByOrder(lists, listOrder),
     [lists, listOrder]
   );
 
+  // Dérivés en synchrone : activeListId, items et itemsLoading changent dans la même frame
+  const hasItemsForActiveList = Boolean(
+    activeListId &&
+      Object.prototype.hasOwnProperty.call(itemsByList, activeListId)
+  );
+
+  const items = useMemo(
+    () => (activeListId ? itemsByList[activeListId] || [] : []),
+    [itemsByList, activeListId]
+  );
+
+  const itemsLoading = Boolean(
+    activeListReady && activeListId && !hasItemsForActiveList
+  );
+
+  // Nettoyage global au démontage
+  useEffect(() => {
+    return () => {
+      clearAllItemListeners(true);
+    };
+  }, [clearAllItemListeners]);
+
   // 1. Auth + migration legacy members -> memberUids
   useEffect(() => {
     return onAuthStateChanged(auth, async (currentUser) => {
+      clearAllItemListeners(true);
       userPickedListRef.current = false;
       setListsLoaded(false);
       setUserDocLoaded(false);
       setActiveListReady(false);
       setLastActiveListId(null);
       setActiveListIdState(null);
+      setItemsByList({});
       setRememberLastList(true);
       setUser(currentUser);
       setAuthLoading(false);
@@ -105,38 +142,9 @@ export default function useFirestoreSync() {
         } catch (err) {}
       }
     });
-  }, []);
+  }, [clearAllItemListeners]);
 
-  // 2. Categories config
-  useEffect(() => {
-    if (!user) return;
-    const configRef = doc(db, 'config', 'categories');
-    return onSnapshot(
-      configRef,
-      async (docSnap) => {
-        const data = docSnap.data();
-        if (
-          docSnap.exists() &&
-          Array.isArray(data?.list) &&
-          (data?.version || 1) >= CATEGORIES_SCHEMA_VERSION
-        ) {
-          setCategories(data.list);
-        } else {
-          try {
-            await setDoc(configRef, {
-              version: CATEGORIES_SCHEMA_VERSION,
-              list: DEFAULT_CATEGORIES,
-              updatedAt: serverTimestamp(),
-            });
-            setCategories(DEFAULT_CATEGORIES);
-          } catch (err) {}
-        }
-      },
-      () => {}
-    );
-  }, [user]);
-
-  // 3. User profile & preferences
+  // 2. User profile & preferences
   useEffect(() => {
     if (!user?.uid) return;
     return onSnapshot(
@@ -182,7 +190,7 @@ export default function useFirestoreSync() {
     );
   }, [user]);
 
-  // 4. User lists
+  // 3. User lists
   useEffect(() => {
     if (!user?.uid) {
       setLists([]);
@@ -216,6 +224,35 @@ export default function useFirestoreSync() {
           return;
         }
 
+        // Purge les listeners et le cache des listes supprimées ou quittées
+        const validIds = new Set(userLists.map((l) => l.id));
+        const removedIds = [];
+
+        itemListenersRef.current.forEach((unsub, listId) => {
+          if (!validIds.has(listId)) {
+            try {
+              unsub();
+            } catch {}
+            itemListenersRef.current.delete(listId);
+            delete itemsCacheRef.current[listId];
+            removedIds.push(listId);
+          }
+        });
+
+        if (removedIds.length > 0) {
+          setItemsByList((prev) => {
+            let changed = false;
+            const next = { ...prev };
+            removedIds.forEach((id) => {
+              if (Object.prototype.hasOwnProperty.call(next, id)) {
+                delete next[id];
+                changed = true;
+              }
+            });
+            return changed ? next : prev;
+          });
+        }
+
         setLists(userLists);
         setListsLoaded(true);
       },
@@ -225,7 +262,7 @@ export default function useFirestoreSync() {
     );
   }, [user]);
 
-  // 5. Résolution silencieuse de la liste active avant affichage/chargement des items
+  // 4. Résolution silencieuse de la liste active avant affichage/chargement des items
   useEffect(() => {
     if (!user?.uid || !userDocLoaded || !listsLoaded) return;
 
@@ -305,16 +342,58 @@ export default function useFirestoreSync() {
     [user?.uid, activeListId]
   );
 
-  // 6. Active list items (uniquement une fois activeListReady et activeListId prêts)
+  // 5. Listeners persistants (plafond LRU) + fallback automatique sur le cache en cas de blocage
   useEffect(() => {
-    if (!activeListReady || !activeListId) {
-      setItems([]);
+    if (!activeListReady || !activeListId) return;
+
+    const listId = activeListId;
+    const hasCached = Object.prototype.hasOwnProperty.call(
+      itemsCacheRef.current,
+      listId
+    );
+
+    // Si le listener persistant existe déjà, on le passe en "plus récent" (LRU)
+    if (itemListenersRef.current.has(listId)) {
+      const existingUnsub = itemListenersRef.current.get(listId);
+      itemListenersRef.current.delete(listId);
+      itemListenersRef.current.set(listId, existingUnsub);
       return;
     }
 
-    return onSnapshot(
-      collection(db, 'lists', activeListId, 'items'),
+    // Plafond LRU : ferme le listener le plus ancien (en gardant son cache mémoire)
+    if (itemListenersRef.current.size >= MAX_PERSISTENT_LISTENERS) {
+      for (const [oldestId, oldestUnsub] of itemListenersRef.current.entries()) {
+        if (oldestId !== listId) {
+          try {
+            oldestUnsub();
+          } catch {}
+          itemListenersRef.current.delete(oldestId);
+          break;
+        }
+      }
+    }
+
+    // Timeout de sécurité si Firestore met trop longtemps à répondre sur une 1re ouverture
+    let fallbackTimer = null;
+    if (!hasCached) {
+      fallbackTimer = setTimeout(() => {
+        setItemsByList((prev) =>
+          Object.prototype.hasOwnProperty.call(prev, listId)
+            ? prev
+            : { ...prev, [listId]: itemsCacheRef.current[listId] || [] }
+        );
+      }, ITEMS_LOAD_FALLBACK_MS);
+    }
+
+    const unsub = onSnapshot(
+      collection(db, 'lists', listId, 'items'),
       (snapshot) => {
+        console.log(`[Firestore] snapshot ${listId} (${snapshot.size} items)`);
+        if (fallbackTimer) {
+          clearTimeout(fallbackTimer);
+          fallbackTimer = null;
+        }
+
         const loadedItems = snapshot.docs
           .map((d) => {
             const data = d.data();
@@ -327,23 +406,52 @@ export default function useFirestoreSync() {
               pickedQuantity: roundQuantity(
                 data.pickedQuantity ?? (data.checked ? qty : 0)
               ),
-              category: 'Autres',
+              category: 'catOther',
               tag: '',
               note: '',
               ...data,
             };
           })
           .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
-        setItems(loadedItems);
+
+        itemsCacheRef.current[listId] = loadedItems;
+        setItemsByList((prev) => ({ ...prev, [listId]: loadedItems }));
       },
-      () => {}
+      () => {
+        // Fallback sur le cache simple si le listener bloque (quota, réseau, permission)
+        if (fallbackTimer) {
+          clearTimeout(fallbackTimer);
+          fallbackTimer = null;
+        }
+
+        const currentUnsub = itemListenersRef.current.get(listId);
+        if (currentUnsub) {
+          try {
+            currentUnsub();
+          } catch {}
+          itemListenersRef.current.delete(listId);
+        }
+
+        setItemsByList((prev) => ({
+          ...prev,
+          [listId]: itemsCacheRef.current[listId] || prev[listId] || [],
+        }));
+      }
     );
+
+    itemListenersRef.current.set(listId, unsub);
+
+    return () => {
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer);
+      }
+    };
   }, [activeListReady, activeListId]);
 
   return {
     user,
     authLoading,
-    categories,
+    categories: DEFAULT_CATEGORIES,
     language,
     setLanguage,
     canDebug,
@@ -357,6 +465,7 @@ export default function useFirestoreSync() {
     activeListReady,
     setActiveListId: selectActiveList,
     items,
+    itemsLoading,
     tagsScope,
     setTagsScope,
     tagColors,

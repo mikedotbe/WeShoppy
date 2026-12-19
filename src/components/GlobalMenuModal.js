@@ -5,6 +5,7 @@ import {
   View,
   TouchableOpacity,
   Modal,
+  ScrollView,
   Alert,
   ActivityIndicator,
 } from 'react-native';
@@ -30,6 +31,7 @@ export default function GlobalMenuModal({
   onOpenTagsManager,
   onOpenPeopleManager,
   onOpenPersonalCatalog,
+  onOpenBarcodeLookupDebug,
   onChangeLanguage,
   onToggleRememberLastList,
   onToggleDebugMode,
@@ -176,7 +178,6 @@ export default function GlobalMenuModal({
         'X-Requested-With': 'XMLHttpRequest',
       };
 
-      // Étape 1 : EAN -> PID via SearchServices-GetSuggestions
       const suggestUrl = `https://www.carrefour.be/on/demandware.store/Sites-carrefour-be-Site/${sfccLocale}/SearchServices-GetSuggestions?q=${encodeURIComponent(
         testEan
       )}`;
@@ -208,7 +209,6 @@ export default function GlobalMenuModal({
 
       const pid = pidMatch[1];
 
-      // Étape 2 : PID -> Fiche produit JSON via Product-ShowQuickView
       const qvUrl = `https://www.carrefour.be/on/demandware.store/Sites-carrefour-be-Site/${sfccLocale}/Product-ShowQuickView?pid=${encodeURIComponent(
         pid
       )}`;
@@ -442,6 +442,13 @@ export default function GlobalMenuModal({
     }
   };
 
+  const handleOpenBarcodeDebug = () => {
+    onClose();
+    if (onOpenBarcodeLookupDebug) {
+      onOpenBarcodeLookupDebug();
+    }
+  };
+
   const catalogTitle =
     language === 'nl'
       ? 'Mijn aangepaste producten'
@@ -497,23 +504,48 @@ export default function GlobalMenuModal({
       animationType="fade"
       onRequestClose={onClose}
     >
-      <TouchableOpacity
-        style={styles.menuBackdrop}
-        activeOpacity={1}
-        onPress={onClose}
-      >
+      <View style={styles.menuBackdrop}>
+        <TouchableOpacity
+          style={StyleSheet.absoluteFill}
+          activeOpacity={1}
+          onPress={onClose}
+        />
+
         <View style={styles.globalMenuCard}>
           <View style={styles.globalMenuHeader}>
             <View style={styles.globalMenuHeaderTop}>
-              <Text style={styles.globalMenuTitle}>{t(language, 'menuTitle')}</Text>
-              {isPro ? (
-                <ProBadge label={proBadgeLabel} />
-              ) : (
-                <View style={styles.freePlanBadge}>
-                  <Text style={styles.freePlanBadgeText}>{freeBadgeLabel}</Text>
-                </View>
-              )}
+              <Text style={styles.globalMenuTitle} numberOfLines={1}>
+                {t(language, 'menuTitle')}
+              </Text>
+
+              <View style={styles.headerRightGroup}>
+                {canDebug && onToggleDebugMode && (
+                  <TouchableOpacity
+                    style={[
+                      styles.headerBugBtn,
+                      debugMode && styles.headerBugBtnActive,
+                    ]}
+                    onPress={onToggleDebugMode}
+                    accessibilityLabel={t(language, 'debugModeTitle')}
+                  >
+                    <Ionicons
+                      name="bug"
+                      size={16}
+                      color={debugMode ? '#B45309' : '#64748B'}
+                    />
+                  </TouchableOpacity>
+                )}
+
+                {isPro ? (
+                  <ProBadge label={proBadgeLabel} />
+                ) : (
+                  <View style={styles.freePlanBadge}>
+                    <Text style={styles.freePlanBadgeText}>{freeBadgeLabel}</Text>
+                  </View>
+                )}
+              </View>
             </View>
+
             <Text style={styles.globalMenuEmail} numberOfLines={1}>
               {user?.isAnonymous ? t(language, 'guestModeStatus') : user?.email}
             </Text>
@@ -524,75 +556,76 @@ export default function GlobalMenuModal({
             )}
           </View>
 
-          {canDebug && (
-            <>
-              <TouchableOpacity
-                style={styles.globalMenuItem}
-                onPress={onToggleDebugMode}
-              >
-                <View
-                  style={[
-                    styles.menuIconCircle,
-                    { backgroundColor: debugMode ? '#FEF3C7' : '#F1F5F9' },
-                  ]}
-                >
-                  <Ionicons
-                    name="bug-outline"
-                    size={20}
-                    color={debugMode ? '#D97706' : '#64748B'}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.globalMenuItemTitle}>
-                    {t(language, 'debugModeTitle')}
-                  </Text>
-                  <Text style={styles.globalMenuItemSub}>
-                    {debugMode
-                      ? t(language, 'debugModeOn')
-                      : t(language, 'debugModeOff')}
-                  </Text>
-                </View>
-                <Ionicons
-                  name={debugMode ? 'checkmark-circle' : 'ellipse-outline'}
-                  size={20}
-                  color={debugMode ? '#10B981' : '#CBD5E1'}
-                />
-              </TouchableOpacity>
-
-              {debugMode && onChangeDebugProOverride && (
-                <View style={styles.debugPlanWrapper}>
-                  <View style={styles.debugPlanRow}>
-                    {[
-                      { label: 'Auto', value: null },
-                      { label: 'Free', value: false },
-                      { label: 'Pro', value: true },
-                    ].map((opt) => {
-                      const active = debugProOverride === opt.value;
-                      return (
-                        <TouchableOpacity
-                          key={opt.label}
-                          style={[
-                            styles.debugPlanBtn,
-                            active && styles.debugPlanBtnActive,
-                          ]}
-                          onPress={() => onChangeDebugProOverride(opt.value)}
-                        >
-                          <Text
+          <ScrollView
+            style={styles.menuScroll}
+            contentContainerStyle={styles.menuScrollContent}
+            showsVerticalScrollIndicator={true}
+            keyboardShouldPersistTaps="handled"
+          >
+            {canDebug && debugMode && (
+              <>
+                {onChangeDebugProOverride && (
+                  <View style={styles.debugPlanWrapper}>
+                    <View style={styles.debugPlanRow}>
+                      {[
+                        { label: 'Auto', value: null },
+                        { label: 'Free', value: false },
+                        { label: 'Pro', value: true },
+                      ].map((opt) => {
+                        const active = debugProOverride === opt.value;
+                        return (
+                          <TouchableOpacity
+                            key={opt.label}
                             style={[
-                              styles.debugPlanBtnText,
-                              active && styles.debugPlanBtnTextActive,
+                              styles.debugPlanBtn,
+                              active && styles.debugPlanBtnActive,
                             ]}
+                            onPress={() => onChangeDebugProOverride(opt.value)}
                           >
-                            {opt.label}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
+                            <Text
+                              style={[
+                                styles.debugPlanBtnText,
+                                active && styles.debugPlanBtnTextActive,
+                              ]}
+                            >
+                              {opt.label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
                   </View>
-                </View>
-              )}
+                )}
 
-              {debugMode && (
+                {onOpenBarcodeLookupDebug && (
+                  <TouchableOpacity
+                    style={styles.globalMenuItem}
+                    onPress={handleOpenBarcodeDebug}
+                  >
+                    <View
+                      style={[
+                        styles.menuIconCircle,
+                        { backgroundColor: '#CCFBF1' },
+                      ]}
+                    >
+                      <Ionicons
+                        name="barcode-outline"
+                        size={20}
+                        color="#0F766E"
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.globalMenuItemTitle}>
+                        Test Lookup Codes-Barres
+                      </Text>
+                      <Text style={styles.globalMenuItemSub}>
+                        CAG · CBE · DEL · Pipeline
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                  </TouchableOpacity>
+                )}
+
                 <View style={styles.debugPlanWrapper}>
                   <TouchableOpacity
                     style={styles.delhaizeTestBtn}
@@ -645,203 +678,221 @@ export default function GlobalMenuModal({
                     </Text>
                   </TouchableOpacity>
                 </View>
-              )}
 
-              <View style={styles.menuDivider} />
-            </>
-          )}
+                <View style={styles.menuDivider} />
+              </>
+            )}
 
-          {(user?.isAnonymous || (canDebug && debugMode)) && (
-            <>
-              <TouchableOpacity
-                style={styles.globalMenuItem}
-                onPress={() => {
-                  onClose();
-                  onOpenLinkingGuest();
-                }}
-              >
-                <View style={[styles.menuIconCircle, { backgroundColor: '#DCFCE7' }]}>
-                  <Ionicons name="shield-checkmark-outline" size={20} color="#16A34A" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.globalMenuItemTitle, { color: '#16A34A' }]}>
-                    {user?.isAnonymous
-                      ? t(language, 'saveAccountTitle')
-                      : 'Lier un mot de passe (Debug)'}
-                  </Text>
-                  <Text style={styles.globalMenuItemSub}>
-                    {user?.isAnonymous
-                      ? t(language, 'saveAccountSub')
-                      : `Ajouter une connexion email à ${user?.email || ''}`}
-                  </Text>
-                </View>
-              </TouchableOpacity>
-              <View style={styles.menuDivider} />
-            </>
-          )}
+            {(user?.isAnonymous || (canDebug && debugMode)) && (
+              <>
+                <TouchableOpacity
+                  style={styles.globalMenuItem}
+                  onPress={() => {
+                    onClose();
+                    onOpenLinkingGuest();
+                  }}
+                >
+                  <View
+                    style={[styles.menuIconCircle, { backgroundColor: '#DCFCE7' }]}
+                  >
+                    <Ionicons
+                      name="shield-checkmark-outline"
+                      size={20}
+                      color="#16A34A"
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={[styles.globalMenuItemTitle, { color: '#16A34A' }]}
+                    >
+                      {user?.isAnonymous
+                        ? t(language, 'saveAccountTitle')
+                        : 'Lier un mot de passe (Debug)'}
+                    </Text>
+                    <Text style={styles.globalMenuItemSub}>
+                      {user?.isAnonymous
+                        ? t(language, 'saveAccountSub')
+                        : `Ajouter une connexion email à ${user?.email || ''}`}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+                <View style={styles.menuDivider} />
+              </>
+            )}
 
-          <TouchableOpacity
-            style={styles.globalMenuItem}
-            onPress={() => {
-              onClose();
-              onOpenWallet();
-            }}
-          >
-            <View style={[styles.menuIconCircle, { backgroundColor: '#ECFDF5' }]}>
-              <Ionicons name="wallet-outline" size={20} color="#059669" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.globalMenuItemTitle}>
-                {t(language, 'walletTitle')}
-              </Text>
-              <Text style={styles.globalMenuItemSub}>
-                {totalSavedCardsCount} {t(language, 'walletSub')}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.globalMenuItem}
-            onPress={handleOpenTags}
-          >
-            <View style={[styles.menuIconCircle, { backgroundColor: '#EEF2FF' }]}>
-              <Ionicons name="pricetag-outline" size={20} color="#4338CA" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.globalMenuItemTitle}>
-                {t(language, 'tagsTitle')}
-              </Text>
-              <Text style={styles.globalMenuItemSub}>
-                {t(language, 'tagsSub')}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
-          </TouchableOpacity>
-
-          {onOpenPersonalCatalog && (
             <TouchableOpacity
               style={styles.globalMenuItem}
-              onPress={handleOpenCatalog}
+              onPress={() => {
+                onClose();
+                onOpenWallet();
+              }}
             >
-              <View style={[styles.menuIconCircle, { backgroundColor: '#F0FDFA' }]}>
-                <Ionicons name="albums-outline" size={20} color="#0F766E" />
+              <View
+                style={[styles.menuIconCircle, { backgroundColor: '#ECFDF5' }]}
+              >
+                <Ionicons name="wallet-outline" size={20} color="#059669" />
               </View>
               <View style={{ flex: 1 }}>
-                <View style={styles.menuTitleWithBadge}>
-                  <Text style={styles.globalMenuItemTitle} numberOfLines={1}>
-                    {catalogTitle}
-                  </Text>
-                  {!isPro && <ProBadge label={proBadgeLabel} />}
-                </View>
-                <Text style={styles.globalMenuItemSub} numberOfLines={1}>
-                  {catalogSub}
+                <Text style={styles.globalMenuItemTitle}>
+                  {t(language, 'walletTitle')}
+                </Text>
+                <Text style={styles.globalMenuItemSub}>
+                  {totalSavedCardsCount} {t(language, 'walletSub')}
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
             </TouchableOpacity>
-          )}
 
-          {onToggleRememberLastList && (
             <TouchableOpacity
               style={styles.globalMenuItem}
-              onPress={onToggleRememberLastList}
+              onPress={handleOpenTags}
             >
               <View
-                style={[
-                  styles.menuIconCircle,
-                  { backgroundColor: rememberLastList ? '#E0F2FE' : '#F1F5F9' },
-                ]}
+                style={[styles.menuIconCircle, { backgroundColor: '#EEF2FF' }]}
               >
-                <Ionicons
-                  name="bookmark-outline"
-                  size={20}
-                  color={rememberLastList ? '#0284C7' : '#64748B'}
-                />
+                <Ionicons name="pricetag-outline" size={20} color="#4338CA" />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.globalMenuItemTitle}>{rememberLabel}</Text>
-                <Text style={styles.globalMenuItemSub}>{rememberSub}</Text>
+                <Text style={styles.globalMenuItemTitle}>
+                  {t(language, 'tagsTitle')}
+                </Text>
+                <Text style={styles.globalMenuItemSub}>
+                  {t(language, 'tagsSub')}
+                </Text>
               </View>
-              <Ionicons
-                name={rememberLastList ? 'checkmark-circle' : 'ellipse-outline'}
-                size={20}
-                color={rememberLastList ? '#10B981' : '#CBD5E1'}
-              />
+              <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
             </TouchableOpacity>
-          )}
 
-          <View style={styles.menuDivider} />
-
-          <View style={styles.languageMenuBox}>
-            <Text style={styles.languageMenuLabel}>
-              {t(language, 'languageLabel')}
-            </Text>
-            <View style={styles.languageChipsRow}>
-              {SUPPORTED_LANGUAGES.map((item) => {
-                const isActive = language === item.code;
-                return (
-                  <TouchableOpacity
-                    key={item.code}
-                    style={[
-                      styles.langChip,
-                      isActive && styles.langChipActive,
-                    ]}
-                    onPress={() => onChangeLanguage(item.code)}
-                  >
-                    <Text
-                      style={[
-                        styles.langChipText,
-                        isActive && styles.langChipTextActive,
-                      ]}
-                    >
-                      {item.code.toUpperCase()}
+            {onOpenPersonalCatalog && (
+              <TouchableOpacity
+                style={styles.globalMenuItem}
+                onPress={handleOpenCatalog}
+              >
+                <View
+                  style={[styles.menuIconCircle, { backgroundColor: '#F0FDFA' }]}
+                >
+                  <Ionicons name="albums-outline" size={20} color="#0F766E" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View style={styles.menuTitleWithBadge}>
+                    <Text style={styles.globalMenuItemTitle} numberOfLines={1}>
+                      {catalogTitle}
                     </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
+                    {!isPro && <ProBadge label={proBadgeLabel} />}
+                  </View>
+                  <Text style={styles.globalMenuItemSub} numberOfLines={1}>
+                    {catalogSub}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+              </TouchableOpacity>
+            )}
 
-          <View style={styles.menuDivider} />
-
-          <TouchableOpacity
-            style={styles.globalMenuItem}
-            onPress={() => {
-              onClose();
-              if (user?.isAnonymous) {
-                Alert.alert(
-                  t(language, 'guestLogoutWarningTitle'),
-                  t(language, 'guestLogoutWarningMsg'),
-                  [
-                    { text: t(language, 'cancel'), style: 'cancel' },
+            {onToggleRememberLastList && (
+              <TouchableOpacity
+                style={styles.globalMenuItem}
+                onPress={onToggleRememberLastList}
+              >
+                <View
+                  style={[
+                    styles.menuIconCircle,
                     {
-                      text: t(language, 'saveAccountTitle'),
-                      onPress: onOpenLinkingGuest,
+                      backgroundColor: rememberLastList ? '#E0F2FE' : '#F1F5F9',
                     },
-                    {
-                      text: t(language, 'leaveAnywayBtn'),
-                      style: 'destructive',
-                      onPress: onLogout,
-                    },
-                  ]
-                );
-              } else {
-                onLogout();
-              }
-            }}
-          >
-            <View style={[styles.menuIconCircle, { backgroundColor: '#FEE2E2' }]}>
-              <Ionicons name="log-out-outline" size={20} color="#DC2626" />
-            </View>
-            <Text style={[styles.globalMenuItemTitle, { color: '#DC2626' }]}>
-              {t(language, 'logout')}
-            </Text>
-          </TouchableOpacity>
+                  ]}
+                >
+                  <Ionicons
+                    name="bookmark-outline"
+                    size={20}
+                    color={rememberLastList ? '#0284C7' : '#64748B'}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.globalMenuItemTitle}>{rememberLabel}</Text>
+                  <Text style={styles.globalMenuItemSub}>{rememberSub}</Text>
+                </View>
+                <Ionicons
+                  name={rememberLastList ? 'checkmark-circle' : 'ellipse-outline'}
+                  size={20}
+                  color={rememberLastList ? '#10B981' : '#CBD5E1'}
+                />
+              </TouchableOpacity>
+            )}
 
-          <Text style={styles.versionFooterText}>WeShoppy v{appVersion}</Text>
+            <View style={styles.menuDivider} />
+
+            <View style={styles.languageMenuBox}>
+              <Text style={styles.languageMenuLabel}>
+                {t(language, 'languageLabel')}
+              </Text>
+              <View style={styles.languageChipsRow}>
+                {SUPPORTED_LANGUAGES.map((item) => {
+                  const isActive = language === item.code;
+                  return (
+                    <TouchableOpacity
+                      key={item.code}
+                      style={[
+                        styles.langChip,
+                        isActive && styles.langChipActive,
+                      ]}
+                      onPress={() => onChangeLanguage(item.code)}
+                    >
+                      <Text
+                        style={[
+                          styles.langChipText,
+                          isActive && styles.langChipTextActive,
+                        ]}
+                      >
+                        {item.code.toUpperCase()}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={styles.menuDivider} />
+
+            <TouchableOpacity
+              style={styles.globalMenuItem}
+              onPress={() => {
+                onClose();
+                if (user?.isAnonymous) {
+                  Alert.alert(
+                    t(language, 'guestLogoutWarningTitle'),
+                    t(language, 'guestLogoutWarningMsg'),
+                    [
+                      { text: t(language, 'cancel'), style: 'cancel' },
+                      {
+                        text: t(language, 'saveAccountTitle'),
+                        onPress: onOpenLinkingGuest,
+                      },
+                      {
+                        text: t(language, 'leaveAnywayBtn'),
+                        style: 'destructive',
+                        onPress: onLogout,
+                      },
+                    ]
+                  );
+                } else {
+                  onLogout();
+                }
+              }}
+            >
+              <View
+                style={[styles.menuIconCircle, { backgroundColor: '#FEE2E2' }]}
+              >
+                <Ionicons name="log-out-outline" size={20} color="#DC2626" />
+              </View>
+              <Text style={[styles.globalMenuItemTitle, { color: '#DC2626' }]}>
+                {t(language, 'logout')}
+              </Text>
+            </TouchableOpacity>
+
+            <Text style={styles.versionFooterText}>WeShoppy v{appVersion}</Text>
+          </ScrollView>
         </View>
-      </TouchableOpacity>
+      </View>
     </Modal>
   );
 }
@@ -850,28 +901,36 @@ const styles = StyleSheet.create({
   menuBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.55)',
-    justifyContent: 'flex-start',
-    alignItems: 'flex-end',
-    paddingTop: 64,
-    paddingRight: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
   },
   globalMenuCard: {
-    width: 285,
+    width: '92%',
+    maxWidth: 420,
+    maxHeight: '86%',
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    paddingVertical: 10,
+    borderRadius: 20,
+    overflow: 'hidden',
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.2,
-    shadowRadius: 16,
-    elevation: 10,
+    shadowOpacity: 0.22,
+    shadowRadius: 18,
+    elevation: 12,
+  },
+  menuScroll: {
+    flexGrow: 0,
+  },
+  menuScrollContent: {
+    paddingVertical: 8,
+    paddingBottom: 14,
   },
   globalMenuHeader: {
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: '#F1F5F9',
-    marginBottom: 4,
+    backgroundColor: '#FFFFFF',
   },
   globalMenuHeaderTop: {
     flexDirection: 'row',
@@ -879,8 +938,28 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
+  headerRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerBugBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  headerBugBtnActive: {
+    backgroundColor: '#FDE68A',
+    borderColor: '#F59E0B',
+  },
   globalMenuTitle: {
-    fontSize: 15,
+    flex: 1,
+    fontSize: 16,
     fontWeight: 'bold',
     color: '#0F172A',
   },
@@ -900,13 +979,13 @@ const styles = StyleSheet.create({
   globalMenuEmail: {
     fontSize: 12,
     color: '#64748B',
-    marginTop: 2,
+    marginTop: 3,
   },
   debugOverrideCaption: {
     fontSize: 11,
     fontWeight: '700',
     color: '#4338CA',
-    marginTop: 2,
+    marginTop: 3,
   },
   globalMenuItem: {
     flexDirection: 'row',
@@ -977,7 +1056,7 @@ const styles = StyleSheet.create({
   },
   debugPlanWrapper: {
     paddingHorizontal: 16,
-    paddingBottom: 6,
+    paddingVertical: 6,
   },
   debugPlanRow: {
     flexDirection: 'row',
@@ -988,7 +1067,7 @@ const styles = StyleSheet.create({
   },
   debugPlanBtn: {
     flex: 1,
-    paddingVertical: 5,
+    paddingVertical: 6,
     borderRadius: 8,
     alignItems: 'center',
   },
@@ -1012,9 +1091,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#C7D2FE',
     borderRadius: 10,
-    paddingVertical: 8,
+    paddingVertical: 9,
     paddingHorizontal: 10,
-    marginTop: 2,
   },
   delhaizeTestBtnText: {
     fontSize: 12,
@@ -1030,7 +1108,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#BFDBFE',
     borderRadius: 10,
-    paddingVertical: 8,
+    paddingVertical: 9,
     paddingHorizontal: 10,
     marginTop: 6,
   },
@@ -1048,7 +1126,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#BAE6FD',
     borderRadius: 10,
-    paddingVertical: 8,
+    paddingVertical: 9,
     paddingHorizontal: 10,
     marginTop: 6,
   },
@@ -1061,7 +1139,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 11,
     color: '#94A3B8',
-    paddingTop: 6,
+    paddingTop: 8,
     paddingBottom: 2,
   },
 });

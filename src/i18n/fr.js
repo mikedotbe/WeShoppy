@@ -1,5 +1,5 @@
 export default {
-  // Navigation & main screen
+  // Navigation & écran principal
   remaining: 'restant(s)',
   picked: 'pris',
   me: 'Moi',
@@ -23,13 +23,13 @@ export default {
   share: 'Partager',
   newList: 'Liste',
 
-  // Empty states
+  // États vides
   emptyListTitle: 'Cette liste est vide',
   emptyFilterTitle: 'Aucun article pour ce filtre',
   emptyListSub: 'Appuie sur « + Ajouter » en bas à droite pour remplir ta liste !',
   emptyFilterSub: 'Appuie à nouveau sur le bouton de filtre pour tout réafficher.',
 
-  // Global menu & settings
+  // Menu global & paramètres
   menuTitle: 'Menu WeShoppy',
   guestModeStatus: 'Mode Invité (non sauvegardé)',
   saveAccountTitle: 'Sauvegarder mon compte',
@@ -44,7 +44,7 @@ export default {
   debugModeOff: 'Désactivé',
   logout: 'Se déconnecter',
 
-  // Authentication & Guest linking
+  // Authentification & liaison de compte invité
   authLinkTitle: 'Sauvegarder mon compte',
   authLinkSubtitle: 'Lie ton compte invité à Google, Apple ou un email pour ne jamais perdre tes listes',
   authRegisterSubtitle: 'Crée ton compte pour synchroniser tes listes',
@@ -59,6 +59,8 @@ export default {
   alreadyHaveAccount: 'Déjà un compte ? Se connecter',
   noAccountYet: 'Pas encore de compte ? Créer un compte',
   continueAsGuest: 'Continuer en mode invité',
+
+  // Boutons génériques & actions communes
   cancel: 'Annuler',
   save: 'Enregistrer',
   confirm: 'Valider',
@@ -72,7 +74,7 @@ export default {
   savedBadge: 'Enregistrée',
   ok: 'OK',
 
-  // Auth alerts & errors
+  // Alertes & erreurs d'authentification
   requiredFieldsTitle: 'Champs requis',
   requiredFieldsMsg: 'Entre ton adresse email et un mot de passe.',
   accountSavedTitle: 'Compte sauvegardé !',
@@ -97,7 +99,7 @@ export default {
   guestLogoutWarningMsg: 'Tu utilises un compte invité non sauvegardé. Si tu te déconnectes sans le lier à un compte, tes listes seront perdues.',
   leaveAnywayBtn: 'Quitter quand même',
 
-  // Lists & Sharing modals
+  // Gestion des listes & partage
   manageListTitle: 'Gérer la liste',
   listNamePlaceholder: 'Nom de la liste',
   listTagsLabel: 'Tags de la liste',
@@ -134,7 +136,7 @@ export default {
   leaveListConfirm: 'Ne plus accéder à la liste « {name} » ?',
   removeMemberErrorMsg: 'Impossible de retirer ce membre.',
 
-  // EditItemModal
+  // Édition d'article (EditItemModal)
   editItemTitle: "Modifier l'article",
   barcodeBadge: 'Code-barres : {barcode}',
   manualEntryBadge: 'Ajout manuel',
@@ -159,7 +161,7 @@ export default {
   nameRequiredTitle: 'Nom requis',
   nameRequiredMsg: "Le nom de l'article ne peut pas être vide.",
 
-  // LoyaltyCardModal & WalletModal
+  // Cartes de fidélité & portefeuille (LoyaltyCardModal & WalletScreen)
   sharedCardBadge: 'Carte partagée avec la liste',
   personalCardBadge: 'Carte personnelle',
   sharedListCardInfo: 'Liste partagée « {name} »',
@@ -186,7 +188,7 @@ export default {
   noSavedCardTitle: 'Aucune carte enregistrée',
   noSavedCardSub: 'Appuie sur « + Nouvelle carte » ci-dessus pour scanner ta première carte de fidélité.',
 
-  // TagsManagerModal
+  // Gestion des tags (TagsManagerModal)
   tagsManagerTitle: 'Gestion des tags',
   tagsManagerSub: 'Tags et couleurs enregistrés dans Firebase',
   newTagPlaceholder: 'Nouveau tag (ex: Urgent, Bio, Nathan)...',
@@ -194,7 +196,7 @@ export default {
   colorLabel: 'Couleur : {color}',
   chooseColorTitle: 'Choisir une couleur',
 
-  // PickQuantityModal
+  // Quantité prise dans le chariot (PickQuantityModal)
   unitSectionLabel: 'Unité',
   estimatingPackaging: 'Estimation du conditionnement...',
   applySuggestion: 'Appliquer',
@@ -206,7 +208,7 @@ export default {
   noneQuickBtn: 'Rien (0)',
   allQuickBtn: 'Tout ({picked}/{total}{unit})',
 
-  // ScannerModal
+  // Scanner caméra (ScannerModal)
   cameraErrorPrefix: 'Erreur caméra :',
   cameraUnavailable: 'Caméra indisponible',
   cardScanBadge: 'Carte : {store}',
@@ -217,14 +219,14 @@ export default {
   alignProductBarcodeHint: 'Aligne le code-barres sur le trait vert',
   closeScannerBtn: 'Fermer le scanner',
 
-  // StoreDropdownPicker
+  // Sélecteur d'enseigne (StoreDropdownPicker)
   storeOptionalLabel: 'Enseigne / Magasin (optionnel)',
   chooseStoreTrigger: 'Choisir une enseigne (A → Z)...',
   filterStoresPlaceholder: 'Filtrer (ex: Heijn, Hubo, LEGO...)',
   noStoreOption: 'Aucune enseigne',
   noStoreFoundFor: 'Aucune enseigne trouvée pour « {query} »',
 
-  // General alerts & brands
+  // Alertes générales & marques
   clearPickedTitle: 'Vider les articles pris',
   clearPickedConfirm: 'Supprimer les {count} article(s) pris affichés ?',
   deleteTagTitle: 'Supprimer le tag',
@@ -238,7 +240,7 @@ export default {
   productReadErrorMsg: 'Impossible de lire le produit.',
   errorTitle: 'Erreur',
 
-  // Units (short abbreviations)
+  // Unités (abréviations courtes)
   unitPieceShort: 'p',
   unitSliceShort: 't',
   unitPackShort: 'pk',
@@ -249,7 +251,7 @@ export default {
   unitCentiliterShort: 'cl',
   unitMilliliterShort: 'ml',
 
-  // Units (dropdown & full labels)
+  // Unités (listes déroulantes & libellés complets)
   unitPiece: 'Pièce (p)',
   unitSlice: 'Tranche (t)',
   unitPack: 'Pack (pk)',
@@ -278,7 +280,7 @@ export default {
   unitMilliliterFull: 'millilitre',
   unitMilliliterFullPlural: 'millilitres',
 
-  // Bofrost mode
+  // Mode bofrost*
   bofrostTotalLabel: 'Total bofrost*',
   bofrostRemainingLabel: 'Restant',
   bofrostCheckedLabel: 'Coché',
@@ -348,8 +350,8 @@ export default {
   bofrostAddOneMoreBtn: 'Ajouter (+1 p)',
   bofrostOpenWebsiteBtn: 'Voir sur bofrost*',
   bofrostUnavailableBadge: 'Indisponible en ligne',
-  
-  // Plan Free / Pro
+
+  // Plan Gratuit / Pro
   planFreeBadge: 'Gratuit',
   planProBadge: 'Pro',
   proModalTitle: 'Fonctionnalité WeShoppy Pro',
@@ -359,6 +361,7 @@ export default {
   proBenefitBofrost: 'Mode catalogue bofrost* et suivi des totaux',
   proGuestAccountHint: 'Crée ou lie un compte gratuit pour pouvoir activer le statut Pro sur tes appareils.',
 
+  // Panneau d'ajout compact (AddItemPanelV2) & bandeau post-scan
   addNoteBtn: 'Note',
   multiPasteAction: 'Ajouter ces {count} articles séparément',
   scanToastAdded: 'Ajouté :',
@@ -381,13 +384,15 @@ export default {
   linkBarcodeUnknownTitle: 'Code-barres inconnu',
   linkBarcodeUnknownMsg: 'Le code {barcode} n’est pas référencé en ligne. L’associer tout de même à « {typedName} » dans votre mémoire ?',
   linkBarcodeAssociateAnywayBtn: 'Associer quand même',
-  
+
+  // Suggestions du catalogue personnel & pré-sélection scan
   catalogSuggestionsHeader: 'En mémoire ({count}) — toucher pour choisir',
   catalogSavedBadge: 'Mémorisé',
   catalogMatchedAlias: 'via « {alias} »',
   catalogSelectedHint: 'Mémorisé • ajuste la quantité puis valide',
   scanSelectedHint: 'Scanné • ajuste la quantité puis valide',
 
+  // Détection de livres (BookDetectedModal) & listes librairie
   bookDetectedTitle: 'Livre détecté',
   bookDetectedFallbackTitle: 'Livre',
   bookDetectedThisList: 'cette liste',
@@ -415,6 +420,8 @@ export default {
   bookFormatLabel: 'Format',
   bookFormatPlaceholder: 'Poche, Broché...',
   bookPriceLabel: 'Prix (€)',
+
+  // Genres de livres (listes Librairie)
   bookGenreRoman: 'Roman',
   bookGenreThriller: 'Policier / Thriller',
   bookGenreBd: 'BD',
@@ -424,5 +431,230 @@ export default {
   bookGenreEssai: 'Essai / Document',
   bookGenrePratique: 'Vie pratique',
   bookGenreLivre: 'Livre',
-    
+
+  // Rayons (catégories classiques)
+  catFruitsVeg: 'Fruits & Légumes',
+  catBook: 'Livres, BD & Presse',
+  catDairyEggs: 'Frais & Crémerie',
+  catMeat: 'Viandes',
+  catFish: 'Poissons',
+  catDeli: 'Charcuterie',
+  catBakery: 'Boulangerie',
+  catPantry: 'Épicerie',
+  catBeverages: 'Boissons',
+  catHousehold: 'Hygiène & Maison',
+  catOther: 'Autres',
+
+  // Mots-clés de détection automatique des rayons (FR)
+  categoryWords: {
+    catFruitsVeg: [
+      'pomme', 'banane', 'poire', 'orange', 'citron', 'fraise', 'tomate',
+      'carotte', 'salade', 'courgette', 'oignon', 'ail', 'pomme de terre',
+      'patate', 'poivron', 'concombre', 'avocat', 'raisin', 'kiwi', 'mandarine',
+      'brocoli', 'chou', 'champignon', 'haricot', 'persil', 'basilic', 'fruit',
+      'légume', 'chicon', 'endive', 'poireau', 'céleri', 'radis', 'épinard',
+    ],
+    catBook: [
+      'livre', 'livres', 'bd', 'bande dessinée', 'bande dessinee', 'manga',
+      'roman', 'poche', 'journal', 'journaux', 'magazine', 'revue', 'presse',
+      'quotidien', 'hebdo', 'sudoku', 'mots croisés', 'mots croises',
+      'mots fléchés', 'mots fleches', 'cahier', 'agenda',
+    ],
+    catDairyEggs: [
+      'lait', 'beurre', 'margarine', 'planta', 'fromage', 'yaourt', 'yogourt',
+      'crème', 'oeuf', 'œuf', 'gruyère', 'emmental', 'mozzarella', 'camembert',
+      'pizza', 'houmous',
+    ],
+    catMeat: [
+      'poulet', 'boeuf', 'bœuf', 'porc', 'steak', 'haché', 'saucisse',
+      'filet', 'escalope', 'viande', 'boulette', 'carbonnade', 'côtelette',
+      'rôti', 'canard', 'dinde', 'agneau', 'merguez', 'chipolata', 'brochette',
+    ],
+    catFish: [
+      'saumon', 'thon', 'cabillaud', 'crevette', 'poisson', 'truite',
+      'moules', 'scampi', 'calamar', 'colin', 'sole', 'lieu', 'surimi',
+      'sardine', 'maquereau', 'hareng', 'crabe', 'homard',
+      'oeuf de lompe', 'oeufs de lompe', 'œuf de lompe', 'œufs de lompe',
+      'oeuf de truite', 'oeufs de truite', 'œuf de truite', 'œufs de truite',
+      'oeuf de saumon', 'oeufs de saumon', 'œuf de saumon', 'œufs de saumon',
+      'huevas de lumpo', 'caviar', 'tarama',
+    ],
+    catDeli: [
+      'lard', 'lardon', 'boudin', 'jambon', 'cervelas', 'pâté', 'rillettes',
+      'salami', 'chorizo', 'rosette', 'bacon', 'filet américain', 'américain',
+      'saucisson', 'charcuterie', 'mortadelle', 'coppa', 'pancetta',
+    ],
+    catBakery: [
+      'pain', 'baguette', 'croissant', 'brioche', 'pistolet', 'sandwich',
+      'toast', 'viennoiserie', 'couque', 'tarte', 'gâteau', 'crêpe', 'gaufre',
+    ],
+    catPantry: [
+      'pâtes', 'riz', 'farine', 'sucre', 'sel', 'poivre', 'huile', 'vinaigre',
+      'sauce', 'ketchup', 'mayonnaise', 'moutarde', 'biscuit', 'chocolat',
+      'céréales', 'confiture', 'nutella', 'chips', 'conserve', 'lentilles',
+      'pois', 'speculoos', 'spéculoos', 'sirop de liège', 'cassonade', 'prince',
+    ],
+    catBeverages: [
+      'eau', 'jus', 'coca', 'soda', 'bière', 'vin', 'café', 'thé', 'sirop',
+      'limonade', 'ice tea', 'perrier', 'spa', 'sprite', 'fanta', 'lait chocolaté',
+    ],
+    catHousehold: [
+      'savon', 'shampoing', 'shampooing', 'dentifrice', 'papier toilette', 'pq',
+      'essuie-tout', 'sopalin', 'lessive', 'liquide vaisselle', 'éponge',
+      'sac poubelle', 'déodorant', 'gel douche', 'javel', 'mouchoir', 'coton',
+      'adoucissant', 'nettoyant', 'désinfectant', 'détartrant', 'gel wc', 'bloc wc',
+      'woolite', 'harpic', 'dettol', 'finish', 'vanish', 'ariel', 'dash', 'lenor', 'soupline',
+    ],
+    catOther: [],
+  },
+  // Mots-clés d'ingrédients génériques pour les vignettes TheMealDB (FR)
+  ingredientWords: {
+    // Boucherie & charcuterie
+    'Black Pudding': ['boudin noir'],
+    Sausages: ['boudin', 'boudin blanc', 'saucisse', 'saucisses', 'chipolata', 'merguez', 'cervelas', 'francfort', 'knack'],
+    Bacon: ['lard', 'lardon', 'lardons', 'poitrine fumee', 'bacon'],
+    Ham: ['jambon', 'jambon cuit', 'jambon fume', 'jambon de parme'],
+    Prosciutto: ['prosciutto', 'jambon cru', 'jambon italien'],
+    Chorizo: ['chorizo', 'saucisson'],
+    Chicken: ['poulet', 'blanc de poulet', 'filet de poulet', 'cuisse de poulet'],
+    'Chicken Breast': ['escalope de poulet', 'aiguillette de poulet'],
+    Turkey: ['dinde', 'escalope de dinde', 'filet de dinde'],
+    Duck: ['canard', 'magret', 'magret de canard'],
+    Beef: ['boeuf', 'bœuf', 'steak', 'entrecote', 'carbonnade', 'roti de boeuf'],
+    'Minced Beef': ['hache', 'viande hachee', 'americain', 'filet americain', 'tartare'],
+    Pork: ['porc', 'cote de porc', 'filet mignon', 'roti de porc'],
+    Lamb: ['agneau', 'gigot', 'cotelette d agneau'],
+    Veal: ['veau', 'escalope de veau', 'blanquette'],
+
+    // Poissons & fruits de mer
+    Salmon: ['saumon', 'pave de saumon', 'filet de saumon'],
+    'Smoked Salmon': ['saumon fume'],
+    Trout: ['truite', 'truites', 'filet de truite'],
+    Cod: ['cabillaud', 'dos de cabillaud', 'filet de cabillaud'],
+    Tuna: ['thon', 'boite de thon'],
+    Mackerel: ['maquereau', 'maquereaux'],
+    Sardines: ['sardine', 'sardines'],
+    Haddock: ['eglefin', 'haddock'],
+    Prawns: ['crevette', 'crevettes', 'scampi', 'gambas'],
+    Mussels: ['moule', 'moules'],
+    Squid: ['calamar', 'calamars', 'encornet'],
+
+    // Fruits & légumes
+    Apples: ['pomme', 'pommes'],
+    Pears: ['poire', 'poires'],
+    Banana: ['banane', 'bananes'],
+    Oranges: ['orange', 'oranges', 'clementine', 'mandarine'],
+    Lemons: ['citron', 'citrons', 'citron jaune'],
+    Lime: ['citron vert', 'limette'],
+    Strawberries: ['fraise', 'fraises'],
+    Raspberries: ['framboise', 'framboises'],
+    Blueberries: ['myrtille', 'myrtilles'],
+    Grapes: ['raisin', 'raisins'],
+    Pineapple: ['ananas'],
+    Mango: ['mangue', 'mangues'],
+    Kiwi: ['kiwi', 'kiwis'],
+    Peach: ['peche', 'peches', 'nectarine'],
+    Apricot: ['abricot', 'abricots'],
+    Cherries: ['cerise', 'cerises'],
+    Watermelon: ['pasteque', 'melon'],
+    Tomatoes: ['tomate', 'tomates'],
+    'Cherry Tomatoes': ['tomate cerise', 'tomates cerises'],
+    Potatoes: ['pomme de terre', 'pommes de terre', 'patate', 'patates', 'grenailles'],
+    'Sweet Potato': ['patate douce', 'patates douces'],
+    Onions: ['oignon', 'oignons'],
+    'Red Onions': ['oignon rouge', 'oignons rouges'],
+    Shallots: ['echalote', 'echalotes'],
+    Garlic: ['ail', 'gousse d ail'],
+    Carrots: ['carotte', 'carottes'],
+    Leek: ['poireau', 'poireaux'],
+    Celery: ['celeri', 'celeri branche', 'celeri rave'],
+    Mushrooms: ['champignon', 'champignons'],
+    Lettuce: ['salade', 'laitue', 'chicon', 'chicons', 'endive'],
+    Cucumber: ['concombre'],
+    Zucchini: ['courgette', 'courgettes'],
+    Eggplant: ['aubergine', 'aubergines'],
+    'Red Pepper': ['poivron', 'poivrons', 'poivron rouge'],
+    'Green Pepper': ['poivron vert'],
+    'Yellow Pepper': ['poivron jaune'],
+    Broccoli: ['brocoli', 'brocolis'],
+    Cauliflower: ['chou fleur'],
+    Cabbage: ['chou', 'chou vert', 'chou blanc', 'chou rouge'],
+    'Brussels Sprouts': ['chou de bruxelles', 'choux de bruxelles'],
+    Spinach: ['epinard', 'epinards'],
+    'Green Beans': ['haricot vert', 'haricots verts', 'princesse'],
+    Peas: ['petit pois', 'petits pois', 'pois'],
+    Asparagus: ['asperge', 'asperges'],
+    Avocado: ['avocat', 'avocats'],
+    Sweetcorn: ['mais', 'mais doux'],
+    Ginger: ['gingembre'],
+    Parsley: ['persil'],
+    Basil: ['basilic'],
+    Coriander: ['coriandre'],
+    Mint: ['menthe'],
+
+    // Frais & crémerie
+    Milk: ['lait', 'lait demi ecreme', 'lait entier', 'lait ecreme'],
+    Butter: ['beurre', 'beurre doux', 'beurre sale', 'margarine'],
+    Eggs: ['oeuf', 'oeufs', 'œuf', 'œufs'],
+    Cheese: ['fromage', 'fromage rape', 'gruyere', 'emmental', 'comte', 'cheddar'],
+    'Gouda Cheese': ['gouda'],
+    Parmesan: ['parmesan', 'parmigiano'],
+    Mozzarella: ['mozzarella', 'burrata'],
+    Feta: ['feta'],
+    'Goat Cheese': ['chevre', 'fromage de chevre'],
+    Brie: ['brie', 'camembert'],
+    'Cream Cheese': ['philadelphia', 'fromage frais', 'st moret', 'boursin'],
+    Yogurt: ['yaourt', 'yaourts', 'yoghourt', 'fromage blanc'],
+    'Greek Yogurt': ['yaourt grec'],
+    'Double Cream': ['creme', 'creme fraiche', 'creme liquide', 'chantilly'],
+
+    // Boulangerie, pâtisserie & sucré
+    Bread: ['pain', 'baguette', 'pistolet', 'pain gris', 'pain blanc', 'pain complet', 'brioche'],
+    Tortillas: ['wrap', 'wraps', 'tortilla', 'tortillas', 'galette'],
+    Flour: ['farine', 'farine fermentante'],
+    Sugar: ['sucre', 'sucre fin', 'sucre impalpable'],
+    'Brown Sugar': ['cassonade', 'sucre roux', 'sucre brun'],
+    Honey: ['miel'],
+    'Maple Syrup': ['sirop d erable', 'sirop de liege', 'sirop'],
+    Jam: ['confiture', 'gelee', 'marmelade'],
+    'Peanut Butter': ['beurre de cacahuete', 'pate a tartiner'],
+    Chocolate: ['chocolat', 'chocolat noir', 'chocolat au lait', 'pralines'],
+    Biscuits: ['biscuit', 'biscuits', 'speculoos', 'gateau', 'cookies'],
+    Oats: ['flocons d avoine', 'avoine', 'muesli'],
+
+    // Épicerie, conserves & condiments
+    Rice: ['riz', 'riz basmati', 'riz jasmin', 'riz rond'],
+    Spaghetti: ['pates', 'spaghetti', 'capellini'],
+    'Penne Rigate': ['penne', 'macaroni', 'fusilli', 'farfalle', 'coquillettes'],
+    'Lasagne Sheets': ['lasagne', 'lasagnes', 'feuilles de lasagne'],
+    Couscous: ['couscous', 'semoule'],
+    Lentils: ['lentille', 'lentilles'],
+    Chickpeas: ['pois chiche', 'pois chiches'],
+    'Kidney Beans': ['haricots rouges'],
+    Passata: ['passata', 'coulis de tomate', 'sauce tomate'],
+    'Tomato Puree': ['concentre de tomate'],
+    'Olive Oil': ['huile', 'huile d olive', 'huile de tournesol'],
+    Vinegar: ['vinaigre', 'vinaigre balsamique'],
+    Salt: ['sel', 'gros sel', 'fleur de sel'],
+    'Black Pepper': ['poivre', 'poivre noir'],
+    Mustard: ['moutarde', 'moutarde de dijon'],
+    Mayonnaise: ['mayonnaise', 'mayo', 'andalouse', 'tartare'],
+    Ketchup: ['ketchup'],
+    'Soy Sauce': ['sauce soja'],
+    Pesto: ['pesto'],
+    Olives: ['olive', 'olives'],
+    Almonds: ['amande', 'amandes'],
+    Walnuts: ['noix', 'cerneaux de noix'],
+    Peanuts: ['cacahuete', 'cacahuetes'],
+
+    // Boissons & cave
+    Water: ['eau', 'eau plate', 'eau petillante', 'spa'],
+    'Orange Juice': ['jus d orange', 'jus de fruit', 'jus de pomme'],
+    Coffee: ['cafe', 'grains de cafe', 'capsules cafe', 'dosettes'],
+    Tea: ['the', 'tisane', 'infusion'],
+    'White Wine': ['vin blanc', 'chardonnay', 'sauvignon'],
+    'Red Wine': ['vin rouge', 'vin', 'merlot', 'cabernet'],
+    Beer: ['biere', 'bieres', 'jupiler', 'leffe', 'pils'],
+    'Coconut Milk': ['lait de coco', 'creme de coco'],
+  },
 };
