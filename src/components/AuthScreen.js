@@ -29,8 +29,20 @@ import {
 } from 'firebase/auth';
 import { auth } from '../../firebaseConfig';
 import { detectDeviceLanguage, t } from '../i18n/translations';
+import { isChristmasSeason } from '../utils/seasonalTheme';
+import ChristmasSticker from './ChristmasSticker';
 
 function WeShoppyLogo({ size = 84 }) {
+  if (isChristmasSeason()) {
+    return (
+      <ChristmasSticker
+        variant="mint"
+        size={Math.round(size * 1.35)}
+        style={{ alignSelf: 'center', marginBottom: 4 }}
+      />
+    );
+  }
+
   return (
     <Svg
       width={size}

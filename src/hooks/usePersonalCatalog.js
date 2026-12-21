@@ -7,6 +7,8 @@ import {
   searchCatalogEntries,
   findExactCatalogMatches,
   upsertCatalogEntryDoc,
+  updateCatalogEntryDoc,
+  mergeCatalogEntriesDoc,
   linkBarcodeInCatalogDoc,
   resetCatalogEntryToSourceDefaultsDoc,
   deleteCatalogEntryDoc,
@@ -50,7 +52,6 @@ export default function usePersonalCatalog({ user, hasFeature }) {
     return unsub;
   }, [uid, catalogEnabled]);
 
-  // Index O(1) par code-barres pour la 1re étape de la cascade de scan
   const catalogByBarcode = useMemo(() => {
     const map = new Map();
     for (const entry of catalogEntries) {
@@ -95,6 +96,25 @@ export default function usePersonalCatalog({ user, hasFeature }) {
     [catalogEnabled, uid]
   );
 
+  // Point d'extension image (galerie compressée, caméra ou recherche encadrée)
+  const updateCatalogEntryImage = useCallback(
+    async (entryId, imageUriOrBase64) => {
+      if (!catalogEnabled || !uid || !entryId) return null;
+      return updateCatalogEntryDoc(uid, entryId, {
+        image: imageUriOrBase64 || null,
+      });
+    },
+    [catalogEnabled, uid]
+  );
+
+  const mergeCatalogEntries = useCallback(
+    async (targetEntry, sourceEntry, overrides = {}) => {
+      if (!catalogEnabled || !uid) return null;
+      return mergeCatalogEntriesDoc(uid, targetEntry, sourceEntry, overrides);
+    },
+    [catalogEnabled, uid]
+  );
+
   const linkBarcodeToCatalog = useCallback(
     async (params) => {
       if (!catalogEnabled || !uid) return null;
@@ -135,6 +155,8 @@ export default function usePersonalCatalog({ user, hasFeature }) {
     searchCatalog,
     findExactMatches,
     saveCatalogEntry,
+    updateCatalogEntryImage,
+    mergeCatalogEntries,
     linkBarcodeToCatalog,
     resetCatalogBarcode,
     deleteCatalogEntry,

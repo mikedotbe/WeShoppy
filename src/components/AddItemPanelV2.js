@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   ScrollView,
   Image,
-  Alert,
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -25,6 +24,7 @@ import {
   getGenericImageUrl,
   searchProductsOnline,
 } from '../services/productService';
+import { CATALOG_MIN_SEARCH_LENGTH } from '../services/catalogService';
 import { t } from '../i18n/translations';
 
 const normalizeTagKey = (name) =>
@@ -41,21 +41,36 @@ const SOURCE_BADGE_COLORS = {
   bnf: { bg: '#EEF2FF', text: '#4338CA' },
 };
 
-// Jeu de 20 articles fictifs (mode Debug uniquement, déclenché en tapant "test")
-// pour valider le scroll et la sélection sans écrire dans Firestore
-const DEBUG_MOCK_SUGGESTIONS = Array.from({ length: 20 }, (_, idx) => {
-  const num = String(idx + 1).padStart(2, '0');
-  return {
-    id: `debug_mock_${num}`,
-    name: `Test produit ${num} (scroll)`,
-    barcode: `54100000000${num}`,
-    image: null,
-    unit: idx % 3 === 0 ? 'kg' : 'p',
-    category: 'Autres',
-    _matchedAlias: `test ${idx + 1}`,
-    _isDebugMock: true,
-  };
-});
+function SafeThumb({
+  uri,
+  imageStyle,
+  placeholderStyle,
+  iconName = 'cube-outline',
+  iconSize = 16,
+  iconColor = '#64748B',
+}) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [uri]);
+
+  if (uri && !failed) {
+    return (
+      <Image
+        source={{ uri }}
+        style={imageStyle}
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+
+  return (
+    <View style={placeholderStyle}>
+      <Ionicons name={iconName} size={iconSize} color={iconColor} />
+    </View>
+  );
+}
 
 export default function AddItemPanelV2({
   language = 'fr',
@@ -63,7 +78,6 @@ export default function AddItemPanelV2({
   activeStoreId = null,
   isBookList = false,
   categories = [],
-  debugMode = false,
   catalogEnabled = false,
   searchCatalog = null,
   onSelectCatalogSuggestion = null,
@@ -167,7 +181,7 @@ export default function AddItemPanelV2({
     (liveParsed.hasExplicitQuantity ||
       (selectedQuantity !== null && selectedQuantity !== effectiveUnitCfg.min));
 
-  // Recherche locale instantanée dans la Mémoire Pro (masquée si des résultats en ligne sont ouverts)
+  // Recherche locale instantanée dans la Mémoire Pro (seuil 3 caractères, masquée si résultats en ligne ouverts)
   const catalogSuggestions = useMemo(() => {
     if (
       !catalogEnabled ||
@@ -179,24 +193,11 @@ export default function AddItemPanelV2({
       return [];
     }
     const searchTerm = (liveParsed.name || textInput || '').trim();
-    if (searchTerm.length < 2) return [];
+    if (searchTerm.length < CATALOG_MIN_SEARCH_LENGTH) return [];
 
-    const realResults = searchCatalog(searchTerm, { limit: 25 });
-
-    if (debugMode && searchTerm.toLowerCase().startsWith('test')) {
-      const q = searchTerm.toLowerCase();
-      const mockHits = DEBUG_MOCK_SUGGESTIONS.filter(
-        (m) =>
-          m.name.toLowerCase().includes(q) ||
-          m._matchedAlias.toLowerCase().includes(q)
-      );
-      return [...realResults, ...mockHits];
-    }
-
-    return realResults;
+    return searchCatalog(searchTerm, { limit: 25 });
   }, [
     catalogEnabled,
-    debugMode,
     searchCatalog,
     selectedCatalogEntry,
     onlineResults.length,
@@ -210,7 +211,7 @@ export default function AddItemPanelV2({
     !searchingOnline &&
     !selectedCatalogEntry &&
     multiPasteItems.length < 2 &&
-    cleanSearchTerm.length >= 2;
+    cleanSearchTerm.length >= CATALOG_MIN_SEARCH_LENGTH;
 
   const isScrollableList = catalogSuggestions.length > 3;
   const isScrollableOnlineList = onlineResults.length > 3;
@@ -241,7 +242,8 @@ export default function AddItemPanelV2({
   };
 
   /**
-   * Charge une fiche (Mémoire Pro ou résultat en ligne) dans le panneau avant validation.
+   * Charge une fiche (Mémoire Pro ou résultat en ligne) dans le panneau avant validation
+   * afin de permettre l'ajustement de la quantité sans ajout forcé à 1.
    */
   const handlePickSuggestion = (entry) => {
     if (!entry) return;
@@ -328,19 +330,6 @@ export default function AddItemPanelV2({
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
-
-    if (selectedCatalogEntry?._isDebugMock) {
-      Alert.alert(
-        'Debug Scroll',
-        `Article fictif validé : ${selectedCatalogEntry.name} (${effectiveQty} ${effectiveUnit}). Aucune écriture Firestore.`
-      );
-      setSelectedCatalogEntry(null);
-      onChangeTextInput?.('');
-      onChangeQuantity?.(null);
-      onSelectUnit?.('p');
-      setNoteOpen(false);
-      return;
-    }
 
     if (selectedCatalogEntry && onSelectCatalogSuggestion) {
       const entryToAdd = selectedCatalogEntry;
@@ -479,22 +468,16 @@ export default function AddItemPanelV2({
       {/* Bandeau compact lorsqu'une fiche (Mémoire Pro, Scan ou Loupe) est pré-chargée */}
       {selectedCatalogEntry && (
         <View style={styles.selectedCatalogBanner}>
-          {selectedThumbUri ? (
-            <Image
-              source={{ uri: selectedThumbUri }}
-              style={styles.selectedCatalogThumb}
-            />
-          ) : (
-            <View style={styles.selectedCatalogThumbPlaceholder}>
-              <Ionicons
-                name={
-                  selectedCatalogEntry.barcode ? 'barcode-outline' : 'cube-outline'
-                }
-                size={14}
-                color="#065F46"
-              />
-            </View>
-          )}
+          <SafeThumb
+            uri={selectedThumbUri}
+            imageStyle={styles.selectedCatalogThumb}
+            placeholderStyle={styles.selectedCatalogThumbPlaceholder}
+            iconName={
+              selectedCatalogEntry.barcode ? 'barcode-outline' : 'cube-outline'
+            }
+            iconSize={14}
+            iconColor="#065F46"
+          />
 
           <View style={styles.selectedCatalogInfo}>
             <View style={styles.selectedCatalogMetaRow}>
@@ -600,16 +583,14 @@ export default function AddItemPanelV2({
                   activeOpacity={0.75}
                   onPress={() => handlePickSuggestion(entry)}
                 >
-                  {thumbUri ? (
-                    <Image
-                      source={{ uri: thumbUri }}
-                      style={styles.suggestionThumb}
-                    />
-                  ) : (
-                    <View style={styles.suggestionThumbPlaceholder}>
-                      <Ionicons name="cube-outline" size={16} color="#64748B" />
-                    </View>
-                  )}
+                  <SafeThumb
+                    uri={thumbUri}
+                    imageStyle={styles.suggestionThumb}
+                    placeholderStyle={styles.suggestionThumbPlaceholder}
+                    iconName="cube-outline"
+                    iconSize={16}
+                    iconColor="#64748B"
+                  />
 
                   <View style={styles.suggestionTextCol}>
                     <Text style={styles.suggestionName} numberOfLines={1}>
@@ -662,7 +643,7 @@ export default function AddItemPanelV2({
         </View>
       )}
 
-      {/* Liste de choix en direct issue de la Mémoire Pro (dès 2 caractères) */}
+      {/* Liste de choix en direct issue de la Mémoire Pro (dès 3 caractères) */}
       {catalogSuggestions.length > 0 && (
         <View style={styles.suggestionsBox}>
           <View style={styles.suggestionsHeader}>
@@ -695,20 +676,14 @@ export default function AddItemPanelV2({
                   activeOpacity={0.75}
                   onPress={() => handlePickSuggestion(entry)}
                 >
-                  {thumbUri ? (
-                    <Image
-                      source={{ uri: thumbUri }}
-                      style={styles.suggestionThumb}
-                    />
-                  ) : (
-                    <View style={styles.suggestionThumbPlaceholder}>
-                      <Ionicons
-                        name={entry.barcode ? 'barcode-outline' : 'cube-outline'}
-                        size={16}
-                        color="#64748B"
-                      />
-                    </View>
-                  )}
+                  <SafeThumb
+                    uri={thumbUri}
+                    imageStyle={styles.suggestionThumb}
+                    placeholderStyle={styles.suggestionThumbPlaceholder}
+                    iconName={entry.barcode ? 'barcode-outline' : 'cube-outline'}
+                    iconSize={16}
+                    iconColor="#64748B"
+                  />
 
                   <View style={styles.suggestionTextCol}>
                     <Text style={styles.suggestionName} numberOfLines={1}>
@@ -1355,4 +1330,4 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#0F172A',
   },
-});
+}); 

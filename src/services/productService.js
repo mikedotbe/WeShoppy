@@ -26,6 +26,7 @@ const OFF_ENDPOINTS = [
   'https://world.openfoodfacts.org',
   'https://world.openbeautyfacts.org',
   'https://world.openproductsfacts.org',
+  'https://world.openpetfoodfacts.org',
 ];
 
 const GENERIC_OFF_TAGS = new Set([

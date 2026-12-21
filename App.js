@@ -18,6 +18,8 @@ import appConfig from './app.json';
 import { auth, db } from './firebaseConfig';
 import { DEFAULT_CATEGORIES, getCategoryLabel } from './src/constants/categories';
 import { FEATURES, FREE_LIMITS } from './src/constants/features';
+import { isChristmasSeason } from './src/utils/seasonalTheme';
+import ChristmasSticker from './src/components/ChristmasSticker';
 import { formatQuantityWithUnit } from './src/constants/units';
 import { detectCategory } from './src/services/productService';
 import {
@@ -78,7 +80,8 @@ import ProGateModal from './src/components/ProGateModal';
 const isDebugPreviewId = (id) =>
   id === '__DEBUG_DELHAIZE__' ||
   id === '__DEBUG_CARREFOUR__' ||
-  id === '__DEBUG_CARREFOUR_FR__';
+  id === '__DEBUG_CARREFOUR_FR__' ||
+  id === '__DEBUG_NEWPHARMA__';
 
 export default function App() {
   const {
@@ -99,6 +102,7 @@ export default function App() {
     setActiveListId,
     items,
     itemsLoading,
+    remainingCountByList,
     tagsScope,
     setTagsScope,
     tagColors,
@@ -764,6 +768,7 @@ export default function App() {
             activeListColor={activeListColor}
             orderedLists={orderedLists}
             listColors={listColors}
+            remainingCountByList={remainingCountByList}
             currentUserUid={user?.uid}
             hideListTabs={addPanelOpen}
             isListOwner={isListOwner}
@@ -803,7 +808,6 @@ export default function App() {
               activeStoreId={activeList?.storeId || null}
               categories={safeCategories}
               isBookList={activeIsBookList}
-              debugMode={debugActive}
               catalogEnabled={catalogEnabled}
               searchCatalog={searchCatalog}
               onSelectCatalogSuggestion={addCatalogItem}
@@ -921,7 +925,15 @@ export default function App() {
                 </View>
               ) : (
                 <View style={styles.emptyState}>
-                  <Ionicons name="cart-outline" size={64} color="#CBD5E1" />
+                  {isChristmasSeason() ? (
+                    <ChristmasSticker
+                      variant="pale"
+                      size={112}
+                      style={{ marginBottom: 4 }}
+                    />
+                  ) : (
+                    <Ionicons name="cart-outline" size={64} color="#CBD5E1" />
+                  )}
                   <Text style={styles.emptyTitle}>
                     {tagFilter
                       ? t(language, 'emptyFilterTitle')
@@ -1069,7 +1081,6 @@ export default function App() {
             visible={globalMenuVisible}
             user={user}
             language={language}
-            plan={plan}
             isPro={isPro}
             canDebug={canDebug}
             debugMode={debugMode}
@@ -1096,10 +1107,6 @@ export default function App() {
               }
               await updateUserDoc(user?.uid, { debugMode: nextDebug });
             }}
-            onChangeDebugProOverride={setDebugProOverride}
-            onPreviewDelhaizeItem={handlePreviewDebugItem}
-            onPreviewCarrefourItem={handlePreviewDebugItem}
-            onPreviewCarrefourFrItem={handlePreviewDebugItem}
             onLogout={() => signOut(auth)}
           />
 
@@ -1120,10 +1127,26 @@ export default function App() {
           />
 
           <BarcodeLookupDebugModal
-            visible={barcodeLookupDebugVisible}
-            onClose={() => setBarcodeLookupDebugVisible(false)}
+            visible={barcodeLookupDebugVisible && debugActive}
+            onClose={() => {
+              catalogScanCallbackRef.current = null;
+              setBarcodeLookupDebugVisible(false);
+            }}
             language={language}
             extraEntries={catalogEntries}
+            user={user}
+            plan={plan}
+            isPro={isPro}
+            appVersion={appConfig.expo.version}
+            debugProOverride={debugProOverride}
+            onChangeDebugProOverride={setDebugProOverride}
+            onPreviewDebugItem={handlePreviewDebugItem}
+            onOpenLinkingGuest={() => setLinkingGuestModal(true)}
+            scannerActive={scannerVisible}
+            onOpenScannerForBarcode={(cb) => {
+              catalogScanCallbackRef.current = cb;
+              handleOpenScanner('product');
+            }}
           />
 
           {activeIsBofrost && !isDebugPreviewId(editingItem?.id) ? (
@@ -1169,7 +1192,9 @@ export default function App() {
                 const currentId = itemId || editingItem?.id;
                 if (isDebugPreviewId(currentId)) {
                   const label =
-                    currentId === '__DEBUG_CARREFOUR_FR__'
+                    currentId === '__DEBUG_NEWPHARMA__'
+                      ? 'Test Newpharma'
+                      : currentId === '__DEBUG_CARREFOUR_FR__'
                       ? 'Test Carrefour.fr'
                       : currentId === '__DEBUG_CARREFOUR__'
                       ? 'Test Carrefour.be'

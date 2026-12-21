@@ -17,6 +17,7 @@ import { auth, db } from '../../firebaseConfig';
 import { DEFAULT_CATEGORIES } from '../constants/categories';
 import { getUnitConfig, roundQuantity } from '../constants/units';
 import { detectDeviceLanguage } from '../i18n/translations';
+import { isItemCompleted } from '../services/listService';
 
 const MAX_PERSISTENT_LISTENERS = 6;
 const ITEMS_LOAD_FALLBACK_MS = 5000;
@@ -57,6 +58,16 @@ export default function useFirestoreSync() {
   const userPickedListRef = useRef(false);
   const itemsCacheRef = useRef({});
   const itemListenersRef = useRef(new Map());
+  const listsByIdRef = useRef({});
+  const backfilledListIdsRef = useRef(new Set());
+
+  useEffect(() => {
+    const map = {};
+    lists.forEach((l) => {
+      map[l.id] = l;
+    });
+    listsByIdRef.current = map;
+  }, [lists]);
 
   const clearAllItemListeners = useCallback((clearCache = false) => {
     itemListenersRef.current.forEach((unsub) => {
@@ -102,6 +113,8 @@ export default function useFirestoreSync() {
     return onAuthStateChanged(auth, async (currentUser) => {
       clearAllItemListeners(true);
       userPickedListRef.current = false;
+      backfilledListIdsRef.current.clear();
+      listsByIdRef.current = {};
       setListsLoaded(false);
       setUserDocLoaded(false);
       setActiveListReady(false);
@@ -215,6 +228,7 @@ export default function useFirestoreSync() {
               name: 'Home groceries',
               storeId: null,
               tags: [],
+              remainingCount: 0,
               ownerUid: user.uid,
               adminUids: [],
               memberUids: [user.uid],
@@ -342,6 +356,48 @@ export default function useFirestoreSync() {
     [user?.uid, activeListId]
   );
 
+  // 4b. Amorçage unique de `remainingCount` pour les listes existantes qui n'ont pas encore ce champ
+  useEffect(() => {
+    if (!user?.uid || !listsLoaded || lists.length === 0) return;
+
+    lists.forEach((listObj) => {
+      if (typeof listObj.remainingCount === 'number') return;
+      if (backfilledListIdsRef.current.has(listObj.id)) return;
+      if (Object.prototype.hasOwnProperty.call(itemsCacheRef.current, listObj.id)) {
+        return;
+      }
+
+      backfilledListIdsRef.current.add(listObj.id);
+
+      getDocs(collection(db, 'lists', listObj.id, 'items'))
+        .then((snap) => {
+          const remaining = snap.docs.filter(
+            (d) => !isItemCompleted(d.data())
+          ).length;
+          return updateDoc(doc(db, 'lists', listObj.id), {
+            remainingCount: remaining,
+          });
+        })
+        .catch(() => {});
+    });
+  }, [user?.uid, listsLoaded, lists]);
+
+  const remainingCountByList = useMemo(() => {
+    const map = {};
+    lists.forEach((l) => {
+      if (Object.prototype.hasOwnProperty.call(itemsByList, l.id)) {
+        map[l.id] = (itemsByList[l.id] || []).filter(
+          (item) => !isItemCompleted(item)
+        ).length;
+      } else if (typeof l.remainingCount === 'number') {
+        map[l.id] = Math.max(0, l.remainingCount);
+      } else {
+        map[l.id] = 0;
+      }
+    });
+    return map;
+  }, [lists, itemsByList]);
+
   // 5. Listeners persistants (plafond LRU) + fallback automatique sur le cache en cas de blocage
   useEffect(() => {
     if (!activeListReady || !activeListId) return;
@@ -416,6 +472,22 @@ export default function useFirestoreSync() {
 
         itemsCacheRef.current[listId] = loadedItems;
         setItemsByList((prev) => ({ ...prev, [listId]: loadedItems }));
+
+        const computedRemaining = loadedItems.filter(
+          (item) => !isItemCompleted(item)
+        ).length;
+        const storedRemaining = listsByIdRef.current[listId]?.remainingCount;
+        if (storedRemaining !== computedRemaining) {
+          if (listsByIdRef.current[listId]) {
+            listsByIdRef.current[listId] = {
+              ...listsByIdRef.current[listId],
+              remainingCount: computedRemaining,
+            };
+          }
+          updateDoc(doc(db, 'lists', listId), {
+            remainingCount: computedRemaining,
+          }).catch(() => {});
+        }
       },
       () => {
         // Fallback sur le cache simple si le listener bloque (quota, réseau, permission)
@@ -466,6 +538,7 @@ export default function useFirestoreSync() {
     setActiveListId: selectActiveList,
     items,
     itemsLoading,
+    remainingCountByList,
     tagsScope,
     setTagsScope,
     tagColors,

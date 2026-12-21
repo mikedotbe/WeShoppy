@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   StyleSheet,
   Text,
@@ -7,17 +7,16 @@ import {
   Modal,
   ScrollView,
   Alert,
-  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SUPPORTED_LANGUAGES, t } from '../i18n/translations';
 import { ProBadge } from './ProGateModal';
+import ChristmasSticker from './ChristmasSticker';
 
 export default function GlobalMenuModal({
   visible,
   user,
   language = 'en',
-  plan = 'free',
   isPro = false,
   canDebug = false,
   debugMode = false,
@@ -35,397 +34,8 @@ export default function GlobalMenuModal({
   onChangeLanguage,
   onToggleRememberLastList,
   onToggleDebugMode,
-  onChangeDebugProOverride,
-  onPreviewDelhaizeItem = null,
-  onPreviewCarrefourItem = null,
-  onPreviewCarrefourFrItem = null,
   onLogout,
 }) {
-  const [testingDelhaize, setTestingDelhaize] = useState(false);
-  const [testingCarrefour, setTestingCarrefour] = useState(false);
-  const [testingCarrefourFr, setTestingCarrefourFr] = useState(false);
-
-  const handleTestDelhaizeApi = async () => {
-    if (testingDelhaize) return;
-    setTestingDelhaize(true);
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
-
-    try {
-      const delhaizeLang = language === 'nl' ? 'nl' : 'fr';
-      const variables = encodeURIComponent(
-        JSON.stringify({
-          skipManufacturerName: false,
-          fields: 'FULL',
-          term: '3256549996602',
-          channel: 'Web',
-          lang: delhaizeLang,
-          uniqueId: `weshoppy_${Date.now()}`,
-        })
-      );
-
-      const extensions = encodeURIComponent(
-        JSON.stringify({
-          persistedQuery: {
-            version: 1,
-            sha256Hash:
-              'eb8d430a526d1898426717153396ead8a1b9603ce79f36015bcc454c4ea999fd',
-          },
-        })
-      );
-
-      const url = `https://www.delhaize.be/api/v1/?operationName=HeaderSearchAutocomplete&variables=${variables}&extensions=${extensions}`;
-
-      const res = await fetch(url, {
-        method: 'GET',
-        signal: controller.signal,
-        headers: {
-          Accept: 'application/graphql-response+json, application/json, */*',
-          'User-Agent':
-            'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
-          Referer: 'https://www.delhaize.be/',
-          Origin: 'https://www.delhaize.be',
-          'x-apollo-operation-name': 'HeaderSearchAutocomplete',
-          'apollo-require-preflight': 'true',
-        },
-      });
-
-      const rawText = await res.text();
-      console.log('[Delhaize Test] HTTP:', res.status, rawText.slice(0, 300));
-
-      try {
-        const json = JSON.parse(rawText);
-        const firstProduct = json?.data?.searchAutocomplete?.products?.[0];
-
-        if (firstProduct) {
-          const cleanProductName = String(firstProduct.productName || '')
-            .replace(/\s*\|\s*/g, ' - ')
-            .trim();
-          const fullName = [firstProduct.manufacturerName, cleanProductName]
-            .filter(Boolean)
-            .join(' - ');
-
-          const fullImageUrl = firstProduct.thumbnailUrl
-            ? firstProduct.thumbnailUrl.startsWith('http')
-              ? firstProduct.thumbnailUrl
-              : `https://www.delhaize.be${firstProduct.thumbnailUrl}`
-            : null;
-
-          const urlSegments = String(firstProduct.url || '')
-            .split('/p/')[0]
-            .replace(/^\/shop\//, '')
-            .split('/')
-            .map((s) => s.replace(/-/g, ' ').trim())
-            .filter(Boolean);
-
-          const previewItem = {
-            id: '__DEBUG_DELHAIZE__',
-            name: fullName,
-            brand: firstProduct.manufacturerName || null,
-            barcode: '3256549996602',
-            image: fullImageUrl,
-            category: 'Autres',
-            categoriesTags: urlSegments,
-            tag: '',
-            note: firstProduct.supplementaryPriceLabel2 || '',
-            sourceDefaults: null,
-          };
-
-          if (onPreviewDelhaizeItem) {
-            onClose();
-            onPreviewDelhaizeItem(previewItem);
-          } else {
-            Alert.alert(
-              `✅ Delhaize OK (HTTP ${res.status})`,
-              `${fullName}\nFormat : ${firstProduct.supplementaryPriceLabel2 || '-'}\nImage : ${fullImageUrl || 'aucune'}`
-            );
-          }
-        } else {
-          Alert.alert(
-            `⚠️ Delhaize JSON (HTTP ${res.status})`,
-            JSON.stringify(json).slice(0, 300)
-          );
-        }
-      } catch {
-        Alert.alert(
-          `❌ Delhaize Bloqué (HTTP ${res.status})`,
-          rawText.slice(0, 280)
-        );
-      }
-    } catch (err) {
-      Alert.alert('❌ Erreur réseau Delhaize', err?.message || String(err));
-    } finally {
-      clearTimeout(timer);
-      setTestingDelhaize(false);
-    }
-  };
-
-  const handleTestCarrefourApi = async () => {
-    if (testingCarrefour) return;
-    setTestingCarrefour(true);
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
-
-    try {
-      const testEan = '3256549996602';
-      const sfccLocale = language === 'nl' ? 'default' : 'fr_BE';
-      const commonHeaders = {
-        'User-Agent':
-          'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
-        Referer: 'https://www.carrefour.be/',
-        'X-Requested-With': 'XMLHttpRequest',
-      };
-
-      const suggestUrl = `https://www.carrefour.be/on/demandware.store/Sites-carrefour-be-Site/${sfccLocale}/SearchServices-GetSuggestions?q=${encodeURIComponent(
-        testEan
-      )}`;
-
-      const suggestRes = await fetch(suggestUrl, {
-        method: 'GET',
-        signal: controller.signal,
-        headers: {
-          ...commonHeaders,
-          Accept: 'text/html, */*',
-        },
-      });
-
-      const suggestHtml = await suggestRes.text();
-      console.log(
-        '[Carrefour.be Test] Suggestions HTTP:',
-        suggestRes.status,
-        suggestHtml.slice(0, 250)
-      );
-
-      const pidMatch = suggestHtml.match(/href="[^"]+\/(\d+)\.html"/i);
-      if (!pidMatch) {
-        Alert.alert(
-          `⚠️ Carrefour.be Suggestions (HTTP ${suggestRes.status})`,
-          `Aucun PID trouvé pour ${testEan}.\n${suggestHtml.slice(0, 220)}`
-        );
-        return;
-      }
-
-      const pid = pidMatch[1];
-
-      const qvUrl = `https://www.carrefour.be/on/demandware.store/Sites-carrefour-be-Site/${sfccLocale}/Product-ShowQuickView?pid=${encodeURIComponent(
-        pid
-      )}`;
-
-      const qvRes = await fetch(qvUrl, {
-        method: 'GET',
-        signal: controller.signal,
-        headers: {
-          ...commonHeaders,
-          Accept: 'application/json, */*',
-        },
-      });
-
-      const qvRawText = await qvRes.text();
-      console.log(
-        '[Carrefour.be Test] QuickView HTTP:',
-        qvRes.status,
-        qvRawText.slice(0, 300)
-      );
-
-      try {
-        const json = JSON.parse(qvRawText);
-        const product = json?.product;
-
-        if (!product) {
-          Alert.alert(
-            `⚠️ Carrefour.be JSON (HTTP ${qvRes.status})`,
-            qvRawText.slice(0, 280)
-          );
-          return;
-        }
-
-        const brand = product.brandLocalized || product.brand || null;
-        const productName = String(product.productName || '').trim();
-        const fullName = [brand, productName].filter(Boolean).join(' - ');
-
-        const fullImageUrl =
-          product.images?.['420']?.[0]?.absURL ||
-          product.images?.['1200']?.[0]?.absURL ||
-          product.images?.['160']?.[0]?.absURL ||
-          product.images?.['80']?.[0]?.absURL ||
-          null;
-
-        const categoriesTags = [
-          product.level1Category?.name,
-          product.level0Category?.name,
-        ].filter(Boolean);
-
-        const noteParts = [
-          product.price?.sales?.formatted || null,
-          product.unitPrice || null,
-          product.packageInformation || null,
-          product.nutriscore?.value
-            ? `Nutri-Score ${product.nutriscore.value}`
-            : null,
-        ].filter(Boolean);
-
-        const previewItem = {
-          id: '__DEBUG_CARREFOUR__',
-          name: fullName,
-          brand,
-          barcode: testEan,
-          image: fullImageUrl,
-          category: 'Autres',
-          categoriesTags,
-          tag: '',
-          note: noteParts.join(' · '),
-          sourceDefaults: null,
-        };
-
-        const previewCallback = onPreviewCarrefourItem || onPreviewDelhaizeItem;
-        if (previewCallback) {
-          onClose();
-          previewCallback(previewItem);
-        } else {
-          Alert.alert(
-            `✅ Carrefour.be OK (HTTP ${qvRes.status})`,
-            `${fullName}\n${noteParts.join(' · ')}\nPID : ${pid}`
-          );
-        }
-      } catch {
-        Alert.alert(
-          `❌ Carrefour.be Bloqué (HTTP ${qvRes.status})`,
-          qvRawText.slice(0, 280)
-        );
-      }
-    } catch (err) {
-      Alert.alert('❌ Erreur réseau Carrefour.be', err?.message || String(err));
-    } finally {
-      clearTimeout(timer);
-      setTestingCarrefour(false);
-    }
-  };
-
-  const handleTestCarrefourFrApi = async () => {
-    if (testingCarrefourFr) return;
-    setTestingCarrefourFr(true);
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
-
-    try {
-      const testEan = '3256540000698';
-      const url = `https://www.carrefour.fr/autocomplete?q=${encodeURIComponent(
-        testEan
-      )}&maxResults=4&productCard=true`;
-
-      const res = await fetch(url, {
-        method: 'GET',
-        signal: controller.signal,
-        headers: {
-          Accept: 'application/json, text/plain, */*',
-          'User-Agent':
-            'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
-          Referer: 'https://www.carrefour.fr/',
-          'X-Requested-With': 'XMLHttpRequest',
-        },
-      });
-
-      const rawText = await res.text();
-      console.log('[Carrefour.fr Test] HTTP:', res.status, rawText.slice(0, 300));
-
-      try {
-        const json = JSON.parse(rawText);
-        const firstProduct = json?.data?.products?.[0];
-        const attrs = firstProduct?.attributes;
-
-        if (!attrs) {
-          Alert.alert(
-            `⚠️ Carrefour.fr JSON (HTTP ${res.status})`,
-            rawText.slice(0, 280)
-          );
-          return;
-        }
-
-        const brand = attrs.brand || null;
-        const rawTitle = String(attrs.title || attrs.shortTitle || '').trim();
-        const fullName =
-          brand && !rawTitle.toLowerCase().includes(brand.toLowerCase())
-            ? `${brand} - ${rawTitle}`
-            : rawTitle;
-
-        const rawImagePattern =
-          attrs.images?.paths?.[0] ||
-          attrs.images?.withFormats?.[0]?.pattern ||
-          null;
-        const preferredFormat = attrs.images?.formats?.largest || '540x540';
-        const fullImageUrl = rawImagePattern
-          ? rawImagePattern.replace('p_FORMAT', `p_${preferredFormat}`)
-          : null;
-
-        const categoriesTags = Array.isArray(attrs.categories)
-          ? attrs.categories.map((c) => c?.label).filter(Boolean)
-          : [attrs.topCategoryName].filter(Boolean);
-
-        const eanKey = attrs.ean || testEan;
-        const offersForEan = attrs.offers?.[eanKey] || null;
-        const offerObj =
-          (attrs.offerServiceId && offersForEan?.[attrs.offerServiceId]) ||
-          (offersForEan ? Object.values(offersForEan)[0] : null);
-        const priceObj = offerObj?.attributes?.price || null;
-        const formattedPrice =
-          typeof priceObj?.price === 'number'
-            ? `${priceObj.price.toFixed(2).replace('.', ',')} €`
-            : null;
-
-        const noteParts = [
-          formattedPrice,
-          priceObj?.perUnitLabel || null,
-          attrs.packaging || null,
-          attrs.format || null,
-          attrs.nutriscore?.value
-            ? `Nutri-Score ${attrs.nutriscore.value}`
-            : null,
-        ].filter(Boolean);
-
-        const previewItem = {
-          id: '__DEBUG_CARREFOUR_FR__',
-          name: fullName,
-          brand,
-          barcode: eanKey,
-          image: fullImageUrl,
-          category: 'Autres',
-          categoriesTags,
-          tag: '',
-          note: noteParts.join(' · '),
-          sourceDefaults: null,
-        };
-
-        const previewCallback =
-          onPreviewCarrefourFrItem ||
-          onPreviewCarrefourItem ||
-          onPreviewDelhaizeItem;
-
-        if (previewCallback) {
-          onClose();
-          previewCallback(previewItem);
-        } else {
-          Alert.alert(
-            `✅ Carrefour.fr OK (HTTP ${res.status})`,
-            `${fullName}\n${noteParts.join(' · ')}\nImage : ${fullImageUrl || 'aucune'}`
-          );
-        }
-      } catch {
-        Alert.alert(
-          `❌ Carrefour.fr Bloqué (HTTP ${res.status})`,
-          rawText.slice(0, 280)
-        );
-      }
-    } catch (err) {
-      Alert.alert('❌ Erreur réseau Carrefour.fr', err?.message || String(err));
-    } finally {
-      clearTimeout(timer);
-      setTestingCarrefourFr(false);
-    }
-  };
-
   const handleOpenTags = () => {
     onClose();
     if (onOpenTagsManager) {
@@ -442,7 +52,7 @@ export default function GlobalMenuModal({
     }
   };
 
-  const handleOpenBarcodeDebug = () => {
+  const handleOpenDebugHub = () => {
     onClose();
     if (onOpenBarcodeLookupDebug) {
       onOpenBarcodeLookupDebug();
@@ -514,6 +124,7 @@ export default function GlobalMenuModal({
         <View style={styles.globalMenuCard}>
           <View style={styles.globalMenuHeader}>
             <View style={styles.globalMenuHeaderTop}>
+              <ChristmasSticker variant="dark" size={30} />
               <Text style={styles.globalMenuTitle} numberOfLines={1}>
                 {t(language, 'menuTitle')}
               </Text>
@@ -562,128 +173,39 @@ export default function GlobalMenuModal({
             showsVerticalScrollIndicator={true}
             keyboardShouldPersistTaps="handled"
           >
-            {canDebug && debugMode && (
+            {canDebug && debugMode && onOpenBarcodeLookupDebug && (
               <>
-                {onChangeDebugProOverride && (
-                  <View style={styles.debugPlanWrapper}>
-                    <View style={styles.debugPlanRow}>
-                      {[
-                        { label: 'Auto', value: null },
-                        { label: 'Free', value: false },
-                        { label: 'Pro', value: true },
-                      ].map((opt) => {
-                        const active = debugProOverride === opt.value;
-                        return (
-                          <TouchableOpacity
-                            key={opt.label}
-                            style={[
-                              styles.debugPlanBtn,
-                              active && styles.debugPlanBtnActive,
-                            ]}
-                            onPress={() => onChangeDebugProOverride(opt.value)}
-                          >
-                            <Text
-                              style={[
-                                styles.debugPlanBtnText,
-                                active && styles.debugPlanBtnTextActive,
-                              ]}
-                            >
-                              {opt.label}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
+                <TouchableOpacity
+                  style={styles.globalMenuItem}
+                  onPress={handleOpenDebugHub}
+                >
+                  <View
+                    style={[
+                      styles.menuIconCircle,
+                      { backgroundColor: '#FEF3C7' },
+                    ]}
+                  >
+                    <Ionicons
+                      name="construct-outline"
+                      size={20}
+                      color="#B45309"
+                    />
                   </View>
-                )}
-
-                {onOpenBarcodeLookupDebug && (
-                  <TouchableOpacity
-                    style={styles.globalMenuItem}
-                    onPress={handleOpenBarcodeDebug}
-                  >
-                    <View
-                      style={[
-                        styles.menuIconCircle,
-                        { backgroundColor: '#CCFBF1' },
-                      ]}
-                    >
-                      <Ionicons
-                        name="barcode-outline"
-                        size={20}
-                        color="#0F766E"
-                      />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.globalMenuItemTitle}>
-                        Test Lookup Codes-Barres
-                      </Text>
-                      <Text style={styles.globalMenuItemSub}>
-                        CAG · CBE · DEL · Pipeline
-                      </Text>
-                    </View>
-                    <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
-                  </TouchableOpacity>
-                )}
-
-                <View style={styles.debugPlanWrapper}>
-                  <TouchableOpacity
-                    style={styles.delhaizeTestBtn}
-                    onPress={handleTestDelhaizeApi}
-                    disabled={testingDelhaize}
-                  >
-                    {testingDelhaize ? (
-                      <ActivityIndicator size="small" color="#4338CA" />
-                    ) : (
-                      <Ionicons name="flask-outline" size={16} color="#4338CA" />
-                    )}
-                    <Text style={styles.delhaizeTestBtnText}>
-                      {testingDelhaize
-                        ? 'Test Delhaize en cours...'
-                        : 'Tester API Delhaize (EAN)'}
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.globalMenuItemTitle}>
+                      {t(language, 'debugHubTitle')}
                     </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.carrefourTestBtn}
-                    onPress={handleTestCarrefourApi}
-                    disabled={testingCarrefour}
-                  >
-                    {testingCarrefour ? (
-                      <ActivityIndicator size="small" color="#1D4ED8" />
-                    ) : (
-                      <Ionicons name="flask-outline" size={16} color="#1D4ED8" />
-                    )}
-                    <Text style={styles.carrefourTestBtnText}>
-                      {testingCarrefour
-                        ? 'Test Carrefour.be en cours...'
-                        : 'Tester API Carrefour.be (EAN)'}
+                    <Text style={styles.globalMenuItemSub}>
+                      {t(language, 'debugHubSub')}
                     </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.carrefourFrTestBtn}
-                    onPress={handleTestCarrefourFrApi}
-                    disabled={testingCarrefourFr}
-                  >
-                    {testingCarrefourFr ? (
-                      <ActivityIndicator size="small" color="#0369A1" />
-                    ) : (
-                      <Ionicons name="flask-outline" size={16} color="#0369A1" />
-                    )}
-                    <Text style={styles.carrefourFrTestBtnText}>
-                      {testingCarrefourFr
-                        ? 'Test Carrefour.fr en cours...'
-                        : 'Tester API Carrefour.fr (EAN)'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                </TouchableOpacity>
                 <View style={styles.menuDivider} />
               </>
             )}
 
-            {(user?.isAnonymous || (canDebug && debugMode)) && (
+            {user?.isAnonymous && (
               <>
                 <TouchableOpacity
                   style={styles.globalMenuItem}
@@ -705,14 +227,10 @@ export default function GlobalMenuModal({
                     <Text
                       style={[styles.globalMenuItemTitle, { color: '#16A34A' }]}
                     >
-                      {user?.isAnonymous
-                        ? t(language, 'saveAccountTitle')
-                        : 'Lier un mot de passe (Debug)'}
+                      {t(language, 'saveAccountTitle')}
                     </Text>
                     <Text style={styles.globalMenuItemSub}>
-                      {user?.isAnonymous
-                        ? t(language, 'saveAccountSub')
-                        : `Ajouter une connexion email à ${user?.email || ''}`}
+                      {t(language, 'saveAccountSub')}
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -1053,87 +571,6 @@ const styles = StyleSheet.create({
   },
   langChipTextActive: {
     color: '#FFFFFF',
-  },
-  debugPlanWrapper: {
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-  },
-  debugPlanRow: {
-    flexDirection: 'row',
-    backgroundColor: '#F1F5F9',
-    borderRadius: 10,
-    padding: 3,
-    gap: 4,
-  },
-  debugPlanBtn: {
-    flex: 1,
-    paddingVertical: 6,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  debugPlanBtnActive: {
-    backgroundColor: '#0F172A',
-  },
-  debugPlanBtnText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#475569',
-  },
-  debugPlanBtnTextActive: {
-    color: '#FFFFFF',
-  },
-  delhaizeTestBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#EEF2FF',
-    borderWidth: 1,
-    borderColor: '#C7D2FE',
-    borderRadius: 10,
-    paddingVertical: 9,
-    paddingHorizontal: 10,
-  },
-  delhaizeTestBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#4338CA',
-  },
-  carrefourTestBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    borderRadius: 10,
-    paddingVertical: 9,
-    paddingHorizontal: 10,
-    marginTop: 6,
-  },
-  carrefourTestBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#1D4ED8',
-  },
-  carrefourFrTestBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#F0F9FF',
-    borderWidth: 1,
-    borderColor: '#BAE6FD',
-    borderRadius: 10,
-    paddingVertical: 9,
-    paddingHorizontal: 10,
-    marginTop: 6,
-  },
-  carrefourFrTestBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#0369A1',
   },
   versionFooterText: {
     textAlign: 'center',

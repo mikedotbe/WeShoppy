@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { t } from '../i18n/translations';
 import {
   DEFAULT_CATALOG_DATASET_ID,
   canonicalCatalogKey,
@@ -29,35 +30,70 @@ import {
   updateCatalogEntryDoc,
 } from '../services/catalogService';
 
+function CatalogThumb({ uri, hasBarcode, size = 46 }) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [uri]);
+
+  if (uri && !failed) {
+    return (
+      <Image
+        source={{ uri }}
+        style={[styles.thumb, { width: size, height: size }]}
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+
+  return (
+    <View
+      style={[
+        styles.thumb,
+        styles.thumbPlaceholder,
+        { width: size, height: size },
+      ]}
+    >
+      <Ionicons
+        name={hasBarcode ? 'barcode-outline' : 'create-outline'}
+        size={Math.round(size * 0.44)}
+        color="#64748B"
+      />
+    </View>
+  );
+}
+
 export default function PersonalCatalogModal({
   visible,
   onClose,
   uid,
+  language = 'fr',
   entries = [],
   debugMode = false,
   scannerActive = false,
   onOpenScannerForBarcode,
+  onReplaceEntryImage = null, // Point d'extension : async (entry) => newImageUri | null
 }) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [onlyDuplicates, setOnlyDuplicates] = useState(false);
-  const [onlySuspectBarcodes, setOnlySuspectBarcodes] = useState(false);
+  const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'barcode' | 'manual' | 'duplicates' | 'suspect'
+  const [sortMode, setSortMode] = useState('recent'); // 'recent' | 'alpha' | 'category'
 
   const [editingEntry, setEditingEntry] = useState(null);
   const [editName, setEditName] = useState('');
   const [editBarcode, setEditBarcode] = useState('');
   const [editUnit, setEditUnit] = useState('');
+  const [editImage, setEditImage] = useState(null);
   const [editAliases, setEditAliases] = useState([]);
   const [newAlias, setNewAlias] = useState('');
   const [saving, setSaving] = useState(false);
 
-  // État pour la modale d'arbitrage de doublon
-  const [mergePair, setMergePair] = useState(null); // { primary, secondary }
+  const [mergePair, setMergePair] = useState(null);
   const [mergeChosenName, setMergeChosenName] = useState('');
   const [mergeChosenImage, setMergeChosenImage] = useState(null);
   const [mergeChosenBarcode, setMergeChosenBarcode] = useState(null);
   const [merging, setMerging] = useState(false);
 
-  // Dataset sauvegardé dans Firestore (`users/{uid}/catalogDatasets/default_test_set`)
   const [savedDatasetCount, setSavedDatasetCount] = useState(0);
   const [datasetBusy, setDatasetBusy] = useState(false);
 
@@ -101,7 +137,7 @@ export default function PersonalCatalogModal({
     customEntries.forEach((item) => {
       const keys = new Set(
         [item.name, ...(item.aliases || [])]
-          .map((t) => canonicalCatalogKey(t))
+          .map((txt) => canonicalCatalogKey(txt))
           .filter(Boolean)
       );
       keys.forEach((k) => {
@@ -124,28 +160,71 @@ export default function PersonalCatalogModal({
     return dupIds;
   }, [customEntries]);
 
+  // Si tous les doublons ou codes suspects viennent d'être épurés, revenir proprement sur "Tous"
+  useEffect(() => {
+    if (activeFilter === 'duplicates' && duplicateMap.size === 0) {
+      setActiveFilter('all');
+    }
+    if (activeFilter === 'suspect' && suspectBarcodeIds.size === 0) {
+      setActiveFilter('all');
+    }
+  }, [activeFilter, duplicateMap.size, suspectBarcodeIds.size]);
+
+  const counts = useMemo(() => {
+    let barcode = 0;
+    let manual = 0;
+    customEntries.forEach((item) => {
+      if (item.barcode) barcode += 1;
+      else manual += 1;
+    });
+    return {
+      all: customEntries.length,
+      barcode,
+      manual,
+      duplicates: duplicateMap.size,
+      suspect: suspectBarcodeIds.size,
+    };
+  }, [customEntries, duplicateMap.size, suspectBarcodeIds.size]);
+
   const filteredEntries = useMemo(() => {
     const q = normalizeCatalogText(searchQuery);
-    return customEntries.filter((item) => {
-      if (onlyDuplicates && !duplicateMap.has(item.id)) return false;
-      if (onlySuspectBarcodes && !suspectBarcodeIds.has(item.id)) return false;
+    const list = customEntries.filter((item) => {
+      if (activeFilter === 'barcode' && !item.barcode) return false;
+      if (activeFilter === 'manual' && item.barcode) return false;
+      if (activeFilter === 'duplicates' && !duplicateMap.has(item.id)) return false;
+      if (activeFilter === 'suspect' && !suspectBarcodeIds.has(item.id)) return false;
+
       if (!q) return true;
-      const haystack = [
-        item.name,
-        item.barcode,
-        ...(item.aliases || []),
-      ]
+      const haystack = [item.name, item.barcode, item.category, ...(item.aliases || [])]
         .map((v) => normalizeCatalogText(v))
         .join(' ');
       return haystack.includes(q);
     });
+
+    if (sortMode === 'alpha') {
+      return [...list].sort((a, b) =>
+        String(a.name || '').localeCompare(String(b.name || ''), language)
+      );
+    }
+    if (sortMode === 'category') {
+      return [...list].sort((a, b) => {
+        const catCmp = String(a.category || 'Autres').localeCompare(
+          String(b.category || 'Autres'),
+          language
+        );
+        if (catCmp !== 0) return catCmp;
+        return String(a.name || '').localeCompare(String(b.name || ''), language);
+      });
+    }
+    return list;
   }, [
     customEntries,
     searchQuery,
-    onlyDuplicates,
-    onlySuspectBarcodes,
+    activeFilter,
+    sortMode,
     duplicateMap,
     suspectBarcodeIds,
+    language,
   ]);
 
   const startEditing = (item) => {
@@ -153,6 +232,7 @@ export default function PersonalCatalogModal({
     setEditName(item.name || '');
     setEditBarcode(item.barcode || '');
     setEditUnit(item.unit || 'p');
+    setEditImage(item.image || null);
     setEditAliases([...(item.aliases || [])]);
     setNewAlias('');
   };
@@ -165,7 +245,11 @@ export default function PersonalCatalogModal({
   const handleAddAlias = () => {
     const trimmed = newAlias.trim();
     if (!trimmed) return;
-    if (!editAliases.some((a) => a.toLowerCase() === trimmed.toLowerCase())) {
+    if (
+      !editAliases.some(
+        (a) => canonicalCatalogKey(a) === canonicalCatalogKey(trimmed)
+      )
+    ) {
       setEditAliases((prev) => [...prev, trimmed]);
     }
     setNewAlias('');
@@ -175,11 +259,23 @@ export default function PersonalCatalogModal({
     setEditAliases((prev) => prev.filter((a) => a !== aliasToRemove));
   };
 
+  const handleReplaceImagePress = async () => {
+    if (!onReplaceEntryImage || !editingEntry) return;
+    try {
+      const nextImg = await onReplaceEntryImage(editingEntry);
+      if (nextImg !== undefined) {
+        setEditImage(nextImg || null);
+      }
+    } catch {
+      Alert.alert(t(language, 'errorTitle'), t(language, 'catalogSaveError'));
+    }
+  };
+
   const handleSaveEdit = async () => {
     if (!uid || !editingEntry) return;
     const cleanName = editName.trim();
     if (!cleanName) {
-      Alert.alert('Nom requis', 'Le nom du produit ne peut pas être vide.');
+      Alert.alert(t(language, 'nameRequiredTitle'), t(language, 'nameRequiredMsg'));
       return;
     }
 
@@ -189,11 +285,12 @@ export default function PersonalCatalogModal({
         name: cleanName,
         barcode: editBarcode.trim() || null,
         unit: editUnit.trim() || 'p',
+        image: editImage || null,
         aliases: editAliases,
       });
       closeEditor();
-    } catch (e) {
-      Alert.alert('Erreur', "Impossible d'enregistrer les modifications.");
+    } catch {
+      Alert.alert(t(language, 'errorTitle'), t(language, 'catalogSaveError'));
     } finally {
       setSaving(false);
     }
@@ -201,19 +298,19 @@ export default function PersonalCatalogModal({
 
   const handleDelete = (item) => {
     Alert.alert(
-      'Supprimer cette fiche ?',
-      `« ${item.name} » sera retiré de ta mémoire personnelle.`,
+      t(language, 'catalogDeleteTitle'),
+      t(language, 'catalogDeleteConfirm', { name: item.name }),
       [
-        { text: 'Annuler', style: 'cancel' },
+        { text: t(language, 'cancel'), style: 'cancel' },
         {
-          text: 'Supprimer',
+          text: t(language, 'delete'),
           style: 'destructive',
           onPress: async () => {
             try {
               await deleteCatalogEntryDoc(uid, item.id);
               if (editingEntry?.id === item.id) closeEditor();
-            } catch (e) {
-              Alert.alert('Erreur', 'Suppression impossible.');
+            } catch {
+              Alert.alert(t(language, 'errorTitle'), t(language, 'catalogDeleteError'));
             }
           },
         },
@@ -238,8 +335,8 @@ export default function PersonalCatalogModal({
         barcode: mergeChosenBarcode,
       });
       setMergePair(null);
-    } catch (e) {
-      Alert.alert('Erreur', 'Le regroupement a échoué.');
+    } catch {
+      Alert.alert(t(language, 'errorTitle'), t(language, 'catalogMergeError'));
     } finally {
       setMerging(false);
     }
@@ -248,7 +345,10 @@ export default function PersonalCatalogModal({
   const handleSaveDatasetToDb = async () => {
     if (!uid) return;
     if (customEntries.length === 0) {
-      Alert.alert('Aucune fiche', 'Aucune fiche personnalisée à enregistrer dans le set.');
+      Alert.alert(
+        t(language, 'catalogEmptyTitle'),
+        t(language, 'catalogDatasetEmptyToSave')
+      );
       return;
     }
 
@@ -261,11 +361,11 @@ export default function PersonalCatalogModal({
       );
       setSavedDatasetCount(count);
       Alert.alert(
-        'Set enregistré en base',
-        `${count} fiche(s) sauvegardée(s) dans Firestore.`
+        t(language, 'catalogDatasetSavedTitle'),
+        t(language, 'catalogDatasetSavedMsg', { count })
       );
-    } catch (e) {
-      Alert.alert('Erreur', "Impossible d'enregistrer le set dans Firestore.");
+    } catch {
+      Alert.alert(t(language, 'errorTitle'), t(language, 'catalogSaveError'));
     } finally {
       setDatasetBusy(false);
     }
@@ -273,30 +373,26 @@ export default function PersonalCatalogModal({
 
   const handleInjectDatasetFromDb = async () => {
     if (!uid) return;
-
     try {
       setDatasetBusy(true);
       const docData = await getCatalogDatasetDoc(uid, DEFAULT_CATALOG_DATASET_ID);
       const list = Array.isArray(docData?.entries) ? docData.entries : [];
       if (list.length === 0) {
         Alert.alert(
-          'Set vide',
-          'Aucun dataset enregistré dans Firestore pour ce compte.'
+          t(language, 'catalogDatasetEmptyTitle'),
+          t(language, 'catalogDatasetEmptyMsg')
         );
         return;
       }
 
-      const count = await restoreCatalogDatasetDoc(
-        uid,
-        DEFAULT_CATALOG_DATASET_ID
-      );
+      const count = await restoreCatalogDatasetDoc(uid, DEFAULT_CATALOG_DATASET_ID);
       setSavedDatasetCount(list.length);
       Alert.alert(
-        'Set réinjecté',
-        `${count} fiche(s) du set écrasée(s). Les autres fiches du catalogue n'ont pas été touchées.`
+        t(language, 'catalogDatasetRestoredTitle'),
+        t(language, 'catalogDatasetRestoredMsg', { count })
       );
-    } catch (e) {
-      Alert.alert('Erreur', 'Impossible de réinjecter le set depuis Firestore.');
+    } catch {
+      Alert.alert(t(language, 'errorTitle'), t(language, 'catalogSaveError'));
     } finally {
       setDatasetBusy(false);
     }
@@ -310,6 +406,7 @@ export default function PersonalCatalogModal({
       name: editName,
       barcode: editBarcode,
       unit: editUnit,
+      image: editImage,
       aliases: [...editAliases],
     };
 
@@ -319,6 +416,7 @@ export default function PersonalCatalogModal({
       setEditingEntry(draftSnapshot.entry);
       setEditName(draftSnapshot.name);
       setEditUnit(draftSnapshot.unit);
+      setEditImage(draftSnapshot.image);
       setEditAliases(draftSnapshot.aliases);
       setNewAlias('');
 
@@ -340,17 +438,7 @@ export default function PersonalCatalogModal({
     return (
       <View style={[styles.card, isSuspect && styles.cardSuspect]}>
         <View style={styles.cardTopRow}>
-          {item.image ? (
-            <Image source={{ uri: item.image }} style={styles.thumb} />
-          ) : (
-            <View style={[styles.thumb, styles.thumbPlaceholder]}>
-              <Ionicons
-                name={item.barcode ? 'barcode-outline' : 'create-outline'}
-                size={20}
-                color="#64748B"
-              />
-            </View>
-          )}
+          <CatalogThumb uri={item.image} hasBarcode={Boolean(item.barcode)} />
 
           <View style={styles.cardInfo}>
             <Text style={styles.cardTitle} numberOfLines={2}>
@@ -360,10 +448,7 @@ export default function PersonalCatalogModal({
             <View style={styles.metaRow}>
               {item.barcode ? (
                 <View
-                  style={[
-                    styles.badgeBarcode,
-                    isSuspect && styles.badgeSuspect,
-                  ]}
+                  style={[styles.badgeBarcode, isSuspect && styles.badgeSuspect]}
                 >
                   <Ionicons
                     name={isSuspect ? 'warning-outline' : 'barcode-outline'}
@@ -378,19 +463,31 @@ export default function PersonalCatalogModal({
                     numberOfLines={1}
                   >
                     {isSuspect
-                      ? `Code suspect (${String(item.barcode).length} car.)`
+                      ? t(language, 'catalogSuspectLength', {
+                          count: String(item.barcode).length,
+                        })
                       : item.barcode}
                   </Text>
                 </View>
               ) : (
                 <View style={styles.badgeManual}>
-                  <Text style={styles.badgeManualText}>Sans code-barres</Text>
+                  <Text style={styles.badgeManualText}>
+                    {t(language, 'catalogNoBarcodeBadge')}
+                  </Text>
                 </View>
               )}
 
               {item.unit && item.unit !== 'p' ? (
                 <View style={styles.badgeUnit}>
                   <Text style={styles.badgeUnitText}>{item.unit}</Text>
+                </View>
+              ) : null}
+
+              {sortMode === 'category' && item.category ? (
+                <View style={styles.badgeCategory}>
+                  <Text style={styles.badgeCategoryText} numberOfLines={1}>
+                    {item.category}
+                  </Text>
                 </View>
               ) : null}
             </View>
@@ -403,7 +500,9 @@ export default function PersonalCatalogModal({
 
             {extraAliases.length > 0 && (
               <Text style={styles.aliasLine} numberOfLines={2}>
-                Alias : {extraAliases.join(', ')}
+                {t(language, 'catalogAliasesPrefix', {
+                  aliases: extraAliases.join(', '),
+                })}
               </Text>
             )}
           </View>
@@ -424,18 +523,27 @@ export default function PersonalCatalogModal({
           </View>
         </View>
 
+        {/* Affichage doublon sur 2 lignes : libellé pleine largeur au-dessus, bouton Garder en dessous */}
         {duplicateTarget && (
           <View style={styles.duplicateBanner}>
-            <Text style={styles.duplicateText} numberOfLines={1}>
-              Doublon avec « {duplicateTarget.name} »
+            <Text style={styles.duplicateText}>
+              {t(language, 'catalogDuplicateWith', { name: duplicateTarget.name })}
             </Text>
-            <TouchableOpacity
-              style={styles.mergeBtn}
-              onPress={() => openMergeDialog(item, duplicateTarget)}
-            >
-              <Ionicons name="checkmark-circle-outline" size={14} color="#FFFFFF" />
-              <Text style={styles.mergeBtnText}>Garder celui-ci</Text>
-            </TouchableOpacity>
+            <View style={styles.duplicateActionsRow}>
+              <TouchableOpacity
+                style={styles.mergeBtn}
+                onPress={() => openMergeDialog(item, duplicateTarget)}
+              >
+                <Ionicons
+                  name="checkmark-circle-outline"
+                  size={15}
+                  color="#FFFFFF"
+                />
+                <Text style={styles.mergeBtnText}>
+                  {t(language, 'catalogKeepThisBtn')}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         )}
       </View>
@@ -470,10 +578,12 @@ export default function PersonalCatalogModal({
       >
         <SafeAreaView style={styles.container}>
           <View style={styles.header}>
-            <View>
-              <Text style={styles.headerTitle}>Mes produits personnalisés</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.headerTitle}>
+                {t(language, 'catalogModalTitle')}
+              </Text>
               <Text style={styles.headerSubtitle}>
-                {customEntries.length} fiche{customEntries.length > 1 ? 's' : ''} (manuels & modifiés)
+                {t(language, 'catalogModalSubtitle', { count: customEntries.length })}
               </Text>
             </View>
             <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
@@ -486,7 +596,7 @@ export default function PersonalCatalogModal({
               <Ionicons name="search" size={18} color="#64748B" />
               <TextInput
                 style={styles.searchInput}
-                placeholder="Rechercher un nom, alias ou code-barres..."
+                placeholder={t(language, 'catalogSearchPlaceholder')}
                 placeholderTextColor="#94A3B8"
                 value={searchQuery}
                 onChangeText={setSearchQuery}
@@ -499,54 +609,119 @@ export default function PersonalCatalogModal({
               )}
             </View>
 
-            <View style={styles.chipsRow}>
-              {suspectBarcodeIds.size > 0 && (
-                <TouchableOpacity
-                  style={[
-                    styles.suspectFilterChip,
-                    onlySuspectBarcodes && styles.suspectFilterChipActive,
-                  ]}
-                  onPress={() => setOnlySuspectBarcodes((v) => !v)}
-                >
-                  <Ionicons
-                    name="warning-outline"
-                    size={15}
-                    color={onlySuspectBarcodes ? '#FFFFFF' : '#B91C1C'}
-                  />
-                  <Text
-                    style={[
-                      styles.suspectFilterText,
-                      onlySuspectBarcodes && styles.suspectFilterTextActive,
-                    ]}
+            {/* Filtres rapides */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipsRow}
+            >
+              {[
+                { id: 'all', label: t(language, 'catalogFilterAll', { count: counts.all }) },
+                { id: 'barcode', label: t(language, 'catalogFilterBarcode', { count: counts.barcode }) },
+                { id: 'manual', label: t(language, 'catalogFilterManual', { count: counts.manual }) },
+              ].map((chip) => {
+                const active = activeFilter === chip.id;
+                return (
+                  <TouchableOpacity
+                    key={chip.id}
+                    style={[styles.filterChip, active && styles.filterChipActive]}
+                    onPress={() => setActiveFilter(chip.id)}
                   >
-                    Codes suspects ({suspectBarcodeIds.size})
-                  </Text>
-                </TouchableOpacity>
-              )}
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        active && styles.filterChipTextActive,
+                      ]}
+                    >
+                      {chip.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
 
-              {duplicateMap.size > 0 && (
+              {counts.duplicates > 0 && (
                 <TouchableOpacity
                   style={[
                     styles.dupFilterChip,
-                    onlyDuplicates && styles.dupFilterChipActive,
+                    activeFilter === 'duplicates' && styles.dupFilterChipActive,
                   ]}
-                  onPress={() => setOnlyDuplicates((v) => !v)}
+                  onPress={() =>
+                    setActiveFilter((prev) =>
+                      prev === 'duplicates' ? 'all' : 'duplicates'
+                    )
+                  }
                 >
                   <Ionicons
                     name="git-merge-outline"
-                    size={15}
-                    color={onlyDuplicates ? '#FFFFFF' : '#B45309'}
+                    size={14}
+                    color={activeFilter === 'duplicates' ? '#FFFFFF' : '#B45309'}
                   />
                   <Text
                     style={[
                       styles.dupFilterText,
-                      onlyDuplicates && styles.dupFilterTextActive,
+                      activeFilter === 'duplicates' && styles.dupFilterTextActive,
                     ]}
                   >
-                    Doublons ({duplicateMap.size})
+                    {t(language, 'catalogFilterDuplicates', { count: counts.duplicates })}
                   </Text>
                 </TouchableOpacity>
               )}
+
+              {counts.suspect > 0 && (
+                <TouchableOpacity
+                  style={[
+                    styles.suspectFilterChip,
+                    activeFilter === 'suspect' && styles.suspectFilterChipActive,
+                  ]}
+                  onPress={() =>
+                    setActiveFilter((prev) =>
+                      prev === 'suspect' ? 'all' : 'suspect'
+                    )
+                  }
+                >
+                  <Ionicons
+                    name="warning-outline"
+                    size={14}
+                    color={activeFilter === 'suspect' ? '#FFFFFF' : '#B91C1C'}
+                  />
+                  <Text
+                    style={[
+                      styles.suspectFilterText,
+                      activeFilter === 'suspect' && styles.suspectFilterTextActive,
+                    ]}
+                  >
+                    {t(language, 'catalogFilterSuspect', { count: counts.suspect })}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </ScrollView>
+
+            {/* Tri rapide */}
+            <View style={styles.sortRow}>
+              <Text style={styles.sortLabel}>{t(language, 'catalogSortLabel')}</Text>
+              {[
+                { id: 'recent', label: t(language, 'catalogSortRecent') },
+                { id: 'alpha', label: t(language, 'catalogSortAlpha') },
+                { id: 'category', label: t(language, 'catalogSortCategory') },
+              ].map((opt) => {
+                const active = sortMode === opt.id;
+                return (
+                  <TouchableOpacity
+                    key={opt.id}
+                    style={[styles.sortChip, active && styles.sortChipActive]}
+                    onPress={() => setSortMode(opt.id)}
+                  >
+                    <Text
+                      style={[
+                        styles.sortChipText,
+                        active && styles.sortChipTextActive,
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
 
             {debugMode && (
@@ -558,20 +733,17 @@ export default function PersonalCatalogModal({
                 >
                   <Ionicons name="cloud-upload-outline" size={14} color="#0F172A" />
                   <Text style={styles.debugBtnText}>
-                    Sauver set ({customEntries.length})
+                    {t(language, 'catalogDebugSaveSet', { count: customEntries.length })}
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={[
-                    styles.debugBtnPrimary,
-                    datasetBusy && { opacity: 0.6 },
-                  ]}
+                  style={[styles.debugBtnPrimary, datasetBusy && { opacity: 0.6 }]}
                   onPress={handleInjectDatasetFromDb}
                   disabled={datasetBusy || saving}
                 >
                   <Ionicons name="cloud-download-outline" size={14} color="#FFFFFF" />
                   <Text style={styles.debugBtnPrimaryText}>
-                    Réinjecter ({savedDatasetCount})
+                    {t(language, 'catalogDebugRestoreSet', { count: savedDatasetCount })}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -587,9 +759,11 @@ export default function PersonalCatalogModal({
             ListEmptyComponent={
               <View style={styles.emptyBox}>
                 <Ionicons name="folder-open-outline" size={40} color="#94A3B8" />
-                <Text style={styles.emptyTitle}>Aucune fiche trouvée</Text>
+                <Text style={styles.emptyTitle}>
+                  {t(language, 'catalogEmptyTitle')}
+                </Text>
                 <Text style={styles.emptySub}>
-                  Seuls tes articles créés manuellement ou modifiés après un scan apparaissent ici.
+                  {t(language, 'catalogEmptySub')}
                 </Text>
               </View>
             }
@@ -615,23 +789,58 @@ export default function PersonalCatalogModal({
               contentContainerStyle={styles.editScrollContent}
             >
               <View style={styles.editHeader}>
-                <Text style={styles.editTitle}>Modifier la fiche</Text>
+                <Text style={styles.editTitle}>
+                  {t(language, 'catalogEditTitle')}
+                </Text>
                 <TouchableOpacity onPress={closeEditor}>
                   <Ionicons name="close" size={22} color="#334155" />
                 </TouchableOpacity>
               </View>
 
-              <Text style={styles.label}>Nom principal</Text>
+              {/* Point d'extension image */}
+              <View style={styles.editImageRow}>
+                <CatalogThumb
+                  uri={editImage}
+                  hasBarcode={Boolean(editBarcode)}
+                  size={56}
+                />
+                <View style={styles.editImageActions}>
+                  {onReplaceEntryImage && (
+                    <TouchableOpacity
+                      style={styles.replaceImgBtn}
+                      onPress={handleReplaceImagePress}
+                    >
+                      <Ionicons name="image-outline" size={16} color="#0F766E" />
+                      <Text style={styles.replaceImgBtnText}>
+                        {t(language, 'catalogReplaceImageBtn')}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                  {editImage && (
+                    <TouchableOpacity
+                      style={styles.removeImgBtn}
+                      onPress={() => setEditImage(null)}
+                    >
+                      <Ionicons name="trash-outline" size={15} color="#DC2626" />
+                      <Text style={styles.removeImgBtnText}>
+                        {t(language, 'removePhotoBtn')}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+
+              <Text style={styles.label}>{t(language, 'catalogPrimaryNameLabel')}</Text>
               <TextInput
                 style={styles.input}
                 value={editName}
                 onChangeText={setEditName}
-                placeholder="Nom du produit"
+                placeholder={t(language, 'productNamePlaceholder')}
               />
 
               <View style={styles.rowInputs}>
                 <View style={{ flex: 2 }}>
-                  <Text style={styles.label}>Code-barres (EAN)</Text>
+                  <Text style={styles.label}>{t(language, 'catalogBarcodeLabel')}</Text>
                   <View style={styles.barcodeInputRow}>
                     <TextInput
                       style={[styles.input, { flex: 1, marginBottom: 0 }]}
@@ -652,7 +861,7 @@ export default function PersonalCatalogModal({
                 </View>
 
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.label}>Unité défaut</Text>
+                  <Text style={styles.label}>{t(language, 'catalogDefaultUnitLabel')}</Text>
                   <TextInput
                     style={styles.input}
                     value={editUnit}
@@ -662,7 +871,7 @@ export default function PersonalCatalogModal({
                 </View>
               </View>
 
-              <Text style={styles.label}>Alias enregistrés</Text>
+              <Text style={styles.label}>{t(language, 'catalogSavedAliasesLabel')}</Text>
               <View style={styles.aliasChipsWrap}>
                 {editAliases.map((alias) => (
                   <View key={alias} style={styles.aliasChip}>
@@ -679,7 +888,7 @@ export default function PersonalCatalogModal({
                   style={[styles.input, { flex: 1, marginBottom: 0 }]}
                   value={newAlias}
                   onChangeText={setNewAlias}
-                  placeholder="Ajouter un alias..."
+                  placeholder={t(language, 'catalogAddAliasPlaceholder')}
                   onSubmitEditing={handleAddAlias}
                 />
                 <TouchableOpacity style={styles.addAliasBtn} onPress={handleAddAlias}>
@@ -694,7 +903,9 @@ export default function PersonalCatalogModal({
                     onPress={() => handleDelete(editingEntry)}
                   >
                     <Ionicons name="trash-outline" size={18} color="#DC2626" />
-                    <Text style={styles.deleteBtnFullText}>Supprimer</Text>
+                    <Text style={styles.deleteBtnFullText}>
+                      {t(language, 'delete')}
+                    </Text>
                   </TouchableOpacity>
                 )}
 
@@ -704,7 +915,7 @@ export default function PersonalCatalogModal({
                   disabled={saving}
                 >
                   <Text style={styles.saveBtnText}>
-                    {saving ? 'Enregistrement...' : 'Enregistrer'}
+                    {saving ? t(language, 'catalogSaving') : t(language, 'save')}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -713,7 +924,7 @@ export default function PersonalCatalogModal({
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Modale d'arbitrage pour regrouper un doublon en choisissant les infos prioritaires */}
+      {/* Modale d'arbitrage de doublon */}
       <Modal
         visible={Boolean(visible && !scannerActive && mergePair)}
         animationType="fade"
@@ -727,7 +938,9 @@ export default function PersonalCatalogModal({
               contentContainerStyle={styles.editScrollContent}
             >
               <View style={styles.editHeader}>
-                <Text style={styles.editTitle}>Garder cette fiche principale</Text>
+                <Text style={styles.editTitle}>
+                  {t(language, 'catalogMergeTitle')}
+                </Text>
                 <TouchableOpacity onPress={() => setMergePair(null)}>
                   <Ionicons name="close" size={22} color="#334155" />
                 </TouchableOpacity>
@@ -736,13 +949,17 @@ export default function PersonalCatalogModal({
               {mergePair && (
                 <>
                   <Text style={styles.mergeInfoText}>
-                    La fiche « {mergePair.primary.name} » sera conservée et «{' '}
-                    {mergePair.secondary.name} » sera ajoutée en alias puis supprimée.
+                    {t(language, 'catalogMergeDesc', {
+                      primary: mergePair.primary.name,
+                      secondary: mergePair.secondary.name,
+                    })}
                   </Text>
 
                   {hasDiffNames && (
                     <>
-                      <Text style={styles.label}>Nom principal à conserver</Text>
+                      <Text style={styles.label}>
+                        {t(language, 'catalogMergeNameChoice')}
+                      </Text>
                       <View style={styles.choiceList}>
                         {[mergePair.primary.name, mergePair.secondary.name].map(
                           (candidateName) => {
@@ -758,9 +975,7 @@ export default function PersonalCatalogModal({
                               >
                                 <Ionicons
                                   name={
-                                    selected
-                                      ? 'radio-button-on'
-                                      : 'radio-button-off'
+                                    selected ? 'radio-button-on' : 'radio-button-off'
                                   }
                                   size={18}
                                   color={selected ? '#0F766E' : '#64748B'}
@@ -783,7 +998,9 @@ export default function PersonalCatalogModal({
 
                   {hasDiffImages && (
                     <>
-                      <Text style={styles.label}>Photo à conserver</Text>
+                      <Text style={styles.label}>
+                        {t(language, 'catalogMergeImageChoice')}
+                      </Text>
                       <View style={styles.imageChoicesRow}>
                         {[
                           {
@@ -805,10 +1022,7 @@ export default function PersonalCatalogModal({
                               ]}
                               onPress={() => setMergeChosenImage(imgOpt.uri)}
                             >
-                              <Image
-                                source={{ uri: imgOpt.uri }}
-                                style={styles.imageChoicePreview}
-                              />
+                              <CatalogThumb uri={imgOpt.uri} hasBarcode size={64} />
                               <Text
                                 style={styles.imageChoiceCaption}
                                 numberOfLines={1}
@@ -824,7 +1038,9 @@ export default function PersonalCatalogModal({
 
                   {hasDiffBarcodes && (
                     <>
-                      <Text style={styles.label}>Code-barres (EAN) à conserver</Text>
+                      <Text style={styles.label}>
+                        {t(language, 'catalogMergeBarcodeChoice')}
+                      </Text>
                       <View style={styles.choiceList}>
                         {[
                           mergePair.primary.barcode,
@@ -842,9 +1058,7 @@ export default function PersonalCatalogModal({
                             >
                               <Ionicons
                                 name={
-                                  selected
-                                    ? 'radio-button-on'
-                                    : 'radio-button-off'
+                                  selected ? 'radio-button-on' : 'radio-button-off'
                                 }
                                 size={18}
                                 color={selected ? '#0F766E' : '#64748B'}
@@ -869,7 +1083,9 @@ export default function PersonalCatalogModal({
                       style={styles.cancelBtn}
                       onPress={() => setMergePair(null)}
                     >
-                      <Text style={styles.cancelBtnText}>Annuler</Text>
+                      <Text style={styles.cancelBtnText}>
+                        {t(language, 'cancel')}
+                      </Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
@@ -878,7 +1094,9 @@ export default function PersonalCatalogModal({
                       disabled={merging}
                     >
                       <Text style={styles.saveBtnText}>
-                        {merging ? 'Regroupement...' : 'Confirmer'}
+                        {merging
+                          ? t(language, 'catalogMerging')
+                          : t(language, 'confirm')}
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -934,13 +1152,28 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, fontSize: 14, color: '#0F172A' },
   chipsRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
     gap: 8,
+    paddingVertical: 2,
   },
+  filterChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  filterChipActive: {
+    backgroundColor: '#0F766E',
+    borderColor: '#0F766E',
+  },
+  filterChipText: { fontSize: 12, fontWeight: '600', color: '#334155' },
+  filterChipTextActive: { color: '#FFFFFF' },
   suspectFilterChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 999,
@@ -957,7 +1190,7 @@ const styles = StyleSheet.create({
   dupFilterChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 999,
@@ -968,6 +1201,21 @@ const styles = StyleSheet.create({
   dupFilterChipActive: { backgroundColor: '#D97706', borderColor: '#D97706' },
   dupFilterText: { fontSize: 12, fontWeight: '600', color: '#B45309' },
   dupFilterTextActive: { color: '#FFFFFF' },
+  sortRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sortLabel: { fontSize: 12, fontWeight: '600', color: '#64748B', marginRight: 2 },
+  sortChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: '#E2E8F0',
+  },
+  sortChipActive: { backgroundColor: '#0F172A' },
+  sortChipText: { fontSize: 11, fontWeight: '600', color: '#334155' },
+  sortChipTextActive: { color: '#FFFFFF' },
   debugBar: {
     flexDirection: 'row',
     gap: 8,
@@ -984,11 +1232,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: '#E2E8F0',
   },
-  debugBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
+  debugBtnText: { fontSize: 12, fontWeight: '700', color: '#0F172A' },
   debugBtnPrimary: {
     flex: 1,
     flexDirection: 'row',
@@ -1000,11 +1244,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: '#0F766E',
   },
-  debugBtnPrimaryText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
+  debugBtnPrimaryText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
   listContent: { padding: 16, paddingBottom: 40, gap: 10 },
   card: {
     backgroundColor: '#FFFFFF',
@@ -1018,7 +1258,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFDFD',
   },
   cardTopRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  thumb: { width: 46, height: 46, borderRadius: 8, backgroundColor: '#F1F5F9' },
+  thumb: { borderRadius: 8, backgroundColor: '#F1F5F9' },
   thumbPlaceholder: { alignItems: 'center', justifyContent: 'center' },
   cardInfo: { flex: 1, gap: 4 },
   cardTitle: { fontSize: 15, fontWeight: '600', color: '#0F172A' },
@@ -1034,16 +1274,9 @@ const styles = StyleSheet.create({
     maxWidth: '100%',
   },
   badgeBarcodeText: { fontSize: 11, fontWeight: '600', color: '#0F766E' },
-  badgeSuspect: {
-    backgroundColor: '#FEE2E2',
-  },
-  badgeSuspectText: {
-    color: '#B91C1C',
-  },
-  suspectDetailText: {
-    fontSize: 11,
-    color: '#991B1B',
-  },
+  badgeSuspect: { backgroundColor: '#FEE2E2' },
+  badgeSuspectText: { color: '#B91C1C' },
+  suspectDetailText: { fontSize: 11, color: '#991B1B' },
   badgeManual: {
     backgroundColor: '#F1F5F9',
     paddingHorizontal: 7,
@@ -1058,6 +1291,14 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   badgeUnitText: { fontSize: 11, fontWeight: '600', color: '#0369A1' },
+  badgeCategory: {
+    backgroundColor: '#F3E8FF',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    maxWidth: '100%',
+  },
+  badgeCategoryText: { fontSize: 11, fontWeight: '600', color: '#6B21A8' },
   aliasLine: { fontSize: 12, color: '#64748B' },
   cardActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   iconBtn: {
@@ -1068,27 +1309,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // Doublon sur 2 lignes (texte pleine largeur au-dessus, action en dessous)
   duplicateBanner: {
     marginTop: 10,
     paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: '#FEF3C7',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 8,
   },
-  duplicateText: { flex: 1, fontSize: 12, fontWeight: '600', color: '#B45309' },
+  duplicateText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#B45309',
+    lineHeight: 17,
+  },
+  duplicateActionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+  },
   mergeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'center',
+    gap: 5,
     backgroundColor: '#D97706',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
   },
-  mergeBtnText: { fontSize: 12, fontWeight: '600', color: '#FFFFFF' },
+  mergeBtnText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
   emptyBox: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: 24, gap: 8 },
   emptyTitle: { fontSize: 16, fontWeight: '600', color: '#334155' },
   emptySub: { fontSize: 13, color: '#64748B', textAlign: 'center' },
@@ -1104,10 +1353,7 @@ const styles = StyleSheet.create({
     maxHeight: '85%',
     width: '100%',
   },
-  editScrollContent: {
-    padding: 18,
-    gap: 8,
-  },
+  editScrollContent: { padding: 18, gap: 8 },
   editHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1115,6 +1361,33 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   editTitle: { fontSize: 17, fontWeight: '700', color: '#0F172A' },
+  editImageRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginVertical: 4,
+  },
+  editImageActions: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  replaceImgBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+    backgroundColor: '#CCFBF1',
+  },
+  replaceImgBtnText: { fontSize: 12, fontWeight: '700', color: '#0F766E' },
+  removeImgBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+    backgroundColor: '#FEF2F2',
+  },
+  removeImgBtnText: { fontSize: 12, fontWeight: '600', color: '#DC2626' },
   label: { fontSize: 12, fontWeight: '600', color: '#475569', marginTop: 4 },
   input: {
     backgroundColor: '#F8FAFC',
@@ -1192,15 +1465,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   saveBtnText: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
-  mergeInfoText: {
-    fontSize: 13,
-    color: '#475569',
-    lineHeight: 19,
-  },
-  choiceList: {
-    gap: 6,
-    marginTop: 2,
-  },
+  mergeInfoText: { fontSize: 13, color: '#475569', lineHeight: 19 },
+  choiceList: { gap: 6, marginTop: 2 },
   choiceOption: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1212,25 +1478,10 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     backgroundColor: '#F8FAFC',
   },
-  choiceOptionActive: {
-    borderColor: '#0F766E',
-    backgroundColor: '#F0FDFA',
-  },
-  choiceOptionText: {
-    flex: 1,
-    fontSize: 13,
-    color: '#334155',
-    fontWeight: '500',
-  },
-  choiceOptionTextActive: {
-    color: '#0F766E',
-    fontWeight: '700',
-  },
-  imageChoicesRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 4,
-  },
+  choiceOptionActive: { borderColor: '#0F766E', backgroundColor: '#F0FDFA' },
+  choiceOptionText: { flex: 1, fontSize: 13, color: '#334155', fontWeight: '500' },
+  choiceOptionTextActive: { color: '#0F766E', fontWeight: '700' },
+  imageChoicesRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
   imageChoiceCard: {
     flex: 1,
     alignItems: 'center',
@@ -1241,19 +1492,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
     gap: 6,
   },
-  imageChoiceCardActive: {
-    borderColor: '#0F766E',
-    backgroundColor: '#F0FDFA',
-  },
-  imageChoicePreview: {
-    width: 64,
-    height: 64,
-    borderRadius: 8,
-    backgroundColor: '#FFFFFF',
-  },
-  imageChoiceCaption: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#334155',
-  },
+  imageChoiceCardActive: { borderColor: '#0F766E', backgroundColor: '#F0FDFA' },
+  imageChoiceCaption: { fontSize: 11, fontWeight: '600', color: '#334155' },
 });

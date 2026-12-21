@@ -9,7 +9,9 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { getContrastTextColor } from '../constants/colors';
 import { t } from '../i18n/translations';
+import { isChristmasSeason } from '../utils/seasonalTheme';
 import StoreLogo from './StoreLogo';
+import ChristmasSticker from './ChristmasSticker';
 
 const DELIVERY_LABELS = {
   fr: {
@@ -61,6 +63,7 @@ export default function ListHeaderBar({
   activeListColor = '#0F172A',
   orderedLists = [],
   listColors = {},
+  remainingCountByList = {},
   currentUserUid,
   isListOwner = false,
   isListAdmin = false,
@@ -174,7 +177,11 @@ export default function ListHeaderBar({
           onPress={onOpenManageActiveList}
         >
           <View style={styles.headerTitleRow}>
-            <StoreLogo storeId={activeList?.storeId} size={28} />
+            {!activeList?.storeId && isChristmasSeason() ? (
+              <ChristmasSticker variant="outline" size={30} />
+            ) : (
+              <StoreLogo storeId={activeList?.storeId} size={28} />
+            )}
             <Text
               style={[styles.headerTitle, { color: headerTextColor }]}
               numberOfLines={1}
@@ -292,12 +299,13 @@ export default function ListHeaderBar({
             keyExtractor={(l) => l.id}
             renderItem={({ item }) => {
               const isActive = item.id === activeListId;
-              const isInvited = Boolean(
-                item.ownerUid && item.ownerUid !== currentUserUid
-              );
               const itemColor = getColorForList(item.id);
               const isCustomColor = Boolean(listColors[item.id]);
               const activeChipTextColor = getContrastTextColor(itemColor);
+              const isDarkActive = isActive && activeChipTextColor === '#FFFFFF';
+              const listRemaining = Number(
+                remainingCountByList[item.id] ?? item.remainingCount ?? 0
+              );
 
               return (
                 <TouchableOpacity
@@ -314,19 +322,6 @@ export default function ListHeaderBar({
                   onLongPress={() => onLongPressList?.(item)}
                 >
                   <StoreLogo storeId={item.storeId} size={18} />
-                  {isInvited && (
-                    <Ionicons
-                      name="people"
-                      size={14}
-                      color={
-                        isActive
-                          ? activeChipTextColor === '#FFFFFF'
-                            ? '#34D399'
-                            : '#059669'
-                          : '#059669'
-                      }
-                    />
-                  )}
                   <Text
                     style={[
                       styles.listChipText,
@@ -337,10 +332,32 @@ export default function ListHeaderBar({
                     ]}
                   >
                     {item.name}
-                    {item.memberUids?.length > 1
-                      ? ` (${item.memberUids.length})`
-                      : ''}
                   </Text>
+                  {listRemaining > 0 && (
+                    <View
+                      style={[
+                        styles.listCountBadge,
+                        isActive
+                          ? {
+                              backgroundColor: isDarkActive
+                                ? 'rgba(255, 255, 255, 0.22)'
+                                : 'rgba(15, 23, 42, 0.12)',
+                            }
+                          : styles.listCountBadgeInactive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.listCountBadgeText,
+                          isActive
+                            ? { color: activeChipTextColor }
+                            : styles.listCountBadgeTextInactive,
+                        ]}
+                      >
+                        {listRemaining > 99 ? '99+' : listRemaining}
+                      </Text>
+                    </View>
+                  )}
                 </TouchableOpacity>
               );
             }}
@@ -464,6 +481,24 @@ const styles = StyleSheet.create({
     color: '#475569',
     fontWeight: '600',
     fontSize: 13,
+  },
+  listCountBadge: {
+    minWidth: 19,
+    height: 19,
+    borderRadius: 10,
+    paddingHorizontal: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  listCountBadgeInactive: {
+    backgroundColor: '#113127',
+  },
+  listCountBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  listCountBadgeTextInactive: {
+    color: '#FFFFFF',
   },
   newListChip: {
     flexDirection: 'row',

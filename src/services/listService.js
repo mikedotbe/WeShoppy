@@ -168,6 +168,12 @@ export const deleteLoyaltyCardDoc = async ({
   }
 };
 
+export const isItemCompleted = (item) => {
+  const qty = item?.quantity || 1;
+  const picked = item?.pickedQuantity ?? (item?.checked ? qty : 0);
+  return Boolean(item?.checked || picked >= qty);
+};
+
 export const createListDoc = async ({
   uid,
   name,
@@ -181,6 +187,7 @@ export const createListDoc = async ({
     name,
     storeId: storeId || null,
     tags: dedupeTags(tags),
+    remainingCount: 0,
     ...(bofrostSelected
       ? {
           listType: 'bofrost',
@@ -555,6 +562,7 @@ export const moveItemToListDoc = async ({
   batch.delete(sourceItemRef);
   await batch.commit();
 
+  const targetListUpdates = {};
   if (cleanTag) {
     const currentTargetTags = Array.isArray(targetListData.tags)
       ? targetListData.tags
@@ -563,10 +571,21 @@ export const moveItemToListDoc = async ({
       (tName) => normalizeTagKey(tName) === normalizeTagKey(cleanTag)
     );
     if (!alreadyInTarget) {
-      await updateDoc(targetListRef, {
-        tags: arrayUnion(cleanTag),
-      }).catch(() => {});
+      targetListUpdates.tags = arrayUnion(cleanTag);
     }
+  }
+
+  const movedIsCompleted = Boolean(item.checked) || itemPicked >= itemQty;
+  if (
+    !existingDoc &&
+    !movedIsCompleted &&
+    typeof targetListData.remainingCount === 'number'
+  ) {
+    targetListUpdates.remainingCount = targetListData.remainingCount + 1;
+  }
+
+  if (Object.keys(targetListUpdates).length > 0) {
+    await updateDoc(targetListRef, targetListUpdates).catch(() => {});
   }
 };
 
@@ -582,12 +601,6 @@ export function buildListSections({
   resolveCanonicalTag,
   getColorForTag,
 }) {
-  const isItemCompleted = (item) => {
-    const qty = item.quantity || 1;
-    const picked = item.pickedQuantity ?? (item.checked ? qty : 0);
-    return Boolean(item.checked || picked >= qty);
-  };
-
   const pendingItems = filteredItems.filter((i) => !isItemCompleted(i));
   const completedItems = filteredItems.filter((i) => isItemCompleted(i));
   const safeCategories = Array.isArray(categories)
