@@ -13,6 +13,10 @@
 - **App :** `App.js`
 
 ## 3. Règles Métier & Invariants
+- **Domaines de liste (`primaryType` + `secondaryTypes[]`) :**
+  - Chaque liste porte un `primaryType` dicté par son enseigne (`stores.js` → `DOMAIN_TYPES`) ou choisi librement sur liste sans enseigne, plus un tableau optionnel `secondaryTypes: string[]` (rétrocompatible avec l'ancien champ `secondaryType` string, ex. Carrefour `grocery` + `['library']`), éditables dans `NewListModal` et `ManageListModal`.
+  - **Enseignes à domaines verrouillés (`lockDomains: true`) :** `bofrost` (`bofrost`), `club` (`library`), `brico` / `gamma` / `hubo` / `leroymerlin` (`diy` + `defaultSecondaryTypes: ['garden']`), `newpharma` / `farmaline` (`pharmacy`), `tomandco` / `maxi_zoo` (`pets`). Aucun choix de domaine secondaire n'est affiché sur ces listes.
+  - `detectStoreFromListName` utilise des frontières de mots pour éliminer les faux positifs (`di`, `ah`, `ava`, `bol`, `hm`) ; `StoreDropdownPicker` filtre `showInLists !== false` et exclut `s.domain` de la recherche.
 - **Déplacement entre listes classiques (`moveItemToListDoc`) :**
   - Autorisé uniquement entre listes classiques (`isClassicList`) ; interdit depuis/vers bofrost* (`BOFROST_MOVE_FORBIDDEN`).
   - Fusionne automatiquement les quantités si un article non coché équivalent existe déjà dans la cible (même unité, tag, note, et même barcode ou nom).

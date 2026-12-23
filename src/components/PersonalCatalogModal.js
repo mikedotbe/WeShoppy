@@ -17,10 +17,17 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { t } from '../i18n/translations';
 import {
+  getStoreById,
+  getDomainTypeConfig,
+  normalizeStoreId,
+} from '../constants/stores';
+import StoreLogo from './StoreLogo';
+import {
   DEFAULT_CATALOG_DATASET_ID,
   canonicalCatalogKey,
   deleteCatalogEntryDoc,
   getCatalogDatasetDoc,
+  getEffectiveEntryDomain,
   isCustomizedCatalogEntry,
   isSuspectCatalogBarcode,
   mergeCatalogEntriesDoc,
@@ -77,6 +84,7 @@ export default function PersonalCatalogModal({
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'barcode' | 'manual' | 'duplicates' | 'suspect'
+  const [selectedStoreFilter, setSelectedStoreFilter] = useState(null);
   const [sortMode, setSortMode] = useState('recent'); // 'recent' | 'alpha' | 'category'
 
   const [editingEntry, setEditingEntry] = useState(null);
@@ -186,6 +194,38 @@ export default function PersonalCatalogModal({
     };
   }, [customEntries, duplicateMap.size, suspectBarcodeIds.size]);
 
+  const availableOriginStores = useMemo(() => {
+    const countsByStore = new Map();
+    customEntries.forEach((item) => {
+      const origins = Array.isArray(item.originStoreIds)
+        ? item.originStoreIds
+        : [];
+      origins.forEach((rawId) => {
+        const sid = normalizeStoreId(rawId);
+        if (!sid) return;
+        countsByStore.set(sid, (countsByStore.get(sid) || 0) + 1);
+      });
+    });
+
+    return Array.from(countsByStore.entries())
+      .map(([storeId, count]) => ({
+        storeId,
+        store: getStoreById(storeId),
+        name: getStoreById(storeId)?.name || storeId,
+        count,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, language, { sensitivity: 'base' }));
+  }, [customEntries, language]);
+
+  useEffect(() => {
+    if (
+      selectedStoreFilter &&
+      !availableOriginStores.some((s) => s.storeId === selectedStoreFilter)
+    ) {
+      setSelectedStoreFilter(null);
+    }
+  }, [selectedStoreFilter, availableOriginStores]);
+
   const filteredEntries = useMemo(() => {
     const q = normalizeCatalogText(searchQuery);
     const list = customEntries.filter((item) => {
@@ -194,8 +234,27 @@ export default function PersonalCatalogModal({
       if (activeFilter === 'duplicates' && !duplicateMap.has(item.id)) return false;
       if (activeFilter === 'suspect' && !suspectBarcodeIds.has(item.id)) return false;
 
+      const origins = Array.isArray(item.originStoreIds)
+        ? item.originStoreIds.map((id) => normalizeStoreId(id)).filter(Boolean)
+        : [];
+      if (selectedStoreFilter && !origins.includes(selectedStoreFilter)) {
+        return false;
+      }
+
       if (!q) return true;
-      const haystack = [item.name, item.barcode, item.category, ...(item.aliases || [])]
+      const originNames = origins.map((sid) => getStoreById(sid)?.name || sid);
+      const effDomain = getEffectiveEntryDomain(item);
+      const domainCfg = getDomainTypeConfig(effDomain);
+      const domainLabel = domainCfg ? t(language, domainCfg.labelKey) : '';
+      const haystack = [
+        item.name,
+        item.barcode,
+        item.category,
+        ...(item.aliases || []),
+        ...originNames,
+        effDomain,
+        domainLabel,
+      ]
         .map((v) => normalizeCatalogText(v))
         .join(' ');
       return haystack.includes(q);
@@ -221,6 +280,7 @@ export default function PersonalCatalogModal({
     customEntries,
     searchQuery,
     activeFilter,
+    selectedStoreFilter,
     sortMode,
     duplicateMap,
     suspectBarcodeIds,
@@ -490,6 +550,20 @@ export default function PersonalCatalogModal({
                   </Text>
                 </View>
               ) : null}
+
+              {(item.originStoreIds || []).slice(0, 3).map((rawSid) => {
+                const sid = normalizeStoreId(rawSid);
+                if (!sid) return null;
+                const storeObj = getStoreById(sid);
+                return (
+                  <View key={sid} style={styles.badgeOriginStore}>
+                    <StoreLogo storeId={sid} size={14} />
+                    <Text style={styles.badgeOriginStoreText} numberOfLines={1}>
+                      {storeObj?.name || sid}
+                    </Text>
+                  </View>
+                );
+              })}
             </View>
 
             {isSuspect && (
@@ -695,6 +769,58 @@ export default function PersonalCatalogModal({
                 </TouchableOpacity>
               )}
             </ScrollView>
+
+            {availableOriginStores.length > 0 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipsRow}
+              >
+                <TouchableOpacity
+                  style={[
+                    styles.storeFilterChip,
+                    !selectedStoreFilter && styles.storeFilterChipActive,
+                  ]}
+                  onPress={() => setSelectedStoreFilter(null)}
+                >
+                  <Text
+                    style={[
+                      styles.storeFilterChipText,
+                      !selectedStoreFilter && styles.storeFilterChipTextActive,
+                    ]}
+                  >
+                    {t(language, 'catalogFilterStoreAll')}
+                  </Text>
+                </TouchableOpacity>
+                {availableOriginStores.map((st) => {
+                  const active = selectedStoreFilter === st.storeId;
+                  return (
+                    <TouchableOpacity
+                      key={st.storeId}
+                      style={[
+                        styles.storeFilterChip,
+                        active && styles.storeFilterChipActive,
+                      ]}
+                      onPress={() =>
+                        setSelectedStoreFilter((prev) =>
+                          prev === st.storeId ? null : st.storeId
+                        )
+                      }
+                    >
+                      <StoreLogo storeId={st.storeId} size={16} />
+                      <Text
+                        style={[
+                          styles.storeFilterChipText,
+                          active && styles.storeFilterChipTextActive,
+                        ]}
+                      >
+                        {st.name} ({st.count})
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
 
             {/* Tri rapide */}
             <View style={styles.sortRow}>
@@ -1284,6 +1410,46 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   badgeManualText: { fontSize: 11, color: '#475569' },
+  badgeOriginStore: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  badgeOriginStoreText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#334155',
+    maxWidth: 96,
+  },
+  storeFilterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  storeFilterChipActive: {
+    backgroundColor: '#113127',
+    borderColor: '#113127',
+  },
+  storeFilterChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  storeFilterChipTextActive: {
+    color: '#FFFFFF',
+  },
   badgeUnit: {
     backgroundColor: '#E0F2FE',
     paddingHorizontal: 7,

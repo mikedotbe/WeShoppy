@@ -23,9 +23,13 @@ import {
 } from '../constants/categories';
 import { getUnitConfig, roundQuantity } from '../constants/units';
 import {
-  getLoyaltyCardStorageKey,
+  resolveLoyaltyCardKey,
   getLoyaltyNetworkForStore,
   getLoyaltyNetworkMemberIds,
+  getStoreDomainType,
+  getStoreDefaultSecondaryTypes,
+  isStoreDomainLocked,
+  normalizeStoreId,
 } from '../constants/stores';
 import { t } from '../i18n/translations';
 import {
@@ -45,6 +49,66 @@ export const isBofrostList = (listData) =>
 
 export const isClassicList = (listData) =>
   Boolean(listData) && !isBofrostList(listData);
+
+export const normalizeSecondaryTypes = (
+  rawSecondaryTypes,
+  rawLegacySecondaryType = null,
+  excludePrimaryType = null
+) => {
+  const excluded = excludePrimaryType
+    ? String(excludePrimaryType).trim().toLowerCase()
+    : null;
+  const list = [];
+  if (Array.isArray(rawSecondaryTypes)) {
+    list.push(...rawSecondaryTypes);
+  }
+  if (typeof rawLegacySecondaryType === 'string' && rawLegacySecondaryType.trim()) {
+    list.push(rawLegacySecondaryType);
+  }
+  const seen = new Set();
+  const result = [];
+  list.forEach((raw) => {
+    const clean = String(raw || '').trim().toLowerCase();
+    if (!clean || clean === excluded || seen.has(clean)) return;
+    seen.add(clean);
+    result.push(clean);
+  });
+  return result;
+};
+
+export const resolveListDomains = (listData) => {
+  if (!listData) {
+    return { primaryType: null, secondaryTypes: [], allowedTypes: [] };
+  }
+  if (isBofrostList(listData)) {
+    return { primaryType: 'bofrost', secondaryTypes: [], allowedTypes: ['bofrost'] };
+  }
+  const storeType = getStoreDomainType(listData.storeId);
+  const storeLocked = isStoreDomainLocked(listData.storeId);
+  const storeDefaultSecondaries = getStoreDefaultSecondaryTypes(listData.storeId);
+  const explicitPrimary =
+    typeof listData.primaryType === 'string' && listData.primaryType.trim()
+      ? listData.primaryType.trim().toLowerCase()
+      : null;
+  const primaryType =
+    storeType ||
+    explicitPrimary ||
+    (listData.listType === 'book' ? 'library' : null);
+
+  const secondaryTypes = storeLocked
+    ? normalizeSecondaryTypes(storeDefaultSecondaries, null, primaryType)
+    : normalizeSecondaryTypes(
+        listData.secondaryTypes,
+        listData.secondaryType,
+        primaryType
+      );
+
+  const allowedTypes = [
+    ...(primaryType ? [primaryType] : []),
+    ...secondaryTypes,
+  ];
+  return { primaryType, secondaryTypes, allowedTypes };
+};
 
 export const normalizeTagKey = (name) =>
   String(name || '').trim().toLowerCase();
@@ -132,16 +196,20 @@ export const saveLoyaltyCardDoc = async ({
   listId,
   cardData,
 }) => {
-  const storageKey = getLoyaltyCardStorageKey(storeId) || storeId;
+  const storageKey = resolveLoyaltyCardKey(storeId) || storeId;
   const network = getLoyaltyNetworkForStore(storeId);
+  const resolvedCustomName = String(
+    cardData.customName || cardData.customStoreName || ''
+  ).trim();
 
   const personalPayload = {
     number: String(cardData.number),
     format: cardData.format,
     updatedAt: Date.now(),
   };
-  if (cardData.customName && String(cardData.customName).trim()) {
-    personalPayload.customName = String(cardData.customName).trim();
+  if (resolvedCustomName) {
+    personalPayload.customName = resolvedCustomName;
+    personalPayload.customStoreName = resolvedCustomName;
   }
   if (cardData.customColor && String(cardData.customColor).trim()) {
     personalPayload.customColor = String(cardData.customColor).trim();
@@ -171,11 +239,13 @@ export const saveLoyaltyCardDoc = async ({
   }
 
   if (isShared && listId) {
+    const sharedPayload = {
+      number: String(cardData.number),
+      format: cardData.format,
+      ...(network ? { networkId: network.id } : {}),
+    };
     await updateDoc(doc(db, 'lists', listId), {
-      loyaltyCard: {
-        number: String(cardData.number),
-        format: cardData.format,
-      },
+      loyaltyCard: sharedPayload,
     });
   }
 };
@@ -218,12 +288,31 @@ export const createListDoc = async ({
   storeId,
   tags = [],
   sitePresetId = DEFAULT_BOFROST_PRESET,
+  primaryType = null,
+  secondaryTypes = [],
 }) => {
-  const bofrostSelected = isBofrostStoreId(storeId);
+  const canonicalStoreId = normalizeStoreId(storeId) || null;
+  const bofrostSelected = isBofrostStoreId(canonicalStoreId);
+  const storeLocked = isStoreDomainLocked(canonicalStoreId);
+  const resolvedPrimaryType = bofrostSelected
+    ? 'bofrost'
+    : getStoreDomainType(canonicalStoreId) ||
+      (primaryType ? String(primaryType).trim().toLowerCase() : null);
+  const resolvedSecondaryTypes = bofrostSelected
+    ? []
+    : storeLocked
+    ? normalizeSecondaryTypes(
+        getStoreDefaultSecondaryTypes(canonicalStoreId),
+        null,
+        resolvedPrimaryType
+      )
+    : normalizeSecondaryTypes(secondaryTypes, null, resolvedPrimaryType);
 
   const docRef = await addDoc(collection(db, 'lists'), {
     name,
-    storeId: storeId || null,
+    storeId: canonicalStoreId,
+    primaryType: resolvedPrimaryType,
+    secondaryTypes: resolvedSecondaryTypes,
     tags: dedupeTags(tags),
     remainingCount: 0,
     ...(bofrostSelected
@@ -246,13 +335,15 @@ export const updateListDoc = async ({
   storeId,
   tags,
   sitePresetId,
+  primaryType,
+  secondaryTypes,
 }) => {
   const listRef = doc(db, 'lists', listId);
   const currentSnap = await getDoc(listRef);
   const currentData = currentSnap.exists() ? currentSnap.data() : {};
 
-  const prevStoreId = currentData?.storeId || null;
-  const nextStoreId = storeId || null;
+  const prevStoreId = normalizeStoreId(currentData?.storeId) || null;
+  const nextStoreId = normalizeStoreId(storeId) || null;
   const wasBofrost = isBofrostList(currentData);
   const willBeBofrost = isBofrostStoreId(nextStoreId);
 
@@ -280,10 +371,50 @@ export const updateListDoc = async ({
     }
   }
 
+  const storeLocked = isStoreDomainLocked(nextStoreId);
+  const resolvedPrimaryType = willBeBofrost
+    ? 'bofrost'
+    : getStoreDomainType(nextStoreId) ||
+      (primaryType !== undefined
+        ? primaryType
+          ? String(primaryType).trim().toLowerCase()
+          : null
+        : currentData?.primaryType || null);
+
   const payload = {
     name,
     storeId: nextStoreId,
+    primaryType: resolvedPrimaryType,
   };
+
+  if (willBeBofrost) {
+    payload.secondaryTypes = [];
+  } else if (storeLocked) {
+    payload.secondaryTypes = normalizeSecondaryTypes(
+      getStoreDefaultSecondaryTypes(nextStoreId),
+      null,
+      resolvedPrimaryType
+    );
+    if (currentData?.secondaryType !== undefined) {
+      payload.secondaryType = deleteField();
+    }
+  } else if (secondaryTypes !== undefined) {
+    payload.secondaryTypes = normalizeSecondaryTypes(
+      secondaryTypes,
+      null,
+      resolvedPrimaryType
+    );
+    if (currentData?.secondaryType !== undefined) {
+      payload.secondaryType = deleteField();
+    }
+  } else if (currentData?.secondaryType !== undefined) {
+    payload.secondaryTypes = normalizeSecondaryTypes(
+      currentData?.secondaryTypes,
+      currentData?.secondaryType,
+      resolvedPrimaryType
+    );
+    payload.secondaryType = deleteField();
+  }
 
   if (Array.isArray(tags)) {
     payload.tags = dedupeTags(tags);

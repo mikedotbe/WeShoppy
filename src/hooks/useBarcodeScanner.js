@@ -28,6 +28,7 @@ import {
 export default function useBarcodeScanner({
   activeListId,
   activeStoreId = null,
+  activePrimaryType = null,
   categories = [],
   language = 'fr',
   debugActive = false,
@@ -132,6 +133,8 @@ export default function useBarcodeScanner({
             ? await linkBarcodeToCatalog({
                 barcode: barcodeData,
                 typedAlias: typedName,
+                primaryType: activePrimaryType,
+                originStoreId: activeStoreId,
               })
             : null;
           const mergedEntry = linkRes?.entry || existingCatalog;
@@ -197,6 +200,7 @@ export default function useBarcodeScanner({
       // ÉTAPES 2 à 4 : Supermarchés -> Open*Facts (sans toucher à bookService)
       const found = await lookupBarcode(barcodeData, language, {
         storeId: activeStoreId,
+        skipBookFallback: true,
       });
 
       linkTargetRef.current = null;
@@ -245,6 +249,8 @@ export default function useBarcodeScanner({
                 category: finalCategory,
                 unit: targetDraft.unit || 'p',
                 image: finalImage,
+                primaryType: activePrimaryType,
+                originStoreId: activeStoreId,
               })
             : null;
 
@@ -317,6 +323,8 @@ export default function useBarcodeScanner({
                     category: targetDraft.category || 'Autres',
                     unit: targetDraft.unit || 'p',
                     image: targetDraft.image || null,
+                    primaryType: activePrimaryType,
+                    originStoreId: activeStoreId,
                   });
                 }
                 await applyLinkedBarcodeToListItem(targetDraft, {
@@ -373,9 +381,11 @@ export default function useBarcodeScanner({
     setLoadingProduct(true);
 
     try {
-      const isBookStore = BOOK_STORE_IDS.includes(
-        String(activeStoreId || '').trim().toLowerCase()
-      );
+      const isBookStore =
+        activePrimaryType === 'library' ||
+        BOOK_STORE_IDS.includes(
+          String(activeStoreId || '').trim().toLowerCase()
+        );
 
       // ÉTAPE 1 DE LA CASCADE : Mémoire Pro locale (instantanée, 0 appel réseau)
       const catalogHit =
@@ -406,6 +416,7 @@ export default function useBarcodeScanner({
           // Sur les listes supermarchés : cascade habituelle sans bookService
           found = await lookupBarcode(cleanCode, language, {
             storeId: activeStoreId,
+            skipBookFallback: true,
           });
         }
       }

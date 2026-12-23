@@ -11,11 +11,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  KNOWN_STORES,
+  getWalletSelectableStores,
   getStoreById,
   getLoyaltyNetworkForStore,
   getLoyaltyNetworkPartners,
   resolvePersonalLoyaltyCard,
+  normalizeStoreSearchText,
 } from '../constants/stores';
 import { getContrastTextColor } from '../constants/colors';
 import StoreLogo from './StoreLogo';
@@ -117,7 +118,8 @@ export default function WalletScreen({
       const entry = {
         key: `personal_${storeId}`,
         storeId,
-        storeName: store?.name || card.customName || storeId,
+        storeName:
+          store?.name || card.customName || card.customStoreName || storeId,
         storeColor:
           store?.color ||
           card.customColor ||
@@ -240,29 +242,29 @@ export default function WalletScreen({
   }, [personalCards, lists, language]);
 
   const filteredCards = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizeStoreSearchText(searchQuery);
     if (!q) return allSavedCards;
-    return allSavedCards.filter(
-      (item) =>
-        item.storeName.toLowerCase().includes(q) ||
-        item.listName.toLowerCase().includes(q) ||
-        String(item.loyaltyProgram || '').toLowerCase().includes(q) ||
-        String(item.searchExtra || '').toLowerCase().includes(q) ||
-        String(item.card.number).toLowerCase().includes(q)
-    );
+    return allSavedCards.filter((item) => {
+      const haystack = normalizeStoreSearchText(
+        `${item.storeName} ${item.listName} ${item.loyaltyProgram || ''} ${
+          item.searchExtra || ''
+        } ${item.card.number}`
+      );
+      return haystack.includes(q);
+    });
   }, [allSavedCards, searchQuery]);
 
-  // Available stores for adding a new card (includes Xtra + DATS 24 + all partners)
+  // Available stores for adding a new card (filtered by showInWallet !== false, accent-insensitive search)
   const sortedStores = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return [...KNOWN_STORES]
-      .filter(
-        (s) =>
-          !q ||
-          s.name.toLowerCase().includes(q) ||
-          String(s.loyaltyProgram || '').toLowerCase().includes(q) ||
-          (s.keywords || []).some((kw) => kw.toLowerCase().includes(q))
-      )
+    const q = normalizeStoreSearchText(searchQuery);
+    return [...getWalletSelectableStores()]
+      .filter((s) => {
+        if (!q) return true;
+        const haystack = normalizeStoreSearchText(
+          `${s.name} ${s.loyaltyProgram || ''} ${(s.keywords || []).join(' ')}`
+        );
+        return haystack.includes(q);
+      })
       .sort((a, b) =>
         a.name.localeCompare(b.name, language, { sensitivity: 'base' })
       );

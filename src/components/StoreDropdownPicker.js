@@ -44,7 +44,7 @@ export default function StoreDropdownPicker({
     const terms = q.split(/\s+/);
     return sortedStores.filter((s) => {
       const searchable = normalize(
-        `${s.name} ${(s.keywords || []).join(' ')} ${s.domain || ''}`
+        `${s.name} ${(s.keywords || []).join(' ')}`
       );
       return terms.every((term) => searchable.includes(term));
     });

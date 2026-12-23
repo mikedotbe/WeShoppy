@@ -54,6 +54,7 @@
 - **Rattachement EAN depuis la recherche texte :** normaliser `barcode`/`ean` en sortie des services (`cag`, `cbe`, `cfr`, `del`) avec confirmation sur les cas ambigus.
 - **Prix & arbitrage multi-enseignes :** exploitation de l'historique des prix et répartition automatique vers la liste la moins chère.
 - **Backend perso (`api.weshoppy.eu`) & Étape 6 (recherche d'images Web) :** API légère Docker + Caddy sur VM Ubuntu avec vérification Firebase ID Token et rate limiting (relais pour clés tierces payantes et cache EAN partagé).
+- **Sélecteur de pays / géolocalisation (BE / FR) :** plutôt que de dupliquer les enseignes (ex. Carrefour BE vs Carrefour France), ajouter un sélecteur de pays (idéalement pré-détecté par géolocalisation ou profil utilisateur) pour router automatiquement les APIs et programmes de fidélité selon le pays.
 
 ## 5. Contraintes Techniques & Points de Vigilance
 - **APIs magasins non officielles :** timeout court, cache mémoire et échec silencieux (`return null` / `[]`) obligatoires sur HTTP 401/403.

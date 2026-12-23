@@ -24,6 +24,10 @@ import {
   lookupActionBeByBarcode,
   searchActionBe,
 } from './actionBeService';
+import {
+  isIsbnBarcode,
+  lookupBookByIsbn,
+} from './bookService';
 
 const MEALDB_BASE = 'https://www.themealdb.com/images/ingredients';
 
@@ -336,7 +340,12 @@ export function resolvePreferredSourceForStore(storeId) {
   if (clean === 'carrefour_fr' || clean === 'carrefour-fr' || clean === 'cfr') {
     return SOURCE_CODES.CARREFOUR_FR;
   }
-  if (clean.includes('carrefour') || clean === 'cbe') {
+  if (
+    clean === 'carrefour_be' ||
+    clean === 'carrefour-be' ||
+    clean.includes('carrefour') ||
+    clean === 'cbe'
+  ) {
     return SOURCE_CODES.CARREFOUR_BE;
   }
   if (clean.includes('delhaize') || clean === 'del') {
@@ -659,6 +668,34 @@ export async function lookupBarcode(barcode, lang = 'en', options = {}) {
       };
     } catch {
       clearTimeout(timeoutId);
+    }
+  }
+
+  // Fallback livres ISBN-13 (978 / 979) : club -> ol -> bnf (sauf si le scanner gère déjà BookDetectedModal)
+  if (!options?.skipBookFallback && isIsbnBarcode(cleanCode)) {
+    try {
+      const book = await lookupBookByIsbn(cleanCode);
+      if (book?.name) {
+        debugLines.push(book.debug || `${book.source || 'book'}: OK`);
+        return {
+          ...book,
+          sourcesFound: [book.source || 'book'],
+          pricesByStore:
+            typeof book.price === 'number'
+              ? {
+                  [book.source || 'club']: {
+                    price: Math.round(book.price * 100) / 100,
+                    priceFormatted: book.priceFormatted || null,
+                    unitPrice: null,
+                    updatedAt: book.fetchedAt || Date.now(),
+                  },
+                }
+              : {},
+          collectAndGoDebug: debugLines.join('\n'),
+        };
+      }
+    } catch {
+      // Échec silencieux
     }
   }
 

@@ -10,7 +10,15 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { getContrastTextColor } from '../constants/colors';
-import { detectStoreFromListName } from '../constants/stores';
+import {
+  detectStoreFromListName,
+  getStoreDomainType,
+  getStoreDefaultSecondaryTypes,
+  isStoreDomainLocked,
+  getDomainTypeConfig,
+  getListSelectableDomainTypes,
+} from '../constants/stores';
+import { isBofrostStoreId } from '../services/listService';
 import { t } from '../i18n/translations';
 import StoreDropdownPicker from './StoreDropdownPicker';
 
@@ -23,6 +31,10 @@ export default function NewListModal({
   onChangeNewListName,
   newListStore,
   onSelectStore,
+  newListPrimaryType = null,
+  onSelectPrimaryType,
+  newListSecondaryTypes = [],
+  onChangeSecondaryTypes,
   availableTags = [],
   selectedTags = [],
   onChangeSelectedTags,
@@ -31,6 +43,28 @@ export default function NewListModal({
   onCreateList,
 }) {
   const [newTagText, setNewTagText] = useState('');
+
+  const bofrostSelected = isBofrostStoreId(newListStore);
+  const storeDomainsLocked = isStoreDomainLocked(newListStore);
+  const storeDefaultSecondaries = getStoreDefaultSecondaryTypes(newListStore);
+  const storePrimaryType = getStoreDomainType(newListStore);
+  const effectivePrimaryType = storePrimaryType || newListPrimaryType || null;
+  const primaryTypeCfg = getDomainTypeConfig(effectivePrimaryType);
+  const selectableDomains = getListSelectableDomainTypes();
+  const lockedSecondaryLabels = storeDefaultSecondaries
+    .map((id) => getDomainTypeConfig(id))
+    .filter(Boolean)
+    .map((cfg) => t(language, cfg.labelKey));
+
+  const handleToggleSecondaryType = (typeId) => {
+    if (!onChangeSecondaryTypes) return;
+    const exists = newListSecondaryTypes.includes(typeId);
+    if (exists) {
+      onChangeSecondaryTypes(newListSecondaryTypes.filter((id) => id !== typeId));
+    } else {
+      onChangeSecondaryTypes([...newListSecondaryTypes, typeId]);
+    }
+  };
 
   const handleToggleTag = (tagName) => {
     if (!onChangeSelectedTags) return;
@@ -70,82 +104,196 @@ export default function NewListModal({
       <View style={styles.modalBackdrop}>
         <View style={styles.modalCard}>
           <Text style={styles.modalTitle}>{t(language, 'newListTitle')}</Text>
-          <TextInput
-            style={styles.authInput}
-            placeholder={t(language, 'newListPlaceholder')}
-            placeholderTextColor="#94A3B8"
-            value={newListName}
-            onChangeText={(txt) => {
-              onChangeNewListName(txt);
-              const detected = detectStoreFromListName(txt);
-              if (detected) onSelectStore(detected);
-            }}
-          />
-
-          <StoreDropdownPicker
-            selectedStoreId={newListStore}
-            onSelectStore={onSelectStore}
-            currentListName={newListName}
-            language={language}
-            onAutoFillName={onChangeNewListName}
-          />
-
-          <Text style={styles.tagsSectionLabel}>{t(language, 'listTagsLabel')}</Text>
-
-          <View style={styles.newTagRow}>
+          <ScrollView showsVerticalScrollIndicator={false}>
             <TextInput
-              style={styles.newTagInput}
-              placeholder={t(language, 'newListTagPlaceholder')}
+              style={styles.authInput}
+              placeholder={t(language, 'newListPlaceholder')}
               placeholderTextColor="#94A3B8"
-              value={newTagText}
-              onChangeText={setNewTagText}
-              onSubmitEditing={handleAddCustomTag}
+              value={newListName}
+              onChangeText={(txt) => {
+                onChangeNewListName(txt);
+                const detected = detectStoreFromListName(txt);
+                if (detected) onSelectStore(detected);
+              }}
             />
-            <TouchableOpacity style={styles.addTagBtn} onPress={handleAddCustomTag}>
-              <Ionicons name="add" size={18} color="#FFFFFF" />
-              <Text style={styles.addTagBtnText}>{t(language, 'addTagBtn')}</Text>
-            </TouchableOpacity>
-          </View>
 
-          {mergedTagOptions.length > 0 && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.tagsScroll}
-              contentContainerStyle={styles.tagsScrollContent}
-            >
-              {mergedTagOptions.map((tagName) => {
-                const isSelected = selectedTags.some(
-                  (tName) => normalizeTagKey(tName) === normalizeTagKey(tagName)
-                );
-                const tColor = tagColors?.[tagName] || '#4338CA';
-                return (
-                  <TouchableOpacity
-                    key={normalizeTagKey(tagName)}
-                    style={[
-                      styles.tagChip,
-                      isSelected
-                        ? { backgroundColor: tColor, borderColor: tColor }
-                        : { borderColor: tColor },
-                    ]}
-                    onPress={() => handleToggleTag(tagName)}
-                  >
-                    <Text
-                      style={[
-                        styles.tagChipText,
-                        isSelected && {
-                          color: getContrastTextColor(tColor),
-                          fontWeight: 'bold',
-                        },
-                      ]}
-                    >
-                      {tagName}
+            <StoreDropdownPicker
+              selectedStoreId={newListStore}
+              onSelectStore={onSelectStore}
+              currentListName={newListName}
+              language={language}
+              onAutoFillName={onChangeNewListName}
+            />
+
+            {!bofrostSelected && (
+              <View style={styles.domainSection}>
+                {storePrimaryType && primaryTypeCfg ? (
+                  <Text style={styles.domainAutoHint}>
+                    {t(language, 'listPrimaryTypeAutoHint', {
+                      type:
+                        storeDomainsLocked && lockedSecondaryLabels.length > 0
+                          ? `${t(language, primaryTypeCfg.labelKey)} + ${lockedSecondaryLabels.join(', ')}`
+                          : t(language, primaryTypeCfg.labelKey),
+                    })}
+                  </Text>
+                ) : (
+                  <>
+                    <Text style={styles.tagsSectionLabel}>
+                      {t(language, 'listPrimaryTypeLabel')}
                     </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          )}
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={styles.tagsScroll}
+                      contentContainerStyle={styles.tagsScrollContent}
+                    >
+                      <TouchableOpacity
+                        style={[
+                          styles.domainChip,
+                          !newListPrimaryType && styles.domainChipActive,
+                        ]}
+                        onPress={() => onSelectPrimaryType?.(null)}
+                      >
+                        <Text
+                          style={[
+                            styles.domainChipText,
+                            !newListPrimaryType && styles.domainChipTextActive,
+                          ]}
+                        >
+                          {t(language, 'listPrimaryTypeNone')}
+                        </Text>
+                      </TouchableOpacity>
+                      {selectableDomains.map((dom) => {
+                        const active = newListPrimaryType === dom.id;
+                        return (
+                          <TouchableOpacity
+                            key={dom.id}
+                            style={[
+                              styles.domainChip,
+                              active && styles.domainChipActive,
+                            ]}
+                            onPress={() => {
+                              onSelectPrimaryType?.(active ? null : dom.id);
+                              if (!active && onChangeSecondaryTypes) {
+                                onChangeSecondaryTypes(
+                                  newListSecondaryTypes.filter((id) => id !== dom.id)
+                                );
+                              }
+                            }}
+                          >
+                            <Text
+                              style={[
+                                styles.domainChipText,
+                                active && styles.domainChipTextActive,
+                              ]}
+                            >
+                              {t(language, dom.labelKey)}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  </>
+                )}
+
+                {!storeDomainsLocked && (
+                  <>
+                    <Text style={styles.tagsSectionLabel}>
+                      {t(language, 'listSecondaryTypesLabel')}
+                    </Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={styles.tagsScroll}
+                      contentContainerStyle={styles.tagsScrollContent}
+                    >
+                      {selectableDomains
+                        .filter((dom) => dom.id !== effectivePrimaryType)
+                        .map((dom) => {
+                          const active = newListSecondaryTypes.includes(dom.id);
+                          return (
+                            <TouchableOpacity
+                              key={dom.id}
+                              style={[
+                                styles.domainChip,
+                                active && styles.domainSecondaryActive,
+                              ]}
+                              onPress={() => handleToggleSecondaryType(dom.id)}
+                            >
+                              <Text
+                                style={[
+                                  styles.domainChipText,
+                                  active && styles.domainChipTextActive,
+                                ]}
+                              >
+                                {t(language, dom.labelKey)}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                    </ScrollView>
+                  </>
+                )}
+              </View>
+            )}
+
+            <Text style={styles.tagsSectionLabel}>{t(language, 'listTagsLabel')}</Text>
+
+            <View style={styles.newTagRow}>
+              <TextInput
+                style={styles.newTagInput}
+                placeholder={t(language, 'newListTagPlaceholder')}
+                placeholderTextColor="#94A3B8"
+                value={newTagText}
+                onChangeText={setNewTagText}
+                onSubmitEditing={handleAddCustomTag}
+              />
+              <TouchableOpacity style={styles.addTagBtn} onPress={handleAddCustomTag}>
+                <Ionicons name="add" size={18} color="#FFFFFF" />
+                <Text style={styles.addTagBtnText}>{t(language, 'addTagBtn')}</Text>
+              </TouchableOpacity>
+            </View>
+
+            {mergedTagOptions.length > 0 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.tagsScroll}
+                contentContainerStyle={styles.tagsScrollContent}
+              >
+                {mergedTagOptions.map((tagName) => {
+                  const isSelected = selectedTags.some(
+                    (tName) => normalizeTagKey(tName) === normalizeTagKey(tagName)
+                  );
+                  const tColor = tagColors?.[tagName] || '#4338CA';
+                  return (
+                    <TouchableOpacity
+                      key={normalizeTagKey(tagName)}
+                      style={[
+                        styles.tagChip,
+                        isSelected
+                          ? { backgroundColor: tColor, borderColor: tColor }
+                          : { borderColor: tColor },
+                      ]}
+                      onPress={() => handleToggleTag(tagName)}
+                    >
+                      <Text
+                        style={[
+                          styles.tagChipText,
+                          isSelected && {
+                            color: getContrastTextColor(tColor),
+                            fontWeight: 'bold',
+                          },
+                        ]}
+                      >
+                        {tagName}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </ScrollView>
 
           <View style={styles.modalBtnsRight}>
             <TouchableOpacity style={styles.cancelBtn} onPress={onClose}>
@@ -168,8 +316,43 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 24,
   },
-  modalCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 20 },
+  modalCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 20, maxHeight: '88%' },
   modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#0F172A', marginBottom: 10 },
+  domainSection: { marginBottom: 4 },
+  domainAutoHint: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#0F766E',
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    marginBottom: 4,
+  },
+  domainChip: {
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+  },
+  domainChipActive: {
+    backgroundColor: '#113127',
+    borderColor: '#113127',
+  },
+  domainSecondaryActive: {
+    backgroundColor: '#0F766E',
+    borderColor: '#0F766E',
+  },
+  domainChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  domainChipTextActive: {
+    color: '#FFFFFF',
+  },
   authInput: {
     backgroundColor: '#F1F5F9',
     borderRadius: 12,

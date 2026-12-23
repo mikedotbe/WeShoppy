@@ -7,6 +7,13 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db } from '../../firebaseConfig';
+import {
+  getStoreDomainType,
+  isIsolatedDomainType,
+  isStoreDomainLocked,
+  normalizeStoreId,
+} from '../constants/stores';
+import { normalizeCategoryId } from '../constants/categories';
 
 export const CATALOG_MIN_SEARCH_LENGTH = 3;
 export const DEFAULT_CATALOG_DATASET_ID = 'default_test_set';
@@ -158,7 +165,109 @@ function scoreCandidateText(candidateRaw, queryNorm, queryTokens, queryCanonical
   return 0;
 }
 
-export function searchCatalogEntries(entries = [], rawQuery = '', { limit = 12 } = {}) {
+export function mergeOriginStoreIds(existingIds = [], incomingIds = []) {
+  const seen = new Set();
+  const merged = [];
+  const all = [
+    ...(Array.isArray(existingIds) ? existingIds : []),
+    ...(Array.isArray(incomingIds) ? incomingIds : [incomingIds]),
+  ];
+  all.forEach((raw) => {
+    const clean = normalizeStoreId(raw);
+    if (!clean || clean === 'xtra' || seen.has(clean)) return;
+    seen.add(clean);
+    merged.push(clean);
+  });
+  return merged;
+}
+
+export function resolveCatalogEntryPrimaryType({
+  explicitType = null,
+  source = null,
+  storeId = null,
+  fallbackType = null,
+} = {}) {
+  const cleanSource = String(source || '').trim().toLowerCase();
+  if (cleanSource === 'club' || cleanSource === 'ol' || cleanSource === 'bnf') {
+    return 'library';
+  }
+  if (cleanSource === 'bofrost') {
+    return 'bofrost';
+  }
+  if (cleanSource === 'act' || cleanSource === 'action') {
+    return 'action';
+  }
+  if (explicitType && String(explicitType).trim()) {
+    return String(explicitType).trim().toLowerCase();
+  }
+  const storeType = getStoreDomainType(storeId);
+  if (storeType) return storeType;
+  if (fallbackType && String(fallbackType).trim()) {
+    return String(fallbackType).trim().toLowerCase();
+  }
+  return null;
+}
+
+const GROCERY_CATEGORY_IDS = new Set([
+  'catFruitsVeg',
+  'catDairyEggs',
+  'catMeat',
+  'catFish',
+  'catDeli',
+  'catBakery',
+  'catPantry',
+  'catBeverages',
+  'catHousehold',
+]);
+
+export function getEffectiveEntryDomain(entry) {
+  if (!entry) return null;
+  if (entry.primaryType && String(entry.primaryType).trim()) {
+    return String(entry.primaryType).trim().toLowerCase();
+  }
+  const sourceType = resolveCatalogEntryPrimaryType({ source: entry.source });
+  if (sourceType) return sourceType;
+
+  // Rétrocompatibilité des anciennes fiches mémorisées sans primaryType :
+  // inférence depuis les sources supermarché ou rayons alimentaires/livres
+  const cleanSource = String(entry.source || '').trim().toLowerCase();
+  if (
+    cleanSource === 'cag' ||
+    cleanSource === 'cbe' ||
+    cleanSource === 'cfr' ||
+    cleanSource === 'del' ||
+    cleanSource === 'off'
+  ) {
+    return 'grocery';
+  }
+
+  const origins = Array.isArray(entry.originStoreIds) ? entry.originStoreIds : [];
+  if (origins.length > 0) {
+    const types = Array.from(
+      new Set(origins.map((id) => getStoreDomainType(id)).filter(Boolean))
+    );
+    if (types.length === 1) return types[0];
+  }
+
+  if (entry.category) {
+    const normCat = normalizeCategoryId(entry.category);
+    if (normCat === 'catBook') return 'library';
+    if (GROCERY_CATEGORY_IDS.has(normCat)) return 'grocery';
+  }
+
+  return null;
+}
+
+export function searchCatalogEntries(
+  entries = [],
+  rawQuery = '',
+  {
+    limit = 12,
+    activePrimaryType = null,
+    activeSecondaryTypes = [],
+    activeStoreId = null,
+  } = {}
+) {
   const queryNorm = normalizeCatalogText(rawQuery);
   if (
     queryNorm.length < CATALOG_MIN_SEARCH_LENGTH ||
@@ -172,10 +281,50 @@ export function searchCatalogEntries(entries = [], rawQuery = '', { limit = 12 }
   if (queryTokens.length === 0) return [];
   const queryCanonical = queryTokens.join(' ');
 
+  const cleanActivePrimary = activePrimaryType
+    ? String(activePrimaryType).trim().toLowerCase()
+    : null;
+  const cleanActiveSecondaries = (
+    Array.isArray(activeSecondaryTypes) ? activeSecondaryTypes : []
+  )
+    .map((t) => String(t || '').trim().toLowerCase())
+    .filter((t) => t && t !== cleanActivePrimary);
+  const allowedDomains = new Set([
+    ...(cleanActivePrimary ? [cleanActivePrimary] : []),
+    ...cleanActiveSecondaries,
+  ]);
+  const cleanActiveStore = normalizeStoreId(activeStoreId);
+  const activeIsIsolated =
+    isIsolatedDomainType(cleanActivePrimary) ||
+    isStoreDomainLocked(cleanActiveStore) ||
+    (Boolean(cleanActivePrimary) && cleanActivePrimary !== 'grocery');
+
   const scored = [];
 
   for (const entry of entries) {
     if (!entry || !entry.name) continue;
+
+    const entryDomain = getEffectiveEntryDomain(entry);
+    const entryOrigins = Array.isArray(entry.originStoreIds)
+      ? entry.originStoreIds.map((id) => normalizeStoreId(id)).filter(Boolean)
+      : [];
+    const entryIsIsolated = isIsolatedDomainType(entryDomain);
+    const matchesOriginStore = Boolean(
+      cleanActiveStore && entryOrigins.includes(cleanActiveStore)
+    );
+
+    // Filtrage par domaine (isolation mutuelle des domaines, dont action dans les deux sens)
+    if (allowedDomains.size > 0) {
+      if (entryDomain) {
+        if (!allowedDomains.has(entryDomain)) continue;
+      } else if (activeIsIsolated && !matchesOriginStore) {
+        // Sur une liste isolée (action, ikea, picard, bofrost, library), masquer les anciennes fiches non typées d'autres origines
+        continue;
+      }
+    } else {
+      // Liste libre sans domaine défini : masquer malgré tout les domaines strictement isolés
+      if (entryIsIsolated) continue;
+    }
 
     let bestTextScore = scoreCandidateText(
       entry.name,
@@ -201,6 +350,13 @@ export function searchCatalogEntries(entries = [], rawQuery = '', { limit = 12 }
 
     if (bestTextScore <= 0) continue;
 
+    const domainBonus =
+      cleanActivePrimary && entryDomain === cleanActivePrimary
+        ? 25
+        : entryDomain && cleanActiveSecondaries.includes(entryDomain)
+        ? 10
+        : 0;
+    const originStoreBonus = matchesOriginStore ? 15 : 0;
     const barcodeBonus = entry.barcode ? 5 : 0;
     const imageBonus = entry.image ? 3 : 0;
     const usageBonus = Math.min(Number(entry.useCount) || 0, 20) * 0.4;
@@ -208,7 +364,13 @@ export function searchCatalogEntries(entries = [], rawQuery = '', { limit = 12 }
     scored.push({
       entry,
       matchedAlias,
-      score: bestTextScore + barcodeBonus + imageBonus + usageBonus,
+      score:
+        bestTextScore +
+        domainBonus +
+        originStoreBonus +
+        barcodeBonus +
+        imageBonus +
+        usageBonus,
     });
   }
 
@@ -399,6 +561,26 @@ export async function upsertCatalogEntryDoc(uid, payload = {}) {
       : existing?.sourceDefaults || null;
 
   const hasImageProp = Object.prototype.hasOwnProperty.call(payload, 'image');
+  const incomingOriginIds = [
+    ...(Array.isArray(payload.originStoreIds) ? payload.originStoreIds : []),
+    ...(payload.originStoreId ? [payload.originStoreId] : []),
+  ];
+  const mergedOriginStoreIds = mergeOriginStoreIds(
+    existing?.originStoreIds || [],
+    incomingOriginIds
+  );
+
+  const resolvedSource =
+    payload.source || existing?.source || (cleanBarcode ? 'scan' : 'manual');
+  const resolvedPrimaryType = resolveCatalogEntryPrimaryType({
+    explicitType:
+      payload.primaryType !== undefined
+        ? payload.primaryType
+        : existing?.primaryType || null,
+    source: resolvedSource,
+    storeId: payload.originStoreId || mergedOriginStoreIds[0] || null,
+    fallbackType: existing?.primaryType || null,
+  });
 
   const docData = {
     name: resolvedName,
@@ -417,7 +599,9 @@ export async function upsertCatalogEntryDoc(uid, payload = {}) {
         ? payload.unitWeightType || null
         : existing?.unitWeightType || null,
     category: payload.category || existing?.category || 'Autres',
-    source: payload.source || existing?.source || (cleanBarcode ? 'scan' : 'manual'),
+    primaryType: resolvedPrimaryType || null,
+    originStoreIds: mergedOriginStoreIds,
+    source: resolvedSource,
     sourceDefaults: resolvedSourceDefaults,
     useCount: (existing?.useCount || 0) + (payload.incrementUse ? 1 : 0),
     createdAtMs: existing?.createdAtMs || now,
@@ -467,6 +651,12 @@ export async function updateCatalogEntryDoc(uid, entryId, updates = {}) {
   }
   if ('image' in updates) {
     payload.image = updates.image || null;
+  }
+  if ('primaryType' in updates) {
+    payload.primaryType = updates.primaryType || null;
+  }
+  if ('originStoreIds' in updates && Array.isArray(updates.originStoreIds)) {
+    payload.originStoreIds = mergeOriginStoreIds([], updates.originStoreIds);
   }
 
   // Migration vers une fiche barcode_* : fusionne et supprime l'ancienne fiche orpheline (manual_* ou barcode_*)
@@ -539,6 +729,16 @@ export async function mergeCatalogEntriesDoc(
       ? overrides.barcode
       : targetEntry.barcode || sourceEntry.barcode || null;
 
+  const mergedOriginStoreIds = mergeOriginStoreIds(
+    targetEntry.originStoreIds || [],
+    sourceEntry.originStoreIds || []
+  );
+  const mergedPrimaryType =
+    overrides.primaryType ||
+    targetEntry.primaryType ||
+    sourceEntry.primaryType ||
+    null;
+
   const updatedTarget = await updateCatalogEntryDoc(uid, targetEntry.id, {
     name: targetName,
     barcode: chosenBarcode,
@@ -550,6 +750,8 @@ export async function mergeCatalogEntriesDoc(
       sourceEntry.category ||
       'Autres',
     aliases: mergedAliases,
+    primaryType: mergedPrimaryType,
+    originStoreIds: mergedOriginStoreIds,
   });
 
   if (sourceEntry.id !== updatedTarget?.id) {
@@ -573,6 +775,8 @@ export async function linkBarcodeInCatalogDoc(
     category = 'Autres',
     unit = 'p',
     image = null,
+    primaryType = null,
+    originStoreId = null,
   }
 ) {
   if (!uid) return null;
@@ -599,6 +803,9 @@ export async function linkBarcodeInCatalogDoc(
   }
 
   const orphanAliases = orphanDocs.flatMap((o) => [o.data.name, ...(o.data.aliases || [])]);
+  const orphanOrigins = orphanDocs.flatMap((o) =>
+    Array.isArray(o.data.originStoreIds) ? o.data.originStoreIds : []
+  );
   const orphanPrimary = orphanDocs[0]?.data || null;
 
   if (existingSnap.exists()) {
@@ -608,6 +815,10 @@ export async function linkBarcodeInCatalogDoc(
       [typedAlias, officialData?.name, ...orphanAliases],
       existing.name
     );
+    const nextOrigins = mergeOriginStoreIds(
+      existing.originStoreIds || [],
+      [...(originStoreId ? [originStoreId] : []), ...orphanOrigins]
+    );
     const nextUseCount =
       (existing.useCount || 0) +
       1 +
@@ -615,9 +826,18 @@ export async function linkBarcodeInCatalogDoc(
 
     const updates = {
       aliases: nextAliases,
+      originStoreIds: nextOrigins,
       useCount: nextUseCount,
       updatedAtMs: now,
     };
+    if (!existing.primaryType) {
+      const inferredType = resolveCatalogEntryPrimaryType({
+        explicitType: primaryType || orphanPrimary?.primaryType || null,
+        source: officialData?.source || existing.source,
+        storeId: originStoreId,
+      });
+      if (inferredType) updates.primaryType = inferredType;
+    }
     if (!existing.image && orphanPrimary?.image) {
       updates.image = orphanPrimary.image;
     }
@@ -670,6 +890,15 @@ export async function linkBarcodeInCatalogDoc(
     unitWeight: officialData?.unitWeight ?? orphanPrimary?.unitWeight ?? null,
     unitWeightType: officialData?.unitWeightType || orphanPrimary?.unitWeightType || null,
     category: category || officialData?.category || orphanPrimary?.category || 'Autres',
+    primaryType: resolveCatalogEntryPrimaryType({
+      explicitType: primaryType || orphanPrimary?.primaryType || null,
+      source: officialData?.source || 'scan',
+      storeId: originStoreId,
+    }),
+    originStoreIds: mergeOriginStoreIds(
+      orphanOrigins,
+      originStoreId ? [originStoreId] : []
+    ),
     source: officialData?.source || 'scan',
     sourceDefaults,
     incrementUse: true,
@@ -852,10 +1081,13 @@ export async function restoreCatalogDatasetDoc(
 export async function importSharedItemsToCatalogDoc(
   uid,
   listItems = [],
-  existingCatalogEntries = []
+  existingCatalogEntries = [],
+  context = {}
 ) {
   if (!uid || !Array.isArray(listItems) || listItems.length === 0) return 0;
 
+  const contextStoreId = normalizeStoreId(context?.storeId) || null;
+  const contextPrimaryType = context?.primaryType || getStoreDomainType(contextStoreId) || null;
   const byId = new Map(existingCatalogEntries.map((e) => [e.id, e]));
   const batch = writeBatch(db);
   let writeCount = 0;
@@ -863,6 +1095,9 @@ export async function importSharedItemsToCatalogDoc(
 
   for (const item of listItems) {
     if (!item?.name) continue;
+    if (String(item.source || '').toLowerCase() === 'bofrost' || item.bofrostCode) {
+      continue;
+    }
     const cleanBarcode = sanitizeBarcode(item.barcode || '');
     const hasRichManualData = Boolean(
       !cleanBarcode &&
@@ -880,8 +1115,17 @@ export async function importSharedItemsToCatalogDoc(
 
     const existing = byId.get(entryId);
     const ref = getCatalogDocRef(uid, entryId);
+    const itemOrigins = mergeOriginStoreIds(
+      item.originStoreIds || [],
+      contextStoreId ? [contextStoreId] : []
+    );
 
     if (!existing) {
+      const entryPrimaryType = resolveCatalogEntryPrimaryType({
+        explicitType: item.primaryType || contextPrimaryType,
+        source: item.source,
+        storeId: contextStoreId,
+      });
       const entryData = {
         name: String(item.name).trim(),
         aliases: mergeAliases([], item.aliases || [], item.name),
@@ -892,6 +1136,8 @@ export async function importSharedItemsToCatalogDoc(
         unitWeight: item.unitWeight ?? null,
         unitWeightType: item.unitWeightType || null,
         category: item.category || 'Autres',
+        primaryType: entryPrimaryType,
+        originStoreIds: itemOrigins,
         source: item.source || (cleanBarcode ? 'scan' : 'manual'),
         sourceDefaults: item.sourceDefaults || null,
         useCount: 1,
@@ -907,12 +1153,33 @@ export async function importSharedItemsToCatalogDoc(
         [item.name, ...(item.aliases || [])],
         existing.name
       );
+      const mergedOrigins = mergeOriginStoreIds(
+        existing.originStoreIds || [],
+        itemOrigins
+      );
+      const updates = {};
       if (mergedAliases.length > (existing.aliases?.length || 0)) {
-        batch.update(ref, {
-          aliases: mergedAliases,
-          updatedAtMs: now,
-        });
+        updates.aliases = mergedAliases;
         existing.aliases = mergedAliases;
+      }
+      if (mergedOrigins.length > (existing.originStoreIds?.length || 0)) {
+        updates.originStoreIds = mergedOrigins;
+        existing.originStoreIds = mergedOrigins;
+      }
+      if (!existing.primaryType && (item.primaryType || contextPrimaryType)) {
+        const inferred = resolveCatalogEntryPrimaryType({
+          explicitType: item.primaryType || contextPrimaryType,
+          source: item.source || existing.source,
+          storeId: contextStoreId,
+        });
+        if (inferred) {
+          updates.primaryType = inferred;
+          existing.primaryType = inferred;
+        }
+      }
+      if (Object.keys(updates).length > 0) {
+        updates.updatedAtMs = now;
+        batch.update(ref, updates);
         writeCount += 1;
       }
     }

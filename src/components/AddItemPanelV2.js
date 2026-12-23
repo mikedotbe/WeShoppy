@@ -76,6 +76,8 @@ export default function AddItemPanelV2({
   language = 'fr',
   activeListColor = '#0F172A',
   activeStoreId = null,
+  activePrimaryType = null,
+  activeSecondaryTypes = [],
   isBookList = false,
   categories = [],
   catalogEnabled = false,
@@ -195,7 +197,12 @@ export default function AddItemPanelV2({
     const searchTerm = (liveParsed.name || textInput || '').trim();
     if (searchTerm.length < CATALOG_MIN_SEARCH_LENGTH) return [];
 
-    return searchCatalog(searchTerm, { limit: 25 });
+    return searchCatalog(searchTerm, {
+      limit: 25,
+      activePrimaryType,
+      activeSecondaryTypes,
+      activeStoreId,
+    });
   }, [
     catalogEnabled,
     searchCatalog,
@@ -204,6 +211,9 @@ export default function AddItemPanelV2({
     multiPasteItems.length,
     liveParsed.name,
     textInput,
+    activePrimaryType,
+    activeSecondaryTypes,
+    activeStoreId,
   ]);
 
   const cleanSearchTerm = String(liveParsed.name || textInput || '').trim();

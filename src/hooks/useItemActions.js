@@ -17,7 +17,10 @@ import { FEATURES } from '../constants/features';
 import { fetchGenericProductImage } from '../services/productService';
 import { DEFAULT_BOFROST_PRESET } from '../services/bofrostService';
 import { ensureNotificationPermission } from '../services/notificationService';
-import { mergeAliases } from '../services/catalogService';
+import {
+  mergeAliases,
+  resolveCatalogEntryPrimaryType,
+} from '../services/catalogService';
 import {
   normalizeTagKey,
   clearCheckedItemsDoc,
@@ -34,6 +37,8 @@ import { t } from '../i18n/translations';
 export default function useItemActions({
   user,
   activeListId,
+  activeStoreId = null,
+  activePrimaryType = null,
   activeIsBofrost = false,
   activeBofrostPresetId = DEFAULT_BOFROST_PRESET,
   isListAdmin = false,
@@ -245,6 +250,12 @@ export default function useItemActions({
             ? payload.unitWeightType || targetItem?.unitWeightType || 'g'
             : null,
           category: updates.category,
+          primaryType: resolveCatalogEntryPrimaryType({
+            explicitType: targetItem?.primaryType || activePrimaryType,
+            source: targetItem?.source || (targetItem?.barcode ? 'scan' : 'manual'),
+            storeId: activeStoreId,
+          }),
+          originStoreId: activeStoreId || null,
           source: targetItem?.source || (targetItem?.barcode ? 'scan' : 'manual'),
           ...(resolvedSourceDefaults !== undefined
             ? { sourceDefaults: resolvedSourceDefaults }
@@ -417,6 +428,11 @@ export default function useItemActions({
       });
     } else {
       const authorName = user?.email ? user.email.split('@')[0] : t(language, 'me');
+      const itemPrimaryType = resolveCatalogEntryPrimaryType({
+        explicitType: entry.primaryType || activePrimaryType,
+        source: entry.source || 'catalog',
+        storeId: activeStoreId,
+      });
       const itemPayload = {
         name: entry.name,
         brand: entry.brand || t(language, 'addedBy', { name: authorName }),
@@ -425,6 +441,8 @@ export default function useItemActions({
         source: entry.source || 'catalog',
         sourceDefaults: entry.sourceDefaults ?? null,
         aliases: Array.isArray(entry.aliases) ? entry.aliases : [],
+        primaryType: itemPrimaryType,
+        originStoreIds: activeStoreId ? [activeStoreId] : [],
         quantity: initialQty,
         unit: finalUnit,
         unitWeight: entry.unitWeight ?? null,
@@ -440,17 +458,26 @@ export default function useItemActions({
       await addDoc(collection(db, 'lists', activeListId, 'items'), itemPayload);
     }
 
-    if (catalogEnabled && saveCatalogEntry) {
-      if (entry.id) {
+    if (catalogEnabled && saveCatalogEntry && !activeIsBofrost) {
+      const resolvedPrimaryType = resolveCatalogEntryPrimaryType({
+        explicitType: entry.primaryType || activePrimaryType,
+        source: entry.source || (entry.barcode ? 'scan' : 'manual'),
+        storeId: activeStoreId,
+      });
+      const isOnlineSearchResult = Boolean(entry._isOnlineResult);
+
+      if (entry.id && !isOnlineSearchResult) {
         saveCatalogEntry({
           id: entry.id,
           name: entry.name,
           barcode: entry.barcode || null,
+          primaryType: resolvedPrimaryType,
+          originStoreId: activeStoreId || null,
           incrementUse: true,
         }).catch(() => {});
-      } else if (entry.barcode) {
+      } else if (entry.barcode || isOnlineSearchResult) {
         saveCatalogEntry({
-          barcode: entry.barcode,
+          barcode: entry.barcode || null,
           name: entry.name,
           aliases: Array.isArray(entry.aliases) ? entry.aliases : [],
           brand: entry.brand || null,
@@ -459,7 +486,9 @@ export default function useItemActions({
           unitWeight: entry.unitWeight ?? null,
           unitWeightType: entry.unitWeightType || null,
           category: entry.category || 'Autres',
-          source: entry.source || 'scan',
+          primaryType: resolvedPrimaryType,
+          originStoreId: activeStoreId || null,
+          source: entry.source || (entry.barcode ? 'scan' : 'manual'),
           sourceDefaults: entry.sourceDefaults ?? null,
           incrementUse: true,
         }).catch(() => {});
@@ -512,6 +541,8 @@ export default function useItemActions({
       name: finalName,
       brand: t(language, 'addedBy', { name: authorName }),
       image: null,
+      primaryType: activePrimaryType || null,
+      originStoreIds: activeStoreId ? [activeStoreId] : [],
       quantity: initialQty,
       unit: finalUnit,
       pickedQuantity: 0,

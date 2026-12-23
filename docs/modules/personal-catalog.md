@@ -16,6 +16,11 @@
 
 ## 3. Règles Métier & Invariants
 - **Seuil de recherche :** `CATALOG_MIN_SEARCH_LENGTH = 3` caractères minimum avant de déclencher suggestions/recherche.
+- **Domaines (`primaryType` unique) & origines (`originStoreIds[]` cumulatif) :**
+  - Chaque fiche mémorisée porte un `primaryType` unique (hérité de la liste active, sauf exception source explicite : `club`/`ol`/`bnf` → `library`, `bofrost` → `bofrost`, `act` → `action`) et un tableau cumulatif dédupliqué `originStoreIds[]` (fusionné au merge et lors des associations code-barres / imports partagés).
+  - Rétrocompatibilité des anciennes fiches sans `primaryType` : `getEffectiveEntryDomain` infère automatiquement `'grocery'` pour les sources supermarché (`cag`, `cbe`, `cfr`, `del`, `off`) et les rayons alimentaires, et `'library'` pour `catBook`, empêchant leur apparition sur les listes non alimentaires (`action`, `diy`, `pets`, `pharmacy`, `library`, `ikea`, `picard`).
+  - Isolation mutuelle des domaines dans `searchCatalogEntries` (`AddItemPanelV2.js`) selon `activePrimaryType` + `activeSecondaryTypes[]`, tri par priorité domaine (+25/+10) puis bonus `originStoreIds` (+15).
+  - Dans `PersonalCatalogModal.js` : badges icônes d'enseigne (`StoreLogo` / `assets/icons/`) sur chaque fiche + barre de filtres rapides et recherche par nom d'enseigne ou domaine.
 - **Normalisation canonique :** casse, accents, `œ`→`oe`, `æ`→`ae`, pluriels simples (`stemCatalogToken`), tout en **préservant strictement les conditionnements** (`x12`, `50cl`, `500g`, `1l`, `6p`).
 - **Relation N-à-N via `aliases[]` :**
   - Un même mot-clé remonte tous les produits correspondants.

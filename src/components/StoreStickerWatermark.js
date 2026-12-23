@@ -60,6 +60,7 @@ logoContext.keys().forEach((filePath) => {
 
 // Alias explicites entre certains storeId et le nom normalisé du fichier SVG dans assets/logos/
 const STORE_SVG_ALIASES = {
+  carrefourbe: 'carrefour',
   carrefourfr: 'carrefour',
   ah: 'albertheijn',
   leclerc: 'eleclerc',

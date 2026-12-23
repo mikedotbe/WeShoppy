@@ -169,7 +169,10 @@ export default function LoyaltyCardModal({
     setRenderFailed(false);
     if (isCustomStore) {
       setCustomNameInput(
-        initialCustomName || activeCard?.customName || ''
+        initialCustomName ||
+          activeCard?.customName ||
+          activeCard?.customStoreName ||
+          ''
       );
       setSelectedCardColor(
         initialCustomColor || activeCard?.customColor || '#113127'
@@ -239,6 +242,7 @@ export default function LoyaltyCardModal({
         name:
           customNameInput.trim() ||
           activeCard?.customName ||
+          activeCard?.customStoreName ||
           initialCustomName ||
           t(language, 'customCardDefaultName'),
         color:
@@ -273,6 +277,7 @@ export default function LoyaltyCardModal({
       ...(isCustomStore
         ? {
             customName: customNameInput.trim(),
+            customStoreName: customNameInput.trim(),
             customColor: selectedCardColor || '#113127',
           }
         : {}),
@@ -283,26 +288,29 @@ export default function LoyaltyCardModal({
 
   const handleDelete = () => {
     if (!canEdit) return;
-    Alert.alert(
-      t(language, 'deleteCardTitle'),
-      t(language, 'deleteCardConfirm', {
-        store: store.name,
-        scope: isSharedList
-          ? t(language, 'scopeSharedList')
-          : t(language, 'scopeAccount'),
-      }),
-      [
-        { text: t(language, 'cancel'), style: 'cancel' },
-        {
-          text: t(language, 'delete'),
-          style: 'destructive',
-          onPress: () => {
-            onDeleteCard();
-            if (onClearScannedDraft) onClearScannedDraft();
-          },
+    const confirmMessage =
+      loyaltyNetwork && !isSharedList
+        ? t(language, 'deleteNetworkCardConfirm', {
+            network: loyaltyNetwork.name,
+          })
+        : t(language, 'deleteCardConfirm', {
+            store: store.name,
+            scope: isSharedList
+              ? t(language, 'scopeSharedList')
+              : t(language, 'scopeAccount'),
+          });
+
+    Alert.alert(t(language, 'deleteCardTitle'), confirmMessage, [
+      { text: t(language, 'cancel'), style: 'cancel' },
+      {
+        text: t(language, 'delete'),
+        style: 'destructive',
+        onPress: () => {
+          onDeleteCard();
+          if (onClearScannedDraft) onClearScannedDraft();
         },
-      ]
-    );
+      },
+    ]);
   };
 
   const safeCardNumber =
@@ -339,7 +347,7 @@ export default function LoyaltyCardModal({
             </TouchableOpacity>
           </View>
 
-          {!editMode && safeCardNumber ? (
+          {(!editMode || !canEdit) && safeCardNumber ? (
             <View style={styles.barcodeDisplayBox}>
               <Text style={styles.brightnessHint}>
                 <Ionicons name="sunny-outline" size={13} color="#10B981" />{' '}
@@ -367,21 +375,23 @@ export default function LoyaltyCardModal({
                       fallbackColor={store.color}
                       size={34}
                     />
-                    <Text
-                      style={[styles.physicalStoreName, { color: cardTextColor }]}
-                      numberOfLines={1}
-                    >
-                      {store.name}
-                    </Text>
+                    <View style={styles.physicalCardTitleCol}>
+                      <Text
+                        style={[styles.physicalStoreName, { color: cardTextColor }]}
+                        numberOfLines={2}
+                      >
+                        {store.name}
+                      </Text>
+                      {!!store.loyaltyProgram && (
+                        <Text
+                          style={[styles.programLabel, { color: cardTextColor }]}
+                          numberOfLines={2}
+                        >
+                          {store.loyaltyProgram}
+                        </Text>
+                      )}
+                    </View>
                   </View>
-                  {!!store.loyaltyProgram && (
-                    <Text
-                      style={[styles.programLabel, { color: cardTextColor }]}
-                      numberOfLines={1}
-                    >
-                      {store.loyaltyProgram}
-                    </Text>
-                  )}
                 </View>
 
                 <View style={styles.codeWhiteBox}>
@@ -455,6 +465,13 @@ export default function LoyaltyCardModal({
                   </TouchableOpacity>
                 </View>
               )}
+            </View>
+          ) : !canEdit ? (
+            <View style={styles.readOnlyEmptyBox}>
+              <Ionicons name="lock-closed-outline" size={38} color="#94A3B8" />
+              <Text style={styles.readOnlyEmptyText}>
+                {t(language, 'loyaltyReadOnlyEmptyMsg')}
+              </Text>
             </View>
           ) : (
             <ScrollView
@@ -701,25 +718,41 @@ const styles = StyleSheet.create({
   physicalCardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 18,
+    marginBottom: 16,
   },
   physicalCardBrand: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     flex: 1,
-    paddingRight: 8,
+  },
+  physicalCardTitleCol: {
+    flex: 1,
+    minWidth: 0,
   },
   physicalStoreName: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: 'bold',
-    flexShrink: 1,
+    lineHeight: 21,
   },
   programLabel: {
-    fontSize: 13,
-    fontWeight: '700',
-    opacity: 0.92,
+    fontSize: 12,
+    fontWeight: '600',
+    opacity: 0.9,
+    marginTop: 1,
+    lineHeight: 16,
+  },
+  readOnlyEmptyBox: {
+    padding: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  readOnlyEmptyText: {
+    fontSize: 14,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 20,
   },
   codeWhiteBox: {
     backgroundColor: '#FFFFFF',

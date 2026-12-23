@@ -140,9 +140,9 @@ export default function usePersonalCatalog({ user, hasFeature }) {
   );
 
   const syncSharedItemsIntoCatalog = useCallback(
-    async (listItems = []) => {
+    async (listItems = [], context = {}) => {
       if (!catalogEnabled || !uid || !catalogReady) return 0;
-      return importSharedItemsToCatalogDoc(uid, listItems, catalogEntries);
+      return importSharedItemsToCatalogDoc(uid, listItems, catalogEntries, context);
     },
     [catalogEnabled, uid, catalogReady, catalogEntries]
   );

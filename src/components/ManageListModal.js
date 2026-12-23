@@ -13,7 +13,14 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LIST_COLORS, getContrastTextColor } from '../constants/colors';
-import { detectStoreFromListName } from '../constants/stores';
+import {
+  detectStoreFromListName,
+  getStoreDomainType,
+  getStoreDefaultSecondaryTypes,
+  isStoreDomainLocked,
+  getDomainTypeConfig,
+  getListSelectableDomainTypes,
+} from '../constants/stores';
 import { t } from '../i18n/translations';
 import {
   BOFROST_PRESET_LIST,
@@ -39,6 +46,10 @@ export default function ManageListModal({
   onChangeRenameListInput,
   editListStore,
   onSelectStore,
+  editListPrimaryType = null,
+  onSelectPrimaryType,
+  editListSecondaryTypes = [],
+  onChangeSecondaryTypes,
   itemCount = 0,
   editListSitePresetId = DEFAULT_BOFROST_PRESET,
   onSelectSitePreset,
@@ -68,6 +79,26 @@ export default function ManageListModal({
   const bofrostSelected = isBofrostStoreId(editListStore);
   const isBofrostLocked = bofrostSelected && itemCount > 0;
   const activePreset = getBofrostPreset(editListSitePresetId);
+  const storeDomainsLocked = isStoreDomainLocked(editListStore);
+  const storeDefaultSecondaries = getStoreDefaultSecondaryTypes(editListStore);
+  const storePrimaryType = getStoreDomainType(editListStore);
+  const effectivePrimaryType = storePrimaryType || editListPrimaryType || null;
+  const primaryTypeCfg = getDomainTypeConfig(effectivePrimaryType);
+  const selectableDomains = getListSelectableDomainTypes();
+  const lockedSecondaryLabels = storeDefaultSecondaries
+    .map((id) => getDomainTypeConfig(id))
+    .filter(Boolean)
+    .map((cfg) => t(language, cfg.labelKey));
+
+  const handleToggleSecondaryType = (typeId) => {
+    if (!onChangeSecondaryTypes) return;
+    const exists = editListSecondaryTypes.includes(typeId);
+    if (exists) {
+      onChangeSecondaryTypes(editListSecondaryTypes.filter((id) => id !== typeId));
+    } else {
+      onChangeSecondaryTypes([...editListSecondaryTypes, typeId]);
+    }
+  };
 
   const leftLabel =
     language === 'nl' ? 'Links' : language === 'en' ? 'Left' : 'Gauche';
@@ -190,6 +221,118 @@ export default function ManageListModal({
                     />
                   </View>
                 </View>
+
+                {!bofrostSelected && (
+                  <View style={styles.domainSection}>
+                    {storePrimaryType && primaryTypeCfg ? (
+                      <Text style={styles.domainAutoHint}>
+                        {t(language, 'listPrimaryTypeAutoHint', {
+                          type:
+                            storeDomainsLocked && lockedSecondaryLabels.length > 0
+                              ? `${t(language, primaryTypeCfg.labelKey)} + ${lockedSecondaryLabels.join(', ')}`
+                              : t(language, primaryTypeCfg.labelKey),
+                        })}
+                      </Text>
+                    ) : (
+                      <>
+                        <Text style={styles.tagsSectionLabel}>
+                          {t(language, 'listPrimaryTypeLabel')}
+                        </Text>
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          style={styles.tagsScroll}
+                          contentContainerStyle={styles.tagsScrollContent}
+                        >
+                          <TouchableOpacity
+                            style={[
+                              styles.domainChip,
+                              !editListPrimaryType && styles.domainChipActive,
+                            ]}
+                            onPress={() => onSelectPrimaryType?.(null)}
+                          >
+                            <Text
+                              style={[
+                                styles.domainChipText,
+                                !editListPrimaryType && styles.domainChipTextActive,
+                              ]}
+                            >
+                              {t(language, 'listPrimaryTypeNone')}
+                            </Text>
+                          </TouchableOpacity>
+                          {selectableDomains.map((dom) => {
+                            const active = editListPrimaryType === dom.id;
+                            return (
+                              <TouchableOpacity
+                                key={dom.id}
+                                style={[
+                                  styles.domainChip,
+                                  active && styles.domainChipActive,
+                                ]}
+                                onPress={() => {
+                                  onSelectPrimaryType?.(active ? null : dom.id);
+                                  if (!active && onChangeSecondaryTypes) {
+                                    onChangeSecondaryTypes(
+                                      editListSecondaryTypes.filter((id) => id !== dom.id)
+                                    );
+                                  }
+                                }}
+                              >
+                                <Text
+                                  style={[
+                                    styles.domainChipText,
+                                    active && styles.domainChipTextActive,
+                                  ]}
+                                >
+                                  {t(language, dom.labelKey)}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </ScrollView>
+                      </>
+                    )}
+
+                    {!storeDomainsLocked && (
+                      <>
+                        <Text style={styles.tagsSectionLabel}>
+                          {t(language, 'listSecondaryTypesLabel')}
+                        </Text>
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          style={styles.tagsScroll}
+                          contentContainerStyle={styles.tagsScrollContent}
+                        >
+                          {selectableDomains
+                            .filter((dom) => dom.id !== effectivePrimaryType)
+                            .map((dom) => {
+                              const active = editListSecondaryTypes.includes(dom.id);
+                              return (
+                                <TouchableOpacity
+                                  key={dom.id}
+                                  style={[
+                                    styles.domainChip,
+                                    active && styles.domainSecondaryActive,
+                                  ]}
+                                  onPress={() => handleToggleSecondaryType(dom.id)}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.domainChipText,
+                                      active && styles.domainChipTextActive,
+                                    ]}
+                                  >
+                                    {t(language, dom.labelKey)}
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                        </ScrollView>
+                      </>
+                    )}
+                  </View>
+                )}
 
                 {bofrostSelected && (
                   <View style={styles.bofrostBox}>
@@ -462,6 +605,43 @@ const styles = StyleSheet.create({
   },
   lockedBlock: {
     opacity: 0.45,
+  },
+  domainSection: {
+    marginBottom: 4,
+  },
+  domainAutoHint: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#0F766E',
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    marginBottom: 4,
+  },
+  domainChip: {
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+  },
+  domainChipActive: {
+    backgroundColor: '#113127',
+    borderColor: '#113127',
+  },
+  domainSecondaryActive: {
+    backgroundColor: '#0F766E',
+    borderColor: '#0F766E',
+  },
+  domainChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  domainChipTextActive: {
+    color: '#FFFFFF',
   },
   bofrostBox: {
     marginTop: 10,

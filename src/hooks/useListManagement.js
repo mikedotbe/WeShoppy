@@ -5,7 +5,7 @@ import { db } from '../../firebaseConfig';
 import {
   detectStoreFromListName,
   getStoreById,
-  getLoyaltyCardStorageKey,
+  resolveLoyaltyCardKey,
   resolvePersonalLoyaltyCard,
   countUniquePersonalLoyaltyCards,
 } from '../constants/stores';
@@ -15,6 +15,7 @@ import {
   isBofrostList,
   isBofrostStoreId,
   isClassicList,
+  resolveListDomains,
   dedupeTags,
   updateUserDoc,
   savePersonalListColorDoc,
@@ -58,11 +59,15 @@ export default function useListManagement({
   const [newListModalVisible, setNewListModalVisible] = useState(false);
   const [newListName, setNewListName] = useState('');
   const [newListStore, setNewListStore] = useState(null);
+  const [newListPrimaryType, setNewListPrimaryType] = useState(null);
+  const [newListSecondaryTypes, setNewListSecondaryTypes] = useState([]);
   const [newListTags, setNewListTags] = useState([]);
 
   const [manageListModalVisible, setManageListModalVisible] = useState(false);
   const [renameListInput, setRenameListInput] = useState('');
   const [editListStore, setEditListStore] = useState(null);
+  const [editListPrimaryType, setEditListPrimaryType] = useState(null);
+  const [editListSecondaryTypes, setEditListSecondaryTypes] = useState([]);
   const [editListSitePresetId, setEditListSitePresetId] = useState(
     DEFAULT_BOFROST_PRESET
   );
@@ -74,6 +79,13 @@ export default function useListManagement({
     () => lists.find((l) => l.id === activeListId),
     [lists, activeListId]
   );
+
+  const activeListDomains = useMemo(
+    () => resolveListDomains(activeList),
+    [activeList]
+  );
+  const activePrimaryType = activeListDomains.primaryType;
+  const activeSecondaryTypes = activeListDomains.secondaryTypes;
 
   const activeIsBofrost = isBofrostList(activeList);
   const activeBofrostPresetId =
@@ -178,6 +190,7 @@ export default function useListManagement({
     cardModalStore?.name ||
     walletTarget?.customName ||
     activeLoyaltyCard?.customName ||
+    activeLoyaltyCard?.customStoreName ||
     '';
 
   const currentListHasCard = Boolean(
@@ -188,10 +201,16 @@ export default function useListManagement({
             ?.card?.number)
   );
 
+  const activeStoreAllowsWallet = Boolean(
+    activeList?.storeId &&
+      getStoreById(activeList.storeId)?.showInWallet !== false
+  );
+
   const showCardButton = Boolean(
     activeList?.storeId &&
       (!activeIsBofrost || debugActive) &&
-      (currentListHasCard || !isSharedList || isListAdmin)
+      (currentListHasCard ||
+        (activeStoreAllowsWallet && (!isSharedList || isListAdmin)))
   );
 
   const totalSavedCardsCount = useMemo(() => {
@@ -207,7 +226,7 @@ export default function useListManagement({
         if (String(personalResolved?.number || '').trim() === sharedNum) {
           return;
         }
-        const canonicalId = getLoyaltyCardStorageKey(l.storeId) || l.storeId;
+        const canonicalId = resolveLoyaltyCardKey(l.storeId) || l.storeId;
         const dedupKey = `${canonicalId}::${sharedNum}`;
         if (seenSharedKeys.has(dedupKey)) return;
         seenSharedKeys.add(dedupKey);
@@ -265,20 +284,34 @@ export default function useListManagement({
   };
 
   const handleAddNewWalletCard = (storeId, customMeta = null) => {
-    const alreadyExistsInNetwork = Boolean(
-      resolvePersonalLoyaltyCard(personalLoyaltyCards, storeId)?.card?.number
+    // Vérification existence en amont (pas de blocage de quota sur les cartes personnelles / "Autre")
+    const canonicalStoreId = resolveLoyaltyCardKey(storeId) || storeId;
+    const existingResolved = resolvePersonalLoyaltyCard(
+      personalLoyaltyCards,
+      canonicalStoreId
     );
-    const personalCount = countUniquePersonalLoyaltyCards(personalLoyaltyCards);
-    if (!alreadyExistsInNetwork && !isPro && personalCount >= FREE_LIMITS.maxLoyaltyCards) {
-      onRequireProFeature?.(t(language, 'proBenefitSharedCards'));
-      return;
-    }
+    const existingCustomName =
+      existingResolved?.card?.customName ||
+      existingResolved?.card?.customStoreName ||
+      '';
+
     setWalletTarget({
-      storeId,
+      storeId: canonicalStoreId,
       isSharedList: false,
       listId: null,
-      ...(customMeta?.customName ? { customName: String(customMeta.customName).trim() } : {}),
-      ...(customMeta?.customColor ? { customColor: customMeta.customColor } : {}),
+      ...(customMeta?.customName || existingCustomName
+        ? {
+            customName: String(
+              customMeta?.customName || existingCustomName
+            ).trim(),
+          }
+        : {}),
+      ...(customMeta?.customColor || existingResolved?.card?.customColor
+        ? {
+            customColor:
+              customMeta?.customColor || existingResolved?.card?.customColor,
+          }
+        : {}),
     });
     setScannedCardDraft(null);
     setLoyaltyModalVisible(true);
@@ -318,6 +351,8 @@ export default function useListManagement({
     }
     setNewListName('');
     setNewListStore(null);
+    setNewListPrimaryType(null);
+    setNewListSecondaryTypes([]);
     setNewListTags([]);
     setNewListModalVisible(true);
   };
@@ -325,6 +360,8 @@ export default function useListManagement({
   const closeNewListModal = () => {
     setNewListName('');
     setNewListStore(null);
+    setNewListPrimaryType(null);
+    setNewListSecondaryTypes([]);
     setNewListTags([]);
     setNewListModalVisible(false);
   };
@@ -364,6 +401,8 @@ export default function useListManagement({
       storeId: finalStoreId,
       tags: cleanedTags,
       sitePresetId: DEFAULT_BOFROST_PRESET,
+      primaryType: finalStoreId ? null : newListPrimaryType,
+      secondaryTypes: newListSecondaryTypes,
     });
     setActiveListId(newId);
     closeNewListModal();
@@ -371,8 +410,11 @@ export default function useListManagement({
 
   const openManageListFor = (targetList) => {
     if (!targetList) return;
+    const domains = resolveListDomains(targetList);
     setRenameListInput(targetList.name);
     setEditListStore(targetList.storeId || null);
+    setEditListPrimaryType(domains.primaryType || null);
+    setEditListSecondaryTypes(domains.secondaryTypes || []);
     setEditListSitePresetId(targetList.sitePresetId || DEFAULT_BOFROST_PRESET);
     setEditListShowTagSort(Boolean(targetList.showTagSort));
     setEditListTags(dedupeTags(targetList.tags || []));
@@ -412,6 +454,8 @@ export default function useListManagement({
           storeId: editListStore,
           tags: dedupeTags(editListTags),
           sitePresetId: editListSitePresetId,
+          primaryType: editListStore ? null : editListPrimaryType,
+          secondaryTypes: editListSecondaryTypes,
         });
 
         if (isBofrostStoreId(editListStore)) {
@@ -562,6 +606,8 @@ export default function useListManagement({
 
   return {
     activeList,
+    activePrimaryType,
+    activeSecondaryTypes,
     activeIsBofrost,
     activeBofrostPresetId,
     showSortToggleBar,
@@ -617,6 +663,10 @@ export default function useListManagement({
     setNewListName,
     newListStore,
     setNewListStore,
+    newListPrimaryType,
+    setNewListPrimaryType,
+    newListSecondaryTypes,
+    setNewListSecondaryTypes,
     newListTags,
     setNewListTags,
     openNewListModalWithGate,
@@ -630,6 +680,10 @@ export default function useListManagement({
     setRenameListInput,
     editListStore,
     setEditListStore,
+    editListPrimaryType,
+    setEditListPrimaryType,
+    editListSecondaryTypes,
+    setEditListSecondaryTypes,
     editListSitePresetId,
     setEditListSitePresetId,
     editListShowTagSort,

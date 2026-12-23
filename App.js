@@ -150,6 +150,8 @@ export default function App() {
 
   const {
     activeList,
+    activePrimaryType,
+    activeSecondaryTypes,
     activeIsBofrost,
     activeBofrostPresetId,
     showSortToggleBar,
@@ -199,6 +201,10 @@ export default function App() {
     setNewListName,
     newListStore,
     setNewListStore,
+    newListPrimaryType,
+    setNewListPrimaryType,
+    newListSecondaryTypes,
+    setNewListSecondaryTypes,
     newListTags,
     setNewListTags,
     openNewListModalWithGate,
@@ -210,6 +216,10 @@ export default function App() {
     setRenameListInput,
     editListStore,
     setEditListStore,
+    editListPrimaryType,
+    setEditListPrimaryType,
+    editListSecondaryTypes,
+    setEditListSecondaryTypes,
     editListSitePresetId,
     setEditListSitePresetId,
     editListShowTagSort,
@@ -316,6 +326,8 @@ export default function App() {
   } = useItemActions({
     user,
     activeListId,
+    activeStoreId: activeList?.storeId || null,
+    activePrimaryType,
     activeIsBofrost,
     activeBofrostPresetId,
     isListAdmin,
@@ -384,13 +396,18 @@ export default function App() {
     if (!signature || signature === lastSharedCatalogSyncSigRef.current) return;
     lastSharedCatalogSyncSigRef.current = signature;
 
-    syncSharedItemsIntoCatalog(items).catch(() => {});
+    syncSharedItemsIntoCatalog(items, {
+      storeId: activeList?.storeId || null,
+      primaryType: activePrimaryType,
+    }).catch(() => {});
   }, [
     catalogEnabled,
     catalogReady,
     isSharedList,
     activeIsBofrost,
     activeListId,
+    activeList?.storeId,
+    activePrimaryType,
     items,
     syncSharedItemsIntoCatalog,
   ]);
@@ -438,6 +455,7 @@ export default function App() {
   } = useBarcodeScanner({
     activeListId,
     activeStoreId: activeList?.storeId || null,
+    activePrimaryType,
     categories,
     language,
     debugActive,
@@ -810,6 +828,8 @@ export default function App() {
               language={language}
               activeListColor={activeListColor}
               activeStoreId={activeList?.storeId || null}
+              activePrimaryType={activePrimaryType}
+              activeSecondaryTypes={activeSecondaryTypes}
               categories={safeCategories}
               isBookList={activeIsBookList}
               catalogEnabled={catalogEnabled}
@@ -1121,6 +1141,7 @@ export default function App() {
               setCatalogManagerVisible(false);
             }}
             uid={user?.uid}
+            language={language}
             entries={catalogEntries}
             debugMode={debugActive}
             scannerActive={scannerVisible}
@@ -1272,6 +1293,10 @@ export default function App() {
             onChangeRenameListInput={setRenameListInput}
             editListStore={editListStore}
             onSelectStore={setEditListStore}
+            editListPrimaryType={editListPrimaryType}
+            onSelectPrimaryType={setEditListPrimaryType}
+            editListSecondaryTypes={editListSecondaryTypes}
+            onChangeSecondaryTypes={setEditListSecondaryTypes}
             itemCount={items.length}
             editListSitePresetId={editListSitePresetId}
             onSelectSitePreset={setEditListSitePresetId}
@@ -1316,6 +1341,10 @@ export default function App() {
             onChangeNewListName={setNewListName}
             newListStore={newListStore}
             onSelectStore={setNewListStore}
+            newListPrimaryType={newListPrimaryType}
+            onSelectPrimaryType={setNewListPrimaryType}
+            newListSecondaryTypes={newListSecondaryTypes}
+            onChangeSecondaryTypes={setNewListSecondaryTypes}
             availableTags={allTags}
             selectedTags={newListTags}
             onChangeSelectedTags={setNewListTags}
