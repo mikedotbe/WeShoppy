@@ -19,6 +19,11 @@ import {
   lookupDelhaizeByBarcode,
   searchDelhaize,
 } from './delhaizeService';
+import {
+  isActionBeStoreId,
+  lookupActionBeByBarcode,
+  searchActionBe,
+} from './actionBeService';
 
 const MEALDB_BASE = 'https://www.themealdb.com/images/ingredients';
 
@@ -42,6 +47,7 @@ export const SOURCE_CODES = {
   CARREFOUR_BE: 'cbe',
   CARREFOUR_FR: 'cfr',
   DELHAIZE: 'del',
+  ACTION_BE: 'act',
   OPEN_FACTS: 'off',
 };
 
@@ -317,7 +323,14 @@ export function resolvePreferredSourceForStore(storeId) {
     .toLowerCase();
   if (!clean) return null;
 
-  if (clean.includes('colruyt') || clean.includes('collect') || clean === 'cag') {
+  if (
+    clean.includes('colruyt') ||
+    clean.includes('collect') ||
+    clean === 'okay' ||
+    clean === 'bioplanet' ||
+    clean === 'bio-planet' ||
+    clean === 'cag'
+  ) {
     return SOURCE_CODES.COLLECT_AND_GO;
   }
   if (clean === 'carrefour_fr' || clean === 'carrefour-fr' || clean === 'cfr') {
@@ -328,6 +341,9 @@ export function resolvePreferredSourceForStore(storeId) {
   }
   if (clean.includes('delhaize') || clean === 'del') {
     return SOURCE_CODES.DELHAIZE;
+  }
+  if (isActionBeStoreId(clean)) {
+    return SOURCE_CODES.ACTION_BE;
   }
   return null;
 }
@@ -499,6 +515,7 @@ function pickAndMergeCandidates(candidates, preferredSource, lang, debugLines) {
  * Recherche un produit par code-barres EAN.
  * - Par défaut (Belgique) : interroge cag + cbe + del EN PARALLÈLE.
  * - Si storeId === 'carrefour_fr' (ou country === 'FR') : interroge cfr seul (hors groupe BE).
+ * - Si storeId === 'action' : interroge act (Action.be) seul (hors supermarchés).
  * - Si aucune enseigne ne répond : fallback sur Open Food / Beauty / Products Facts (off).
  */
 export async function lookupBarcode(barcode, lang = 'en', options = {}) {
@@ -506,14 +523,28 @@ export async function lookupBarcode(barcode, lang = 'en', options = {}) {
   if (!cleanCode) return null;
 
   const preferredSource = resolvePreferredSourceForStore(options?.storeId);
+  const useActionOnly = preferredSource === SOURCE_CODES.ACTION_BE;
   const useFranceOnly =
-    preferredSource === SOURCE_CODES.CARREFOUR_FR ||
-    String(options?.country || '').toUpperCase() === 'FR';
+    !useActionOnly &&
+    (preferredSource === SOURCE_CODES.CARREFOUR_FR ||
+      String(options?.country || '').toUpperCase() === 'FR');
 
   const debugLines = [];
   const candidates = [];
 
-  if (useFranceOnly) {
+  if (useActionOnly) {
+    try {
+      const actProduct = await lookupActionBeByBarcode(cleanCode, lang);
+      if (actProduct?.name) {
+        candidates.push(actProduct);
+        debugLines.push(actProduct.debug || 'act: OK');
+      } else {
+        debugLines.push('act: introuvable');
+      }
+    } catch (err) {
+      debugLines.push(`act: erreur (${err?.message || String(err)})`);
+    }
+  } else if (useFranceOnly) {
     try {
       const cfrProduct = await lookupCarrefourFrByBarcode(cleanCode);
       if (cfrProduct?.name) {
@@ -664,14 +695,21 @@ export async function searchProductsOnline(query, lang = 'fr', options = {}) {
 
   // Cas 2 : recherche par texte
   const preferredSource = resolvePreferredSourceForStore(options?.storeId);
+  const useActionOnly = preferredSource === SOURCE_CODES.ACTION_BE;
   const useFranceOnly =
-    preferredSource === SOURCE_CODES.CARREFOUR_FR ||
-    String(options?.country || '').toUpperCase() === 'FR';
+    !useActionOnly &&
+    (preferredSource === SOURCE_CODES.CARREFOUR_FR ||
+      String(options?.country || '').toUpperCase() === 'FR');
 
   const perSourceLimit = options?.limitPerSource || 5;
   let buckets = [];
 
-  if (useFranceOnly) {
+  if (useActionOnly) {
+    const actItems = await searchActionBe(cleanQuery, lang, {
+      limit: perSourceLimit + 3,
+    }).catch(() => []);
+    buckets = [{ source: SOURCE_CODES.ACTION_BE, items: actItems }];
+  } else if (useFranceOnly) {
     const cfrItems = await searchCarrefourFr(cleanQuery, {
       limit: perSourceLimit + 3,
     }).catch(() => []);

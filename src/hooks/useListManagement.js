@@ -2,7 +2,13 @@ import { useState, useEffect, useMemo } from 'react';
 import { Alert } from 'react-native';
 import { doc, updateDoc, deleteField } from 'firebase/firestore';
 import { db } from '../../firebaseConfig';
-import { detectStoreFromListName, getStoreById } from '../constants/stores';
+import {
+  detectStoreFromListName,
+  getStoreById,
+  getLoyaltyCardStorageKey,
+  resolvePersonalLoyaltyCard,
+  countUniquePersonalLoyaltyCards,
+} from '../constants/stores';
 import { FEATURES, FREE_LIMITS } from '../constants/features';
 import {
   DEFAULT_BOFROST_PRESET,
@@ -135,6 +141,10 @@ export default function useListManagement({
   const cardModalIsShared = walletTarget ? walletTarget.isSharedList : isSharedList;
   const cardModalListId = walletTarget ? walletTarget.listId : activeListId;
   const cardModalStore = getStoreById(cardModalStoreId);
+  const cardModalCustomMeta = {
+    customName: walletTarget?.customName || '',
+    customColor: walletTarget?.customColor || null,
+  };
 
   const cardModalCanEdit = useMemo(() => {
     if (!cardModalIsShared) return true;
@@ -146,9 +156,14 @@ export default function useListManagement({
     );
   }, [cardModalIsShared, cardModalListId, lists, user?.uid]);
 
-  const activePersonalCard = cardModalStoreId
-    ? personalLoyaltyCards[cardModalStoreId] || null
-    : null;
+  const activePersonalCard = useMemo(
+    () =>
+      cardModalStoreId
+        ? resolvePersonalLoyaltyCard(personalLoyaltyCards, cardModalStoreId)
+            ?.card || null
+        : null,
+    [cardModalStoreId, personalLoyaltyCards]
+  );
 
   const activeLoyaltyCard = useMemo(() => {
     if (!cardModalStoreId) return null;
@@ -156,14 +171,21 @@ export default function useListManagement({
       const targetList = lists.find((l) => l.id === cardModalListId);
       return targetList?.loyaltyCard || null;
     }
-    return personalLoyaltyCards[cardModalStoreId] || null;
-  }, [cardModalStoreId, cardModalIsShared, cardModalListId, lists, personalLoyaltyCards]);
+    return activePersonalCard;
+  }, [cardModalStoreId, cardModalIsShared, cardModalListId, lists, activePersonalCard]);
+
+  const cardModalStoreName =
+    cardModalStore?.name ||
+    walletTarget?.customName ||
+    activeLoyaltyCard?.customName ||
+    '';
 
   const currentListHasCard = Boolean(
     activeList?.storeId &&
       (isSharedList
         ? activeList?.loyaltyCard?.number
-        : personalLoyaltyCards[activeList.storeId]?.number)
+        : resolvePersonalLoyaltyCard(personalLoyaltyCards, activeList.storeId)
+            ?.card?.number)
   );
 
   const showCardButton = Boolean(
@@ -173,12 +195,23 @@ export default function useListManagement({
   );
 
   const totalSavedCardsCount = useMemo(() => {
-    let count = Object.values(personalLoyaltyCards || {}).filter((c) => c?.number).length;
+    let count = countUniquePersonalLoyaltyCards(personalLoyaltyCards);
+    const seenSharedKeys = new Set();
     (lists || []).forEach((l) => {
       if ((l.memberUids?.length || 1) > 1 && l.storeId && l.loyaltyCard?.number) {
-        if (personalLoyaltyCards?.[l.storeId]?.number !== l.loyaltyCard.number) {
-          count += 1;
+        const sharedNum = String(l.loyaltyCard.number).trim();
+        const personalResolved = resolvePersonalLoyaltyCard(
+          personalLoyaltyCards,
+          l.storeId
+        )?.card;
+        if (String(personalResolved?.number || '').trim() === sharedNum) {
+          return;
         }
+        const canonicalId = getLoyaltyCardStorageKey(l.storeId) || l.storeId;
+        const dedupKey = `${canonicalId}::${sharedNum}`;
+        if (seenSharedKeys.has(dedupKey)) return;
+        seenSharedKeys.add(dedupKey);
+        count += 1;
       }
     });
     return count;
@@ -231,17 +264,37 @@ export default function useListManagement({
     setLoyaltyModalVisible(true);
   };
 
-  const handleAddNewWalletCard = (storeId) => {
-    const personalCount = Object.values(personalLoyaltyCards || {}).filter(
-      (c) => c?.number
-    ).length;
-    if (!isPro && personalCount >= FREE_LIMITS.maxLoyaltyCards) {
+  const handleAddNewWalletCard = (storeId, customMeta = null) => {
+    const alreadyExistsInNetwork = Boolean(
+      resolvePersonalLoyaltyCard(personalLoyaltyCards, storeId)?.card?.number
+    );
+    const personalCount = countUniquePersonalLoyaltyCards(personalLoyaltyCards);
+    if (!alreadyExistsInNetwork && !isPro && personalCount >= FREE_LIMITS.maxLoyaltyCards) {
       onRequireProFeature?.(t(language, 'proBenefitSharedCards'));
       return;
     }
-    setWalletTarget({ storeId, isSharedList: false, listId: null });
+    setWalletTarget({
+      storeId,
+      isSharedList: false,
+      listId: null,
+      ...(customMeta?.customName ? { customName: String(customMeta.customName).trim() } : {}),
+      ...(customMeta?.customColor ? { customColor: customMeta.customColor } : {}),
+    });
     setScannedCardDraft(null);
     setLoyaltyModalVisible(true);
+  };
+
+  const updateCardModalCustomMeta = (meta) => {
+    if (!meta) return;
+    setWalletTarget((prev) =>
+      prev
+        ? {
+            ...prev,
+            ...(meta.customName !== undefined ? { customName: meta.customName } : {}),
+            ...(meta.customColor !== undefined ? { customColor: meta.customColor } : {}),
+          }
+        : prev
+    );
   };
 
   const closeWalletScreen = () => {
@@ -530,6 +583,9 @@ export default function useListManagement({
     cardModalStoreId,
     cardModalIsShared,
     cardModalStore,
+    cardModalStoreName,
+    cardModalCustomMeta,
+    updateCardModalCustomMeta,
     cardModalCanEdit,
     activePersonalCard,
     activeLoyaltyCard,

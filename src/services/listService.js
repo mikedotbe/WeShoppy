@@ -22,6 +22,11 @@ import {
   normalizeCategoryId,
 } from '../constants/categories';
 import { getUnitConfig, roundQuantity } from '../constants/units';
+import {
+  getLoyaltyCardStorageKey,
+  getLoyaltyNetworkForStore,
+  getLoyaltyNetworkMemberIds,
+} from '../constants/stores';
 import { t } from '../i18n/translations';
 import {
   detectCategory,
@@ -127,19 +132,43 @@ export const saveLoyaltyCardDoc = async ({
   listId,
   cardData,
 }) => {
+  const storageKey = getLoyaltyCardStorageKey(storeId) || storeId;
+  const network = getLoyaltyNetworkForStore(storeId);
+
+  const personalPayload = {
+    number: String(cardData.number),
+    format: cardData.format,
+    updatedAt: Date.now(),
+  };
+  if (cardData.customName && String(cardData.customName).trim()) {
+    personalPayload.customName = String(cardData.customName).trim();
+  }
+  if (cardData.customColor && String(cardData.customColor).trim()) {
+    personalPayload.customColor = String(cardData.customColor).trim();
+  }
+
   await setDoc(
     doc(db, 'users', uid),
     {
       loyaltyCards: {
-        [storeId]: {
-          number: String(cardData.number),
-          format: cardData.format,
-          updatedAt: Date.now(),
-        },
+        [storageKey]: personalPayload,
       },
     },
     { merge: true }
   );
+
+  // Conversion bidirectionnelle : supprime les éventuelles anciennes clés partenaires redondantes
+  if (network) {
+    const legacyCleanup = {};
+    getLoyaltyNetworkMemberIds(network.id).forEach((memberId) => {
+      if (memberId !== storageKey) {
+        legacyCleanup[`loyaltyCards.${memberId}`] = deleteField();
+      }
+    });
+    if (Object.keys(legacyCleanup).length > 0) {
+      await updateDoc(doc(db, 'users', uid), legacyCleanup).catch(() => {});
+    }
+  }
 
   if (isShared && listId) {
     await updateDoc(doc(db, 'lists', listId), {
@@ -162,9 +191,18 @@ export const deleteLoyaltyCardDoc = async ({
       loyaltyCard: deleteField(),
     });
   } else {
-    await updateDoc(doc(db, 'users', uid), {
-      [`loyaltyCards.${storeId}`]: deleteField(),
-    });
+    const network = getLoyaltyNetworkForStore(storeId);
+    if (network) {
+      const removals = {};
+      getLoyaltyNetworkMemberIds(network.id).forEach((memberId) => {
+        removals[`loyaltyCards.${memberId}`] = deleteField();
+      });
+      await updateDoc(doc(db, 'users', uid), removals);
+    } else {
+      await updateDoc(doc(db, 'users', uid), {
+        [`loyaltyCards.${storeId}`]: deleteField(),
+      });
+    }
   }
 };
 

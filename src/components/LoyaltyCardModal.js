@@ -5,6 +5,7 @@ import {
   Text,
   TouchableOpacity,
   TextInput,
+  ScrollView,
   StyleSheet,
   Alert,
 } from 'react-native';
@@ -12,10 +13,29 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Brightness from 'expo-brightness';
 import QRCode from 'react-native-qrcode-svg';
 import Barcode from '@kichiyaki/react-native-barcode-generator';
-import { getStoreById } from '../constants/stores';
+import {
+  getStoreById,
+  getLoyaltyNetworkForStore,
+  getLoyaltyNetworkPartners,
+} from '../constants/stores';
 import { getContrastTextColor } from '../constants/colors';
 import StoreLogo from './StoreLogo';
+import { getStoreSvgColor } from './StoreStickerWatermark';
 import { t } from '../i18n/translations';
+
+const CUSTOM_CARD_COLORS = [
+  '#113127',
+  '#059669',
+  '#0284C7',
+  '#1D4ED8',
+  '#4338CA',
+  '#7C3AED',
+  '#DC2626',
+  '#EA580C',
+  '#CA8A04',
+  '#DB2777',
+  '#475569',
+];
 
 function normalizeBarcodeFormat(rawType, rawData = '') {
   const numStr = String(rawData ?? '').trim();
@@ -85,6 +105,8 @@ function formatCardNumberDisplay(numStr) {
 export default function LoyaltyCardModal({
   visible,
   storeId,
+  initialCustomName = '',
+  initialCustomColor = null,
   isSharedList,
   canEdit = true,
   activeCard,
@@ -100,10 +122,19 @@ export default function LoyaltyCardModal({
   const [editMode, setEditMode] = useState(false);
   const [manualNumber, setManualNumber] = useState('');
   const [selectedFormat, setSelectedFormat] = useState('CODE128');
+  const [customNameInput, setCustomNameInput] = useState('');
+  const [selectedCardColor, setSelectedCardColor] = useState('#113127');
   const [renderFailed, setRenderFailed] = useState(false);
   const previousBrightnessRef = useRef(null);
 
-  const store = getStoreById(storeId);
+  const knownStore = getStoreById(storeId);
+  const isCustomStore = Boolean(storeId && !knownStore);
+  const loyaltyNetwork = getLoyaltyNetworkForStore(storeId);
+  const networkPartnersLabel = loyaltyNetwork
+    ? getLoyaltyNetworkPartners(loyaltyNetwork.id)
+        .map((p) => p.name)
+        .join(' · ')
+    : '';
 
   useEffect(() => {
     let active = true;
@@ -136,6 +167,15 @@ export default function LoyaltyCardModal({
 
   useEffect(() => {
     setRenderFailed(false);
+    if (isCustomStore) {
+      setCustomNameInput(
+        initialCustomName || activeCard?.customName || ''
+      );
+      setSelectedCardColor(
+        initialCustomColor || activeCard?.customColor || '#113127'
+      );
+    }
+
     if (canEdit && scannedDraft?.number !== undefined && scannedDraft?.number !== null) {
       const restoredNum = restoreLeadingZeroIfNeeded(
         scannedDraft.number,
@@ -163,12 +203,62 @@ export default function LoyaltyCardModal({
       setSelectedFormat('CODE128');
       setEditMode(canEdit);
     }
-  }, [visible, activeCard, scannedDraft, canEdit]);
+  }, [
+    visible,
+    activeCard,
+    scannedDraft,
+    canEdit,
+    isCustomStore,
+    initialCustomName,
+    initialCustomColor,
+  ]);
 
-  if (!store) return null;
+  if (!storeId) return null;
+
+  const canonicalNetworkStore = loyaltyNetwork
+    ? getStoreById(loyaltyNetwork.canonicalCardStoreId)
+    : null;
+
+  const baseKnownStore = canonicalNetworkStore
+    ? {
+        ...canonicalNetworkStore,
+        loyaltyProgram:
+          knownStore && knownStore.id !== canonicalNetworkStore.id
+            ? knownStore.name
+            : canonicalNetworkStore.loyaltyProgram,
+      }
+    : knownStore;
+
+  const store = baseKnownStore
+    ? {
+        ...baseKnownStore,
+        color: baseKnownStore.color || getStoreSvgColor(baseKnownStore.id),
+      }
+    : {
+        id: storeId,
+        name:
+          customNameInput.trim() ||
+          activeCard?.customName ||
+          initialCustomName ||
+          t(language, 'customCardDefaultName'),
+        color:
+          selectedCardColor ||
+          activeCard?.customColor ||
+          initialCustomColor ||
+          '#113127',
+        secondaryColor: '#1E293B',
+        loyaltyProgram: '',
+      };
 
   const handleSave = () => {
     if (!canEdit) return;
+    if (isCustomStore && !customNameInput.trim()) {
+      Alert.alert(
+        t(language, 'missingCardNameTitle'),
+        t(language, 'missingCardNameMsg')
+      );
+      return;
+    }
     const cleanNum = String(manualNumber ?? '').trim();
     if (!cleanNum) {
       Alert.alert(
@@ -180,6 +270,12 @@ export default function LoyaltyCardModal({
     onSaveCard({
       number: cleanNum,
       format: selectedFormat || 'CODE128',
+      ...(isCustomStore
+        ? {
+            customName: customNameInput.trim(),
+            customColor: selectedCardColor || '#113127',
+          }
+        : {}),
     });
     if (onClearScannedDraft) onClearScannedDraft();
     setEditMode(false);
@@ -265,7 +361,12 @@ export default function LoyaltyCardModal({
 
                 <View style={styles.physicalCardHeader}>
                   <View style={styles.physicalCardBrand}>
-                    <StoreLogo storeId={store.id} size={34} />
+                    <StoreLogo
+                      storeId={store.id}
+                      fallbackName={store.name}
+                      fallbackColor={store.color}
+                      size={34}
+                    />
                     <Text
                       style={[styles.physicalStoreName, { color: cardTextColor }]}
                       numberOfLines={1}
@@ -273,7 +374,7 @@ export default function LoyaltyCardModal({
                       {store.name}
                     </Text>
                   </View>
-                  {store.loyaltyProgram && (
+                  {!!store.loyaltyProgram && (
                     <Text
                       style={[styles.programLabel, { color: cardTextColor }]}
                       numberOfLines={1}
@@ -316,6 +417,24 @@ export default function LoyaltyCardModal({
                 </Text>
               </View>
 
+              {loyaltyNetwork && (
+                <View style={styles.networkInfoBox}>
+                  <View style={styles.networkInfoHeader}>
+                    <Ionicons name="link-outline" size={14} color="#0369A1" />
+                    <Text style={styles.networkInfoTitle}>
+                      {t(language, 'loyaltyNetworkBadge', {
+                        network: loyaltyNetwork.name,
+                      })}
+                    </Text>
+                  </View>
+                  <Text style={styles.networkInfoPartners}>
+                    {t(language, 'loyaltyNetworkPartnersInfo', {
+                      partners: networkPartnersLabel,
+                    })}
+                  </Text>
+                </View>
+              )}
+
               {canEdit && (
                 <View style={styles.displayActions}>
                   <TouchableOpacity
@@ -338,20 +457,90 @@ export default function LoyaltyCardModal({
               )}
             </View>
           ) : (
-            <View style={styles.editBox}>
+            <ScrollView
+              contentContainerStyle={styles.editBox}
+              keyboardShouldPersistTaps="handled"
+            >
               <View style={styles.editStoreHeader}>
-                <StoreLogo storeId={store.id} size={32} />
-                <View>
-                  <Text style={styles.editStoreTitle}>{store.name}</Text>
-                  {store.loyaltyProgram && (
+                <StoreLogo
+                  storeId={store.id}
+                  fallbackName={store.name}
+                  fallbackColor={store.color}
+                  size={32}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.editStoreTitle} numberOfLines={1}>
+                    {store.name}
+                  </Text>
+                  {!!store.loyaltyProgram && (
                     <Text style={styles.editStoreSub}>{store.loyaltyProgram}</Text>
                   )}
                 </View>
               </View>
 
+              {isCustomStore && (
+                <>
+                  <Text style={styles.inputLabel}>
+                    {t(language, 'customCardNameLabel')}
+                  </Text>
+                  <TextInput
+                    style={styles.numberInput}
+                    placeholder={t(language, 'customCardNamePlaceholder')}
+                    placeholderTextColor="#94A3B8"
+                    value={customNameInput}
+                    onChangeText={setCustomNameInput}
+                    autoCapitalize="words"
+                  />
+
+                  <Text style={styles.inputLabel}>
+                    {t(language, 'customCardColorLabel')}
+                  </Text>
+                  <View style={styles.colorSwatchesRow}>
+                    {CUSTOM_CARD_COLORS.map((hex) => {
+                      const active = selectedCardColor === hex;
+                      return (
+                        <TouchableOpacity
+                          key={hex}
+                          style={[
+                            styles.colorSwatch,
+                            { backgroundColor: hex },
+                            active && styles.colorSwatchActive,
+                          ]}
+                          onPress={() => setSelectedCardColor(hex)}
+                        >
+                          {active && (
+                            <Ionicons name="checkmark" size={14} color="#FFFFFF" />
+                          )}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </>
+              )}
+
+              {loyaltyNetwork && (
+                <View style={styles.networkEditHintBox}>
+                  <Ionicons name="link-outline" size={15} color="#0369A1" />
+                  <Text style={styles.networkEditHintText}>
+                    {t(language, 'loyaltyNetworkSyncHint', {
+                      network: loyaltyNetwork.name,
+                    })}
+                  </Text>
+                </View>
+              )}
+
               <TouchableOpacity
                 style={styles.scanBigBtn}
-                onPress={onRequestScanCard}
+                onPress={() =>
+                  onRequestScanCard?.(
+                    isCustomStore
+                      ? {
+                          customName: customNameInput.trim(),
+                          customColor: selectedCardColor,
+                        }
+                      : null
+                  )
+                }
               >
                 <Ionicons name="barcode-outline" size={24} color="#FFFFFF" />
                 <Text style={styles.scanBigBtnText}>
@@ -436,7 +625,7 @@ export default function LoyaltyCardModal({
                   <Text style={styles.saveBtnText}>{t(language, 'saveCardBtn')}</Text>
                 </TouchableOpacity>
               </View>
-            </View>
+            </ScrollView>
           )}
         </View>
       </View>
@@ -455,6 +644,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 24,
     overflow: 'hidden',
+    maxHeight: '90%',
   },
   topModalBar: {
     flexDirection: 'row',
@@ -558,6 +748,50 @@ const styles = StyleSheet.create({
     marginTop: 16,
     width: '100%',
   },
+  networkInfoBox: {
+    width: '100%',
+    marginTop: 12,
+    backgroundColor: '#F0F9FF',
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  networkInfoHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginBottom: 2,
+  },
+  networkInfoTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0369A1',
+  },
+  networkInfoPartners: {
+    fontSize: 11,
+    color: '#334155',
+    lineHeight: 16,
+  },
+  networkEditHintBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: '#F0F9FF',
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 12,
+  },
+  networkEditHintText: {
+    flex: 1,
+    fontSize: 12,
+    color: '#0369A1',
+    fontWeight: '600',
+  },
   secondaryActionBtn: {
     flex: 1,
     flexDirection: 'row',
@@ -638,6 +872,25 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#0F172A',
     marginBottom: 12,
+  },
+  colorSwatchesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 14,
+  },
+  colorSwatch: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  colorSwatchActive: {
+    borderColor: '#10D38A',
+    transform: [{ scale: 1.08 }],
   },
   formatRow: {
     flexDirection: 'row',

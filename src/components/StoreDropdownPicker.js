@@ -8,7 +8,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { KNOWN_STORES, getStoreById } from '../constants/stores';
+import { getListSelectableStores, getStoreById } from '../constants/stores';
 import StoreLogo from './StoreLogo';
 import { t } from '../i18n/translations';
 
@@ -22,9 +22,9 @@ export default function StoreDropdownPicker({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Alphabetical sort A -> Z (locale-aware, case/accent-insensitive)
+  // Alphabetical sort A -> Z (locale-aware, case/accent-insensitive), excluding wallet-only entries (Xtra, DATS 24)
   const sortedStores = useMemo(() => {
-    return [...KNOWN_STORES].sort((a, b) =>
+    return [...getListSelectableStores()].sort((a, b) =>
       a.name.localeCompare(b.name, language, { sensitivity: 'base' })
     );
   }, [language]);

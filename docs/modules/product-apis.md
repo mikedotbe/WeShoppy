@@ -8,7 +8,7 @@
 - **Hors périmètre :** livres ISBN `978`/`979` (gérés par [books.md](./books.md)) et catalogue bofrost* (géré par [bofrost.md](./bofrost.md)).
 
 ## 2. Fichiers Clés
-- **Services :** `src/services/productService.js`, `src/services/collectAndGoService.js`, `src/services/carrefourBeService.js`, `src/services/carrefourFrService.js`, `src/services/delhaizeService.js`
+- **Services :** `src/services/productService.js`, `src/services/collectAndGoService.js`, `src/services/carrefourBeService.js`, `src/services/carrefourFrService.js`, `src/services/delhaizeService.js`, `src/services/actionBeService.js`
 - **Hooks :** `src/hooks/useBarcodeScanner.js`
 - **Composants :** `src/components/ScannerModal.js`, `src/components/BarcodeLookupDebugModal.js`
 - **Constantes :** `src/constants/categories.js`, `src/constants/stores.js`
@@ -20,6 +20,7 @@
   - `cbe` : Carrefour Belgique (`carrefourBeService.js`)
   - `cfr` : Carrefour France (`carrefourFrService.js`) — **isolé uniquement si `storeId === 'carrefour_fr'` ou `country === 'FR'`**
   - `del` : Delhaize Belgique (`delhaizeService.js`, GraphQL Persisted Query)
+  - `act` : Action Belgique (`actionBeService.js`, GraphQL Persisted Query) — **isolé uniquement si `storeId === 'action'`**
   - `off` : Open Food / Beauty / Products / PetFood Facts (fallback)
 - **Cascade & sélection :**
   - Priorité absolue à la Mémoire Pro (`mem`), puis interrogation en parallèle (`Promise.allSettled`) des enseignes.
@@ -35,6 +36,7 @@
 - **Collect & Go (`cag`) :** `mediaBaseUrl` configurée dans `collectAndGoService.js` (`https://images.collectandgo.be/images/step/JPG`) ; dépend d'en-têtes (`X-Cg-Apikey`, `Wcauthtoken`) et cookies anti-bot (`reese84`) potentiellement éphémères → tolérance 401/403 obligatoire.
 - **Carrefour.be (`cbe`) :** 2 étapes (`SearchServices-GetSuggestions` → extraction `pid` via `/(\d+)\.html` → `Product-ShowQuickView?pid=...`), segments `fr_BE` et `default` (NL) ; risque Cloudflare 403.
 - **Delhaize (`del`) :** pas de prix exploitable actuellement, dépendance au `sha256Hash` GraphQL et risque Cloudflare 403.
+- **Action Belgique (`act`) :** GraphQL Persisted Query `SearchProductsWithSuggestions` (`https://www.action.com/api/graphql`, en-têtes `x-apollo-operation-name`, `apollo-require-preflight: true` et `Accept-Language: fr-BE|nl-BE`) ; renvoie titre, marque, conditionnement (`description`), image, prix et prix unitaire. **Strictement isolé aux listes Action (`storeId === 'action'`)** ; supporte la recherche texte et les codes articles Action (7 chiffres), avec fallback `off` sur les scans EAN non indexés.
 - **Open Food Facts (`off`) :** photos utilisateurs souvent médiocres → fallback uniquement.
 
 ## 5. Évolutions Prévues / TODO

@@ -58,6 +58,39 @@ logoContext.keys().forEach((filePath) => {
   STORE_SVGS[key] = mod.default || mod;
 });
 
+// Alias explicites entre certains storeId et le nom normalisé du fichier SVG dans assets/logos/
+const STORE_SVG_ALIASES = {
+  carrefourfr: 'carrefour',
+  ah: 'albertheijn',
+  leclerc: 'eleclerc',
+  maisondu: 'maisonsdumonde',
+};
+
+function resolveSvgKey(storeId) {
+  if (!storeId) return '';
+  const normalized = String(storeId).toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!normalized) return '';
+  if (STORE_SVGS[normalized]) return normalized;
+  return STORE_SVG_ALIASES[normalized] || normalized;
+}
+
+export function getStoreSvgComponent(storeId) {
+  const resolvedKey = resolveSvgKey(storeId);
+  return resolvedKey ? STORE_SVGS[resolvedKey] || null : null;
+}
+
+function buildFallbackMonogram(rawLabel, storeId) {
+  const candidate = String(rawLabel || storeId || '')
+    .replace(/^custom[_-]?/i, '')
+    .trim();
+  if (!candidate) return '★';
+  const words = candidate.split(/[\s\-_/]+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  }
+  return candidate.slice(0, 2).toUpperCase();
+}
+
 // Épaisseur du contour blanc en proportion de la taille du SVG (0.08 à 0.14)
 const STICKER_BORDER_RATIO = 0.1;
 
@@ -161,47 +194,93 @@ function buildWhiteOutline(children, strokeWidth) {
   });
 }
 
-function extractDominantColor(children) {
-  let found = null;
+function parseHexColor(raw) {
+  if (typeof raw !== 'string') return null;
+  let s = raw.trim().toLowerCase();
+  if (!s || NEUTRAL_COLORS.has(s) || s.startsWith('url(')) return null;
+  if (/^#[0-9a-f]{3}$/.test(s)) {
+    s = `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`;
+  }
+  if (!/^#[0-9a-f]{6}$/.test(s)) return null;
+  const r = parseInt(s.slice(1, 3), 16) / 255;
+  const g = parseInt(s.slice(3, 5), 16) / 255;
+  const b = parseInt(s.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  const sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  return { hex: s, sat, l };
+}
+
+function collectChromaticFills(children, counts, meta) {
   React.Children.forEach(children, (child) => {
-    if (found || !React.isValidElement(child)) return;
+    if (!React.isValidElement(child)) return;
     if (NON_DRAWABLE_TYPES.has(child.type)) return;
 
-    const fill = child.props?.fill;
-    if (typeof fill === 'string') {
-      const normalized = fill.trim().toLowerCase();
-      if (normalized && !NEUTRAL_COLORS.has(normalized) && !normalized.startsWith('url(')) {
-        found = fill.trim();
-        return;
+    const parsed = parseHexColor(child.props?.fill);
+    if (parsed && parsed.l <= 0.85 && parsed.l >= 0.13 && parsed.sat >= 0.22) {
+      counts[parsed.hex] = (counts[parsed.hex] || 0) + 1;
+      if (!meta[parsed.hex]) {
+        meta[parsed.hex] = parsed;
       }
     }
 
     if (child.props?.children) {
-      found = extractDominantColor(child.props.children);
+      collectChromaticFills(child.props.children, counts, meta);
     }
   });
-  return found;
+}
+
+function extractDominantColor(svgElement) {
+  const counts = {};
+  const meta = {};
+
+  const rootParsed = parseHexColor(svgElement?.props?.fill);
+  if (
+    rootParsed &&
+    rootParsed.l <= 0.85 &&
+    rootParsed.l >= 0.13 &&
+    rootParsed.sat >= 0.22
+  ) {
+    counts[rootParsed.hex] = (counts[rootParsed.hex] || 0) + 1;
+    meta[rootParsed.hex] = rootParsed;
+  }
+
+  collectChromaticFills(svgElement?.props?.children, counts, meta);
+
+  let bestHex = null;
+  let bestCount = -1;
+  Object.keys(counts).forEach((hex) => {
+    const count = counts[hex];
+    if (count > bestCount) {
+      bestCount = count;
+      bestHex = hex;
+    }
+  });
+  return bestHex;
 }
 
 const colorCache = {};
 
 export function getStoreSvgColor(storeId) {
   if (!storeId) return null;
-  const normalizedId = String(storeId).toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (normalizedId in colorCache) return colorCache[normalizedId];
+  const resolvedKey = resolveSvgKey(storeId);
+  if (!resolvedKey) return null;
+  if (resolvedKey in colorCache) return colorCache[resolvedKey];
 
-  const LogoComponent = STORE_SVGS[normalizedId];
+  const LogoComponent = STORE_SVGS[resolvedKey];
   if (!LogoComponent) {
-    colorCache[normalizedId] = null;
+    colorCache[resolvedKey] = null;
     return null;
   }
 
   const svgElement = getSvgElement(LogoComponent);
   const color = React.isValidElement(svgElement)
-    ? extractDominantColor(svgElement.props.children)
+    ? extractDominantColor(svgElement)
     : null;
 
-  colorCache[normalizedId] = color;
+  colorCache[resolvedKey] = color;
   return color;
 }
 
@@ -234,6 +313,7 @@ function AutoStickerSvg({ LogoComponent }) {
 
 export default function StoreStickerWatermark({
   storeId,
+  fallbackLabel = '',
   layout = DEFAULT_STICKER_LAYOUT,
 }) {
   if (!storeId || layout === STICKER_LAYOUTS.HIDDEN) return null;
@@ -242,12 +322,12 @@ export default function StoreStickerWatermark({
   const wrapperStyle = isRight ? styles.wrapperRight : styles.wrapperCenter;
   const stickerStyle = isRight ? styles.stickerRight : styles.stickerCenter;
 
-  const normalizedId = String(storeId).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const resolvedKey = resolveSvgKey(storeId);
   const store = getStoreById(storeId);
   const scale = store?.stickerScale || 1;
   const stickerTransform = { transform: [{ rotate: '-10deg' }, { scale }] };
 
-  const LogoComponent = STORE_SVGS[normalizedId];
+  const LogoComponent = resolvedKey ? STORE_SVGS[resolvedKey] : null;
 
   if (LogoComponent) {
     return (
@@ -259,9 +339,13 @@ export default function StoreStickerWatermark({
     );
   }
 
-  // Repli monogramme si le .svg n'existe pas encore dans assets/logos/
-  const bg = store?.secondaryColor || '#1E293B';
-  const label = (store?.shortLabel || storeId.slice(0, 2)).toUpperCase();
+  // Repli monogramme sûr si le .svg n'existe pas (enseignes sans SVG ou cartes "Autre")
+  const bg = store?.secondaryColor || store?.color || '#1E293B';
+  const label = (
+    store?.shortLabel || buildFallbackMonogram(fallbackLabel || store?.name, storeId)
+  )
+    .slice(0, 2)
+    .toUpperCase();
 
   return (
     <View style={wrapperStyle} pointerEvents="none">

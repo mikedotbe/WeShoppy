@@ -9,9 +9,16 @@ import {
   TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { KNOWN_STORES, getStoreById } from '../constants/stores';
+import {
+  KNOWN_STORES,
+  getStoreById,
+  getLoyaltyNetworkForStore,
+  getLoyaltyNetworkPartners,
+  resolvePersonalLoyaltyCard,
+} from '../constants/stores';
 import { getContrastTextColor } from '../constants/colors';
 import StoreLogo from './StoreLogo';
+import { getStoreSvgColor } from './StoreStickerWatermark';
 import { t } from '../i18n/translations';
 
 function formatCardNumberDisplay(numStr) {
@@ -34,26 +41,77 @@ export default function WalletModal({
   const [searchQuery, setSearchQuery] = useState('');
   const [addingStoreMode, setAddingStoreMode] = useState(false);
 
-  // Compile all cards: personal + shared lists
+  // Compile all cards: personal + shared lists, deduplicated by (store/network + card number)
   const allSavedCards = useMemo(() => {
     const entries = [];
+    const seenNetworks = new Set();
+    const personalEntryByDedupKey = new Map();
+    const sharedEntryByDedupKey = new Map();
+
+    const normalizeCardNum = (num) => String(num || '').trim();
 
     // 1. Personal cards (users/{uid}.loyaltyCards)
     Object.entries(personalCards || {}).forEach(([storeId, card]) => {
       if (!card?.number) return;
+      const network = getLoyaltyNetworkForStore(storeId);
+      if (network) {
+        if (seenNetworks.has(network.id)) return;
+        seenNetworks.add(network.id);
+        const canonicalId = network.canonicalCardStoreId;
+        const resolvedCard =
+          resolvePersonalLoyaltyCard(personalCards, canonicalId)?.card || card;
+        const canonicalStore = getStoreById(canonicalId);
+        const entry = {
+          key: `personal_${canonicalId}`,
+          storeId: canonicalId,
+          storeName: canonicalStore?.name || network.name,
+          storeColor:
+            canonicalStore?.color ||
+            network.color ||
+            getStoreSvgColor(canonicalId) ||
+            '#005F7F',
+          secondaryColor:
+            canonicalStore?.secondaryColor || network.secondaryColor || '#1E293B',
+          loyaltyProgram: getLoyaltyNetworkPartners(network.id)
+            .map((p) => p.name)
+            .join(' · '),
+          card: resolvedCard,
+          isSharedList: false,
+          listId: null,
+          sharedListNames: [],
+          listName: t(language, 'personalCardBadge'),
+        };
+        entries.push(entry);
+        personalEntryByDedupKey.set(
+          `${canonicalId}::${normalizeCardNum(resolvedCard.number)}`,
+          entry
+        );
+        return;
+      }
+
       const store = getStoreById(storeId);
-      entries.push({
+      const entry = {
         key: `personal_${storeId}`,
         storeId,
-        storeName: store?.name || storeId,
-        storeColor: store?.color || '#0F172A',
+        storeName: store?.name || card.customName || storeId,
+        storeColor:
+          store?.color ||
+          card.customColor ||
+          getStoreSvgColor(storeId) ||
+          '#113127',
         secondaryColor: store?.secondaryColor || '#1E293B',
         loyaltyProgram: store?.loyaltyProgram || '',
         card,
         isSharedList: false,
         listId: null,
+        sharedListNames: [],
         listName: t(language, 'personalCardBadge'),
-      });
+      };
+      entries.push(entry);
+      personalEntryByDedupKey.set(
+        `${storeId}::${normalizeCardNum(card.number)}`,
+        entry
+      );
     });
 
     // 2. Shared list cards (memberUids.length > 1)
@@ -61,24 +119,63 @@ export default function WalletModal({
       const isShared = (list.memberUids?.length || 1) > 1;
       if (!isShared || !list.storeId || !list.loyaltyCard?.number) return;
 
-      const sameAsPersonal =
-        personalCards?.[list.storeId]?.number === list.loyaltyCard.number;
+      const network = getLoyaltyNetworkForStore(list.storeId);
+      const canonicalId = network ? network.canonicalCardStoreId : list.storeId;
+      const dedupKey = `${canonicalId}::${normalizeCardNum(list.loyaltyCard.number)}`;
+      const sharedName = String(list.name || '').trim();
 
-      const store = getStoreById(list.storeId);
-      entries.push({
+      if (personalEntryByDedupKey.has(dedupKey)) {
+        const personalEntry = personalEntryByDedupKey.get(dedupKey);
+        if (sharedName && !personalEntry.sharedListNames.includes(sharedName)) {
+          personalEntry.sharedListNames.push(sharedName);
+        }
+        return;
+      }
+      if (sharedEntryByDedupKey.has(dedupKey)) {
+        const sharedEntry = sharedEntryByDedupKey.get(dedupKey);
+        if (sharedName && !sharedEntry.sharedListNames.includes(sharedName)) {
+          sharedEntry.sharedListNames.push(sharedName);
+        }
+        return;
+      }
+
+      const store = getStoreById(canonicalId);
+      const entry = {
         key: `shared_${list.id}`,
-        storeId: list.storeId,
-        storeName: store?.name || list.name,
-        storeColor: store?.color || '#0F172A',
-        secondaryColor: store?.secondaryColor || '#1E293B',
-        loyaltyProgram: store?.loyaltyProgram || '',
+        storeId: canonicalId,
+        storeName: store?.name || network?.name || list.name,
+        storeColor:
+          store?.color ||
+          network?.color ||
+          getStoreSvgColor(canonicalId) ||
+          '#0F172A',
+        secondaryColor:
+          store?.secondaryColor || network?.secondaryColor || '#1E293B',
+        loyaltyProgram: network
+          ? getLoyaltyNetworkPartners(network.id)
+              .map((p) => p.name)
+              .join(' · ')
+          : store?.loyaltyProgram || '',
         card: list.loyaltyCard,
         isSharedList: true,
         listId: list.id,
-        listName: sameAsPersonal
-          ? t(language, 'sharedListCardSameInfo', { name: list.name })
-          : t(language, 'sharedListCardInfo', { name: list.name }),
-      });
+        sharedListNames: sharedName ? [sharedName] : [],
+        listName: t(language, 'sharedListCardInfo', { name: list.name }),
+      };
+      entries.push(entry);
+      sharedEntryByDedupKey.set(dedupKey, entry);
+    });
+
+    entries.forEach((entry) => {
+      if (!entry.isSharedList && entry.sharedListNames.length > 0) {
+        entry.listName = t(language, 'personalAndSharedCardInfo', {
+          names: entry.sharedListNames.join(', '),
+        });
+      } else if (entry.isSharedList && entry.sharedListNames.length > 1) {
+        entry.listName = t(language, 'sharedListsCardInfo', {
+          names: entry.sharedListNames.join(', '),
+        });
+      }
     });
 
     return entries.sort((a, b) =>
@@ -246,7 +343,12 @@ export default function WalletModal({
                     />
                     <View style={styles.walletCardTop}>
                       <View style={styles.walletCardBrand}>
-                        <StoreLogo storeId={entry.storeId} size={34} />
+                        <StoreLogo
+                          storeId={entry.storeId}
+                          fallbackName={entry.storeName}
+                          fallbackColor={entry.storeColor}
+                          size={34}
+                        />
                         <View style={{ flex: 1 }}>
                           <Text
                             style={[styles.cardStoreName, { color: textColor }]}

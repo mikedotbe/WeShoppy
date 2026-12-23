@@ -31,6 +31,10 @@ import {
   lookupDelhaizeByBarcode,
   searchDelhaize,
 } from '../services/delhaizeService';
+import {
+  lookupActionBeByBarcode,
+  searchActionBe,
+} from '../services/actionBeService';
 
 const lookupBarcodeFn =
   typeof productService?.lookupBarcode === 'function'
@@ -401,6 +405,7 @@ export default function BarcodeLookupDebugModal({
   const [testingCarrefour, setTestingCarrefour] = useState(false);
   const [testingCarrefourFr, setTestingCarrefourFr] = useState(false);
   const [testingNewpharma, setTestingNewpharma] = useState(false);
+  const [testingActionBe, setTestingActionBe] = useState(false);
 
   const trimmedApiQuery = apiTestQuery.trim();
 
@@ -946,6 +951,61 @@ export default function BarcodeLookupDebugModal({
     }
   };
 
+  const handleTestActionBeApi = async () => {
+    if (testingActionBe) return;
+    setTestingActionBe(true);
+
+    try {
+      const query = trimmedApiQuery || 'spray';
+      const results = isPureBarcode(query)
+        ? [await lookupActionBeByBarcode(query, language)].filter(Boolean)
+        : await searchActionBe(query, language, { limit: 8 });
+
+      const first = results[0];
+      if (!first) {
+        Alert.alert(
+          '⚠️ Action.be',
+          `Aucun produit trouvé pour « ${query} ».`
+        );
+        return;
+      }
+
+      const noteParts = [
+        first.priceFormatted,
+        first.unitPrice,
+        first.packaging,
+        first.externalId ? `Code #${first.externalId}` : null,
+      ].filter(Boolean);
+
+      const previewItem = {
+        id: '__DEBUG_ACTION_BE__',
+        name: first.name,
+        brand: first.brand || null,
+        barcode: first.barcode || null,
+        image: first.image || null,
+        category: 'Autres',
+        categoriesTags: first.categoriesTags || [],
+        tag: '',
+        note: noteParts.join(' · '),
+        sourceDefaults: null,
+      };
+
+      if (onPreviewDebugItem) {
+        onClose();
+        onPreviewDebugItem(previewItem);
+      } else {
+        Alert.alert(
+          '✅ Action.be OK',
+          `${first.name}\n${results.length} résultat(s) · ${noteParts.join(' · ')}`
+        );
+      }
+    } catch (err) {
+      Alert.alert('❌ Erreur réseau Action.be', err?.message || String(err));
+    } finally {
+      setTestingActionBe(false);
+    }
+  };
+
   const activeQuery = (customBarcode.trim() || selectedCode || '').trim();
   const selectedOption = barcodeOptions.find((o) => o.code === selectedCode);
   const isTextQuery = Boolean(activeQuery) && !isPureBarcode(activeQuery);
@@ -994,6 +1054,7 @@ export default function BarcodeLookupDebugModal({
           cbeTextRes,
           cfrTextRes,
           delTextRes,
+          actTextRes,
           offTextRes,
           bookRes,
         ] = await Promise.all([
@@ -1041,6 +1102,18 @@ export default function BarcodeLookupDebugModal({
             });
             if (!results?.length) {
               throw new Error('Aucun résultat texte DEL (ou 403/WAF)');
+            }
+            return attachBarcodeAudit({
+              items: results,
+              count: results.length,
+            });
+          }),
+          runSourceSafe('ACT (Action BE · texte)', async () => {
+            const results = await searchActionBe(activeQuery, language, {
+              limit: 5,
+            });
+            if (!results?.length) {
+              throw new Error('Aucun résultat texte Action.be');
             }
             return attachBarcodeAudit({
               items: results,
@@ -1103,6 +1176,7 @@ export default function BarcodeLookupDebugModal({
             cbeTextRes,
             cfrTextRes,
             delTextRes,
+            actTextRes,
             offTextRes,
             bookRes,
           ],
@@ -1639,6 +1713,23 @@ export default function BarcodeLookupDebugModal({
                   {testingNewpharma
                     ? 'Test Newpharma en cours...'
                     : `Tester Newpharma (${trimmedApiQuery || 'ibuprof eg'})`}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.carrefourTestBtn}
+                onPress={handleTestActionBeApi}
+                disabled={testingActionBe}
+              >
+                {testingActionBe ? (
+                  <ActivityIndicator size="small" color="#003399" />
+                ) : (
+                  <Ionicons name="pricetag-outline" size={16} color="#003399" />
+                )}
+                <Text style={[styles.carrefourTestBtnText, { color: '#003399' }]} numberOfLines={1}>
+                  {testingActionBe
+                    ? 'Test Action.be en cours...'
+                    : `Tester Action.be (${trimmedApiQuery || 'spray'})`}
                 </Text>
               </TouchableOpacity>
             </View>

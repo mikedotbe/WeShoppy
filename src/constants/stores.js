@@ -6,7 +6,33 @@ export const STORE_CATEGORIES = [
   { id: 'fashion_health', label: 'Mode, Sport & Beauté' },
 ];
 
+// Réseaux de cartes de fidélité multi-enseignes (liaison bidirectionnelle automatique)
+export const LOYALTY_NETWORKS = {
+  xtra: {
+    id: 'xtra',
+    name: 'Xtra',
+    canonicalCardStoreId: 'xtra',
+    color: '#005F7F',
+    secondaryColor: '#E35205',
+  },
+};
+
 export const KNOWN_STORES = [
+  // --- CARTES RÉSEAU MULTI-ENSEIGNES (Wallet uniquement) ---
+  {
+    id: 'xtra',
+    name: 'Xtra',
+    category: 'supermarket',
+    domain: 'monxtra.be',
+    color: '#005F7F',
+    secondaryColor: '#E35205',
+    loyaltyProgram: 'Xtra',
+    loyaltyNetworkId: 'xtra',
+    walletOnly: true,
+    shortLabel: 'XT',
+    keywords: ['xtra', 'colruyt group'],
+  },
+
   // --- GRANDE DISTRIBUTION, ALIMENTATION & RESTAURATION ---
   {
     id: 'colruyt',
@@ -16,8 +42,57 @@ export const KNOWN_STORES = [
     color: '#E35205',
     secondaryColor: '#003A70',
     loyaltyProgram: 'Xtra',
+    loyaltyNetworkId: 'xtra',
     shortLabel: 'CO',
-    keywords: ['colruyt', 'okay', 'collect', 'bio-planet', 'bioplanet', 'xtra'],
+    keywords: ['colruyt'],
+  },
+  {
+    id: 'bioplanet',
+    name: 'Bio-Planet',
+    category: 'supermarket',
+    domain: 'bioplanet.be',
+    color: '#3F7D20',
+    secondaryColor: '#1E3F10',
+    loyaltyProgram: 'Xtra',
+    loyaltyNetworkId: 'xtra',
+    shortLabel: 'BP',
+    keywords: ['bio-planet', 'bioplanet'],
+  },
+  {
+    id: 'okay',
+    name: 'OKay',
+    category: 'supermarket',
+    domain: 'okay.be',
+    color: '#0F54A3',
+    secondaryColor: '#F17E00',
+    loyaltyProgram: 'Xtra',
+    loyaltyNetworkId: 'xtra',
+    shortLabel: 'OK',
+    keywords: ['okay', 'okay compact'],
+  },
+  {
+    id: 'collectandgo',
+    name: 'Collect&Go',
+    category: 'supermarket',
+    domain: 'collectandgo.be',
+    color: '#005A9C',
+    secondaryColor: '#E35205',
+    loyaltyProgram: 'Xtra',
+    loyaltyNetworkId: 'xtra',
+    shortLabel: 'CG',
+    keywords: ['collect&go', 'collect & go', 'collectandgo', 'collect and go'],
+  },
+  {
+    id: 'comarche',
+    name: 'CoMarché',
+    category: 'supermarket',
+    domain: 'comarche.be',
+    color: '#1B8357',
+    secondaryColor: '#FF5000',
+    loyaltyProgram: 'Xtra',
+    loyaltyNetworkId: 'xtra',
+    shortLabel: 'CM',
+    keywords: ['comarche', 'comarché', 'co marche'],
   },
   {
     id: 'delhaize',
@@ -79,6 +154,8 @@ export const KNOWN_STORES = [
     domain: 'spar.be',
     color: '#007A33',
     secondaryColor: '#E30613',
+    loyaltyProgram: 'Xtra',
+    loyaltyNetworkId: 'xtra',
     shortLabel: 'SP',
     keywords: ['spar'],
   },
@@ -94,26 +171,26 @@ export const KNOWN_STORES = [
     keywords: ['albert heijn', 'ah', 'heijn'],
   },
   {
-    id: 'makro',
-    name: 'Makro',
-    category: 'supermarket',
-    domain: 'makro.be',
-    color: '#003A79',
-    secondaryColor: '#FFCC00',
-    loyaltyProgram: 'Makro Card',
-    shortLabel: 'MA',
-    keywords: ['makro'],
-  },
-  {
     id: 'lunchgarden',
     name: 'Lunch Garden',
     category: 'supermarket',
     domain: 'lunchgarden.be',
-    color: '#D9272E',
+    color: '#008F67',
     secondaryColor: '#F59E0B',
     loyaltyProgram: 'My Lunch Garden',
     shortLabel: 'LG',
     keywords: ['lunch garden', 'lunchgarden'],
+  },
+  {
+    id: 'exki',
+    name: 'EXKi',
+    category: 'supermarket',
+    domain: 'exki.com',
+    color: '#30741F',
+    secondaryColor: '#B5C630',
+    loyaltyProgram: 'EXKi Club',
+    shortLabel: 'EX',
+    keywords: ['exki'],
   },
   {
     id: 'auchan',
@@ -243,7 +320,7 @@ export const KNOWN_STORES = [
     name: 'WEBA',
     category: 'diy_home',
     domain: 'weba.be',
-    color: '#E30613',
+    color: '#009DE2',
     secondaryColor: '#0F172A',
     shortLabel: 'WE',
     keywords: ['weba'],
@@ -306,8 +383,8 @@ export const KNOWN_STORES = [
     name: 'AVA',
     category: 'diy_home',
     domain: 'ava.be',
-    color: '#D91C5C',
-    secondaryColor: '#831843',
+    color: '#57BA5A',
+    secondaryColor: '#166534',
     loyaltyProgram: 'AVA Family',
     shortLabel: 'AV',
     keywords: ['ava'],
@@ -317,8 +394,8 @@ export const KNOWN_STORES = [
     name: 'Aveve',
     category: 'diy_home',
     domain: 'aveve.be',
-    color: '#65A30D',
-    secondaryColor: '#365314',
+    color: '#0994DC',
+    secondaryColor: '#FBC81E',
     loyaltyProgram: 'My Aveve',
     shortLabel: 'AE',
     keywords: ['aveve'],
@@ -332,6 +409,19 @@ export const KNOWN_STORES = [
     secondaryColor: '#84CC16',
     shortLabel: 'OG',
     keywords: ["oh'green", 'ohgreen', 'oh green'],
+  },
+  {
+    id: 'dats24',
+    name: 'DATS 24',
+    category: 'diy_home',
+    domain: 'dats24.be',
+    color: '#00AAD5',
+    secondaryColor: '#90BD3C',
+    loyaltyProgram: 'Xtra',
+    loyaltyNetworkId: 'xtra',
+    walletOnly: true,
+    shortLabel: 'D2',
+    keywords: ['dats 24', 'dats24', 'dats'],
   },
 
   // --- TECH, CULTURE, LIBRAIRIE, JOUETS, ANIMAUX & E-COMMERCE ---
@@ -403,8 +493,8 @@ export const KNOWN_STORES = [
     name: 'Krëfel',
     category: 'tech_leisure',
     domain: 'krefel.be',
-    color: '#E30613',
-    secondaryColor: '#111827',
+    color: '#01A6F9',
+    secondaryColor: '#F6A109',
     shortLabel: 'KR',
     keywords: ['krefel', 'krëfel'],
   },
@@ -437,6 +527,7 @@ export const KNOWN_STORES = [
     color: '#1D4ED8',
     secondaryColor: '#FACC15',
     loyaltyProgram: 'Xtra',
+    loyaltyNetworkId: 'xtra',
     shortLabel: 'DL',
     keywords: ['dreamland'],
   },
@@ -500,7 +591,7 @@ export const KNOWN_STORES = [
     name: 'Decathlon',
     category: 'fashion_health',
     domain: 'decathlon.be',
-    color: '#0082C3',
+    color: '#3643BA',
     secondaryColor: '#004B87',
     loyaltyProgram: 'Decathlon Membership',
     shortLabel: 'DC',
@@ -516,6 +607,28 @@ export const KNOWN_STORES = [
     loyaltyProgram: 'Jouw extravoordeelkaart',
     shortLabel: 'KV',
     keywords: ['kruidvat'],
+  },
+  {
+    id: 'newpharma',
+    name: 'Newpharma',
+    category: 'fashion_health',
+    domain: 'newpharma.be',
+    color: '#213163',
+    secondaryColor: '#6DBF51',
+    loyaltyProgram: 'Xtra',
+    loyaltyNetworkId: 'xtra',
+    shortLabel: 'NP',
+    keywords: ['newpharma', 'pharmacie'],
+  },
+  {
+    id: 'farmaline',
+    name: 'Farmaline',
+    category: 'fashion_health',
+    domain: 'farmaline.be',
+    color: '#ED0334',
+    secondaryColor: '#1E293B',
+    shortLabel: 'FA',
+    keywords: ['farmaline', 'pharmacie'],
   },
   {
     id: 'di',
@@ -597,11 +710,93 @@ export function getStoreById(storeId) {
   return KNOWN_STORES.find((s) => s.id === storeId) || null;
 }
 
+export function getListSelectableStores() {
+  return KNOWN_STORES.filter((s) => !s.walletOnly);
+}
+
+export function getLoyaltyNetworkForStore(storeId) {
+  const store = getStoreById(storeId);
+  if (!store?.loyaltyNetworkId) return null;
+  return LOYALTY_NETWORKS[store.loyaltyNetworkId] || null;
+}
+
+export function getLoyaltyCardStorageKey(storeId) {
+  if (!storeId) return null;
+  const network = getLoyaltyNetworkForStore(storeId);
+  return network ? network.canonicalCardStoreId : storeId;
+}
+
+export function getLoyaltyNetworkMemberIds(networkId) {
+  if (!networkId) return [];
+  return KNOWN_STORES.filter((s) => s.loyaltyNetworkId === networkId).map(
+    (s) => s.id
+  );
+}
+
+export function getLoyaltyNetworkPartners(networkId) {
+  const network = networkId ? LOYALTY_NETWORKS[networkId] : null;
+  if (!network) return [];
+  return KNOWN_STORES.filter(
+    (s) =>
+      s.loyaltyNetworkId === networkId &&
+      s.id !== network.canonicalCardStoreId
+  );
+}
+
+export function resolvePersonalLoyaltyCard(personalCards = {}, storeId) {
+  if (!storeId || !personalCards || typeof personalCards !== 'object') {
+    return null;
+  }
+
+  const network = getLoyaltyNetworkForStore(storeId);
+  if (!network) {
+    const direct = personalCards[storeId];
+    return direct?.number
+      ? { card: direct, storageKey: storeId, network: null }
+      : null;
+  }
+
+  const canonicalKey = network.canonicalCardStoreId;
+  if (personalCards[canonicalKey]?.number) {
+    return {
+      card: personalCards[canonicalKey],
+      storageKey: canonicalKey,
+      network,
+    };
+  }
+
+  // Rétrocompatibilité : si une carte a déjà été enregistrée sur un partenaire (ex. colruyt / dreamland)
+  const memberIds = getLoyaltyNetworkMemberIds(network.id);
+  for (const memberId of memberIds) {
+    if (personalCards[memberId]?.number) {
+      return {
+        card: personalCards[memberId],
+        storageKey: memberId,
+        network,
+      };
+    }
+  }
+
+  return null;
+}
+
+export function countUniquePersonalLoyaltyCards(personalCards = {}) {
+  if (!personalCards || typeof personalCards !== 'object') return 0;
+  const seenKeys = new Set();
+  Object.entries(personalCards).forEach(([storeId, card]) => {
+    if (!card?.number) return;
+    seenKeys.add(getLoyaltyCardStorageKey(storeId) || storeId);
+  });
+  return seenKeys.size;
+}
+
 export function detectStoreFromListName(listName) {
   const cleanInput = normalizeText(listName);
   if (!cleanInput || cleanInput.length < 2) return null;
 
-  for (const store of KNOWN_STORES) {
+  const selectableStores = getListSelectableStores();
+
+  for (const store of selectableStores) {
     const storeNameNorm = normalizeText(store.name);
     if (cleanInput.includes(storeNameNorm)) return store.id;
     if (store.keywords.some((kw) => cleanInput.includes(normalizeText(kw)))) {
@@ -611,7 +806,7 @@ export function detectStoreFromListName(listName) {
 
   const words = cleanInput.split(/[\s\-_'/]+/).filter((w) => w.length >= 3);
   for (const word of words) {
-    const match = KNOWN_STORES.find((store) => {
+    const match = selectableStores.find((store) => {
       const storeNameNorm = normalizeText(store.name);
       return (
         storeNameNorm.includes(word) ||

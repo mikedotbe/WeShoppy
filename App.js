@@ -81,7 +81,8 @@ const isDebugPreviewId = (id) =>
   id === '__DEBUG_DELHAIZE__' ||
   id === '__DEBUG_CARREFOUR__' ||
   id === '__DEBUG_CARREFOUR_FR__' ||
-  id === '__DEBUG_NEWPHARMA__';
+  id === '__DEBUG_NEWPHARMA__' ||
+  id === '__DEBUG_ACTION_BE__';
 
 export default function App() {
   const {
@@ -168,6 +169,9 @@ export default function App() {
     cardModalStoreId,
     cardModalIsShared,
     cardModalStore,
+    cardModalStoreName,
+    cardModalCustomMeta,
+    updateCardModalCustomMeta,
     cardModalCanEdit,
     activePersonalCard,
     activeLoyaltyCard,
@@ -1192,7 +1196,9 @@ export default function App() {
                 const currentId = itemId || editingItem?.id;
                 if (isDebugPreviewId(currentId)) {
                   const label =
-                    currentId === '__DEBUG_NEWPHARMA__'
+                    currentId === '__DEBUG_ACTION_BE__'
+                      ? 'Test Action.be'
+                      : currentId === '__DEBUG_NEWPHARMA__'
                       ? 'Test Newpharma'
                       : currentId === '__DEBUG_CARREFOUR_FR__'
                       ? 'Test Carrefour.fr'
@@ -1357,7 +1363,7 @@ export default function App() {
         loadingProduct={loadingProduct}
         selectedTag={selectedTag}
         scanMode={scannerMode}
-        storeName={cardModalStore?.name || ''}
+        storeName={cardModalStoreName || cardModalStore?.name || ''}
         linkItemName={linkingItemName}
         language={language}
         onBarCodeScanned={handleScannerBarcodeInput}
@@ -1379,6 +1385,8 @@ export default function App() {
       <LoyaltyCardModal
         visible={loyaltyModalVisible}
         storeId={cardModalStoreId}
+        initialCustomName={cardModalCustomMeta?.customName || ''}
+        initialCustomColor={cardModalCustomMeta?.customColor || null}
         isSharedList={cardModalIsShared}
         canEdit={cardModalCanEdit}
         activeCard={activeLoyaltyCard}
@@ -1386,7 +1394,8 @@ export default function App() {
         scannedDraft={scannedCardDraft}
         language={language}
         onClearScannedDraft={() => setScannedCardDraft(null)}
-        onRequestScanCard={() => {
+        onRequestScanCard={(draftMeta) => {
+          if (draftMeta) updateCardModalCustomMeta(draftMeta);
           setLoyaltyModalVisible(false);
           handleOpenScanner('loyaltyCard');
         }}

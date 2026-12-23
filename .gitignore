@@ -39,3 +39,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# local unsorted logo assets
+assets/logos/_a_trier/
+assets/xtra-horizontal.svg
