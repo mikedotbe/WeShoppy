@@ -7,6 +7,7 @@ const estimationCache = new Map();
 
 const WEIGHT_TO_G = { kg: 1000, g: 1 };
 const VOLUME_TO_ML = { L: 1000, cl: 10, ml: 1 };
+const LENGTH_TO_CM = { m: 100, cm: 1 };
 
 export function isWeightUnit(u) {
   return u === 'kg' || u === 'g';
@@ -14,6 +15,10 @@ export function isWeightUnit(u) {
 
 export function isVolumeUnit(u) {
   return u === 'L' || u === 'cl' || u === 'ml';
+}
+
+export function isLengthUnit(u) {
+  return u === 'm' || u === 'cm';
 }
 
 // 1. Exact mathematical conversion (0 ms) between compatible units
@@ -36,6 +41,11 @@ export function convertCompatibleUnits(qty, fromUnit, toUnit) {
   if (isVolumeUnit(fromUnit) && isVolumeUnit(toUnit)) {
     const inMl = qty * VOLUME_TO_ML[fromUnit];
     return roundQuantity(inMl / VOLUME_TO_ML[toUnit]);
+  }
+
+  if (isLengthUnit(fromUnit) && isLengthUnit(toUnit)) {
+    const inCm = qty * LENGTH_TO_CM[fromUnit];
+    return roundQuantity(inCm / LENGTH_TO_CM[toUnit]);
   }
 
   return null;

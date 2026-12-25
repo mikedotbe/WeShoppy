@@ -16,7 +16,10 @@ import { signOut } from 'firebase/auth';
 import { addDoc, collection, doc, updateDoc } from 'firebase/firestore';
 import appConfig from './app.json';
 import { auth, db } from './firebaseConfig';
-import { DEFAULT_CATEGORIES, getCategoryLabel } from './src/constants/categories';
+import {
+  getCategoriesForDomain,
+  getCategoryLabel,
+} from './src/constants/categories';
 import { FEATURES, FREE_LIMITS } from './src/constants/features';
 import { isChristmasSeason } from './src/utils/seasonalTheme';
 import ChristmasSticker from './src/components/ChristmasSticker';
@@ -82,7 +85,11 @@ const isDebugPreviewId = (id) =>
   id === '__DEBUG_CARREFOUR__' ||
   id === '__DEBUG_CARREFOUR_FR__' ||
   id === '__DEBUG_NEWPHARMA__' ||
-  id === '__DEBUG_ACTION_BE__';
+  id === '__DEBUG_ACTION_BE__' ||
+  id === '__DEBUG_HUBO__' ||
+  id === '__DEBUG_VANDENBORRE__' ||
+  id === '__DEBUG_COOLBLUE__' ||
+  id === '__DEBUG_GEORGES__';
 
 export default function App() {
   const {
@@ -283,6 +290,11 @@ export default function App() {
     language,
   });
 
+  const safeCategories = useMemo(
+    () => getCategoriesForDomain(activePrimaryType, categories),
+    [activePrimaryType, categories]
+  );
+
   const {
     textInput,
     handleChangeTextInput,
@@ -333,7 +345,7 @@ export default function App() {
     isListAdmin,
     items,
     filteredItems,
-    categories,
+    categories: safeCategories,
     tagFilter,
     selectedTag,
     setSelectedTag,
@@ -456,7 +468,7 @@ export default function App() {
     activeListId,
     activeStoreId: activeList?.storeId || null,
     activePrimaryType,
-    categories,
+    categories: safeCategories,
     language,
     debugActive,
     catalogEnabled,
@@ -674,28 +686,24 @@ export default function App() {
     setWalletScreenVisible,
   ]);
 
-  const safeCategories = useMemo(() => {
-    const base =
-      Array.isArray(categories) && categories.length
-        ? categories
-        : DEFAULT_CATEGORIES || [];
-    const existingIds = new Set(base.map((c) => c.id));
-    const missing = (DEFAULT_CATEGORIES || []).filter(
-      (def) => !existingIds.has(def.id)
-    );
-    if (!missing.length) return base;
-
-    const othersIdx = base.findIndex(
-      (c) => c.id === 'catOther' || c.id === 'Autres'
-    );
-    if (othersIdx === -1) return [...base, ...missing];
-    return [...base.slice(0, othersIdx), ...missing, ...base.slice(othersIdx)];
-  }, [categories]);
+  const getDebugPreviewDomain = (previewId) => {
+    if (previewId === '__DEBUG_VANDENBORRE__' || previewId === '__DEBUG_COOLBLUE__') {
+      return 'tech';
+    }
+    if (previewId === '__DEBUG_HUBO__' || previewId === '__DEBUG_GEORGES__') {
+      return 'diy';
+    }
+    return activePrimaryType;
+  };
 
   const handlePreviewDebugItem = (previewItem) => {
+    const previewCats = getCategoriesForDomain(
+      getDebugPreviewDomain(previewItem?.id),
+      categories
+    );
     const detectedCat = detectCategory(
       previewItem.name,
-      safeCategories,
+      previewCats,
       previewItem.categoriesTags || []
     );
     setEditingItem({
@@ -1198,7 +1206,16 @@ export default function App() {
           ) : (
             <EditItemModal
               item={editingItem}
-              categories={safeCategories}
+              categories={
+                isDebugPreviewId(editingItem?.id)
+                  ? getCategoriesForDomain(
+                      getDebugPreviewDomain(editingItem?.id),
+                      categories
+                    )
+                  : safeCategories
+              }
+              activeStoreId={activeList?.storeId || null}
+              activePrimaryType={activePrimaryType}
               allTags={allTags}
               tagColors={resolvedTagColors}
               language={language}
@@ -1217,7 +1234,15 @@ export default function App() {
                 const currentId = itemId || editingItem?.id;
                 if (isDebugPreviewId(currentId)) {
                   const label =
-                    currentId === '__DEBUG_ACTION_BE__'
+                    currentId === '__DEBUG_GEORGES__'
+                      ? 'Test Georges.be'
+                      : currentId === '__DEBUG_COOLBLUE__'
+                      ? 'Test Coolblue.be'
+                      : currentId === '__DEBUG_VANDENBORRE__'
+                      ? 'Test Vanden Borre'
+                      : currentId === '__DEBUG_HUBO__'
+                      ? 'Test Hubo.be'
+                      : currentId === '__DEBUG_ACTION_BE__'
                       ? 'Test Action.be'
                       : currentId === '__DEBUG_NEWPHARMA__'
                       ? 'Test Newpharma'
@@ -1302,7 +1327,11 @@ export default function App() {
             onSelectSitePreset={setEditListSitePresetId}
             editListShowTagSort={editListShowTagSort}
             onToggleShowTagSort={setEditListShowTagSort}
-            onListCleared={() => setEditListSitePresetId(DEFAULT_BOFROST_PRESET)}
+            onListCleared={() => {
+              if (activeIsBofrost) {
+                setEditListSitePresetId(DEFAULT_BOFROST_PRESET);
+              }
+            }}
             availableTags={allTags}
             selectedTags={editListTags}
             onChangeSelectedTags={setEditListTags}

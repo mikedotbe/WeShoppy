@@ -3,6 +3,7 @@ import { Alert } from 'react-native';
 import { useCameraPermissions } from 'expo-camera';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../../firebaseConfig';
+import { normalizeCategoryId } from '../constants/categories';
 import { detectCategory, lookupBarcode } from '../services/productService';
 import { extractOpenFoodFactsNetWeight } from '../services/unitConversionService';
 import { resolveCategoryWithMemoryDoc } from '../services/listService';
@@ -197,9 +198,10 @@ export default function useBarcodeScanner({
         return;
       }
 
-      // ÉTAPES 2 à 4 : Supermarchés -> Open*Facts (sans toucher à bookService)
+      // ÉTAPES 2 à 4 : Supermarchés / Enseignes -> Open*Facts (sans toucher à bookService)
       const found = await lookupBarcode(barcodeData, language, {
         storeId: activeStoreId,
+        primaryType: activePrimaryType,
         skipBookFallback: true,
       });
 
@@ -413,9 +415,10 @@ export default function useBarcodeScanner({
           // Sur une liste de type livre : résolution directe via bookService
           found = await lookupBookByIsbn(cleanCode);
         } else {
-          // Sur les listes supermarchés : cascade habituelle sans bookService
+          // Sur les listes classiques / spécialisées : cascade habituelle sans bookService
           found = await lookupBarcode(cleanCode, language, {
             storeId: activeStoreId,
+            primaryType: activePrimaryType,
             skipBookFallback: true,
           });
         }
@@ -438,9 +441,25 @@ export default function useBarcodeScanner({
             : detectCategory(found.name, categories, found.categoriesTags || [])
           : null;
 
+        const isCatInActiveDomain = (rawCat) => {
+          if (!rawCat) return false;
+          const norm = normalizeCategoryId(rawCat);
+          if (!Array.isArray(categories) || categories.length === 0) return true;
+          return categories.some((c) => c.id === norm);
+        };
+
+        const validCatalogCat =
+          isBookSource || isCatInActiveDomain(catalogHit?.category)
+            ? catalogHit?.category
+            : null;
+        const validPrefCat =
+          isBookSource || isCatInActiveDomain(listBarcodePref?.category)
+            ? listBarcodePref?.category
+            : null;
+
         const autoCategory =
-          catalogHit?.category ||
-          listBarcodePref?.category ||
+          validCatalogCat ||
+          validPrefCat ||
           (isBookSource
             ? bookGenre
             : await resolveCategoryWithMemoryDoc(

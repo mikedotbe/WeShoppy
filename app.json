@@ -2,21 +2,21 @@
   "expo": {
     "name": "WeShoppy",
     "slug": "weshoppy-eu",
-    "version": "0.2.5",
+    "version": "0.2.6",
     "scheme": "weshoppy",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "eu.weshoppy.app",
-      "buildNumber": "9",
+      "buildNumber": "10",
       "usesAppleSignIn": true,
       "supportsTablet": true,
       "infoPlist": {}
     },
     "android": {
       "package": "eu.weshoppy.app",
-      "versionCode": 9,
+      "versionCode": 10,
       "permissions": [
         "POST_NOTIFICATIONS",
         "RECEIVE_BOOT_COMPLETED",

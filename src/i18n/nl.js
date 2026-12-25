@@ -17,7 +17,15 @@ export default {
   tagLabelShort: 'Tag:',
   manage: 'Beheren',
   notePlaceholder: 'Opmerking / detail (optioneel: zonder zout...)',
+  notePlaceholderGeneric: 'Opmerking / detail (optioneel: kleur, maat, ref...)',
   inputPlaceholder: 'Bijv: 2 kg appels, 500 g boter, melk...',
+  inputPlaceholderGeneric: 'Voeg een artikel toe of scan...',
+  inputPlaceholderTech: 'Bijv: USB-C-kabel, hoofdtelefoon, Samsung...',
+  inputPlaceholderDiy: 'Bijv: 2 m kabel, houtschroeven, verf...',
+  inputPlaceholderGarden: 'Bijv: potgrond, zaden, bloempot...',
+  inputPlaceholderPharmacy: 'Bijv: ibuprofen, pleisters, vitamine D...',
+  inputPlaceholderPets: 'Bijv: brokken, kattenbakvulling, snacks...',
+  inputPlaceholderToys: 'Bijv: LEGO-set, gezelschapsspel, puzzel...',
   card: 'Kaart',
   addCard: '+ Kaart',
   share: 'Delen',
@@ -154,6 +162,7 @@ export default {
   tagsScopeList: 'Per lijst',
   noteLabel: 'Opmerking / detail',
   editNotePlaceholder: 'Bijv: zonder zout, halfvol, klein potje...',
+  editNotePlaceholderGeneric: 'Bijv: kleur, maat, model, referentie...',
   resetBtn: 'Reset',
   photoPermissionMsg: 'Sta toegang tot je foto’s toe om een afbeelding te kiezen.',
   cameraPhotoPermissionMsg: 'Sta cameratoegang toe om een foto te maken.',
@@ -250,6 +259,7 @@ export default {
   cameraPermissionTitle: 'Toestemming vereist',
   cameraPermissionMsg: 'Sta cameratoegang toe om te scannen.',
   unknownBrand: 'Onbekend merk',
+  addedBy: 'Toegevoegd door {name}',
   unknownProductTitle: 'Onbekend product',
   unknownProductMsg: 'Streepjescode {barcode} niet gevonden.',
   networkErrorTitle: 'Netwerkfout',
@@ -266,6 +276,8 @@ export default {
   unitLiterShort: 'L',
   unitCentiliterShort: 'cl',
   unitMilliliterShort: 'ml',
+  unitMeterShort: 'm',
+  unitCentimeterShort: 'cm',
 
   // Eenheden (keuzelijst & volledige labels)
   unitPiece: 'Stuk (st)',
@@ -277,6 +289,8 @@ export default {
   unitLiter: 'Liter (L)',
   unitCentiliter: 'Centiliter (cl)',
   unitMilliliter: 'Milliliter (ml)',
+  unitMeter: 'Meter (m)',
+  unitCentimeter: 'Centimeter (cm)',
   unitPieceFull: 'stuk',
   unitPieceFullPlural: 'stuks',
   unitSliceFull: 'sneetje',
@@ -295,6 +309,10 @@ export default {
   unitCentiliterFullPlural: 'centiliter',
   unitMilliliterFull: 'milliliter',
   unitMilliliterFullPlural: 'milliliter',
+  unitMeterFull: 'meter',
+  unitMeterFullPlural: 'meter',
+  unitCentimeterFull: 'centimeter',
+  unitCentimeterFullPlural: 'centimeter',
 
   // bofrost*-modus
   bofrostTotalLabel: 'Totaal bofrost*',
@@ -353,6 +371,7 @@ export default {
   bofrostLockedDesc: 'Actieve catalogus: {label}. Maak de lijst volledig leeg om de winkel of site te wijzigen.',
   bofrostClearListBtn: 'Lijst leegmaken',
   bofrostClearListConfirm: 'Alle {count} artikel(en) uit deze lijst verwijderen? Hierdoor worden de winkel en bofrost*-site ontgrendeld.',
+  bofrostListTypeLockedMsg: 'De winkel en bofrost*-site zijn vergrendeld zolang de lijst artikelen bevat. Maak de lijst volledig leeg om ze te wijzigen.',
   bofrostClearListError: 'Kan de lijst niet leegmaken.',
   bofrostProductDetailTitle: 'Productdetails',
   bofrostLoadingDetails: 'Details laden...',
@@ -366,6 +385,16 @@ export default {
   bofrostAddOneMoreBtn: 'Toevoegen (+1 st)',
   bofrostOpenWebsiteBtn: 'Bekijken op bofrost*',
   bofrostUnavailableBadge: 'Online niet beschikbaar',
+
+  // Carrefour landkeuze (BE / FR)
+  carrefourCountryLabel: 'Carrefour-land / catalogus',
+  carrefourCountryBe: 'België',
+  carrefourCountryFr: 'Frankrijk',
+  carrefourLockedTitleSingle: 'Land vergrendeld ({count} artikel)',
+  carrefourLockedTitlePlural: 'Land vergrendeld ({count} artikelen)',
+  carrefourLockedDesc: 'Actieve catalogus: {label}. Maak de lijst volledig leeg om te wisselen tussen Carrefour BE en Carrefour FR.',
+  carrefourClearListConfirm: 'Alle {count} artikel(en) uit deze lijst verwijderen? Hierdoor wordt de landkeuze voor Carrefour ontgrendeld.',
+  carrefourCountryLockedMsg: 'Het Carrefour-land (BE / FR) is vergrendeld zolang de lijst artikelen bevat. Maak de lijst volledig leeg om te wisselen.',
 
   // Gratis / Pro-abonnement
   planFreeBadge: 'Gratis',
@@ -459,6 +488,24 @@ export default {
   catHousehold: 'Hygiëne & Huishouden',
   catOther: 'Overige',
 
+  // Tech afdelingen
+  catTechPhone: 'Smartphones & Tablets',
+  catTechComputer: 'Computers & Kantoor',
+  catTechTvAudio: 'TV, Audio & Foto',
+  catTechGaming: 'Gaming & Consoles',
+  catTechLargeAppliances: 'Groot elektro',
+  catTechSmallAppliances: 'Klein elektro & Huis',
+  catTechAccessories: 'Kabels, Batterijen & Accessoires',
+
+  // Doe-het-zelf & Tuin afdelingen
+  catDiyHardware: 'IJzerwaren & Bevestiging',
+  catDiyTools: 'Gereedschap',
+  catDiyPaint: 'Verf & Decoratie',
+  catDiyElectricity: 'Elektriciteit & Verlichting',
+  catDiyPlumbing: 'Sanitair & Loodgieterij',
+  catDiyBuilding: 'Hout & Bouwmaterialen',
+  catDiyGarden: 'Tuin & Buiten',
+
   // Trefwoorden voor automatische afdelingsdetectie (NL)
   categoryWords: {
     catFruitsVeg: [
@@ -513,6 +560,82 @@ export default {
       'deodorant', 'douchegel', 'bleekwater', 'zakdoek', 'watten',
       'wasverzachter', 'reiniger', 'allesreiniger', 'ontkalker', 'wc-gel', 'wc-blok',
       'woolite', 'harpic', 'dettol', 'finish', 'vanish', 'ariel', 'dash', 'lenor', 'robijn',
+    ],
+    // Tech trefwoorden (NL)
+    catTechPhone: [
+      'smartphone', 'gsm', 'telefonie', 'telefoon', 'iphone', 'galaxy',
+      'tablet', 'ipad', 'smartwatch', 'e-reader',
+    ],
+    catTechComputer: [
+      'computer', 'laptop', 'macbook', 'beeldscherm', 'monitor', 'toetsenbord',
+      'muis', 'printer', 'inktpatroon', 'toner', 'harde schijf', 'ssd',
+      'router', 'wifi', 'webcam', 'kantoor',
+    ],
+    catTechTvAudio: [
+      'televisie', 'tv audio', 'oled', 'qled', 'soundbar', 'luidspreker',
+      'hoofdtelefoon', 'koptelefoon', 'oordopjes', 'home cinema', 'beamer',
+      'fototoestel', 'camera', 'lens', 'platenspeler', 'radio',
+    ],
+    catTechGaming: [
+      'gaming', 'console', 'playstation', 'ps5', 'xbox', 'nintendo', 'switch',
+      'controller', 'vr-bril', 'videogame',
+    ],
+    catTechLargeAppliances: [
+      'groot elektro', 'wasmachine', 'droogkast', 'wasdroger', 'koelkast',
+      'ijskast', 'diepvriezer', 'vriezer', 'vaatwasser', 'oven', 'microgolf',
+      'kookplaat', 'inductie', 'dampkap', 'wijnkoeler',
+    ],
+    catTechSmallAppliances: [
+      'klein elektro', 'huishouden', 'stofzuiger', 'sledestofzuiger',
+      'steelstofzuiger', 'robotstofzuiger', 'stoomreiniger', 'koffiezet',
+      'espresso', 'waterkoker', 'broodrooster', 'airfryer', 'friteuse',
+      'blender', 'mixer', 'keukenrobot', 'strijkijzer', 'ventilator',
+      'verwarming', 'luchtreiniger', 'scheerapparaat', 'epilator', 'haardroger',
+      'elektrische tandenborstel', 'persoonlijke verzorging', 'keuken',
+    ],
+    catTechAccessories: [
+      'kabel', 'usb', 'hdmi', 'oplader', 'lader', 'powerbank', 'adapter',
+      'hoesje', 'screenprotector', 'batterij', 'batterijen', 'geheugenkaart',
+      'usb-stick', 'stofzuigerzak', 'stofzuigerzakken', 'filter',
+      'stekkerdoos', 'muurbeugel', 'statief', 'accessoires',
+    ],
+    // Doe-het-zelf & Tuin trefwoorden (NL)
+    catDiyHardware: [
+      'ijzerwaren', 'bevestiging', 'schroef', 'schroeven', 'houtschroef',
+      'houtschroeven', 'bout', 'moer', 'spijker', 'nagel', 'plug', 'scharnier',
+      'slot', 'hangslot', 'deurklink', 'haak', 'ketting', 'touw', 'lijm',
+      'silicone', 'kit', 'plakband', 'tape',
+    ],
+    catDiyTools: [
+      'gereedschap', 'boormachine', 'schroefmachine', 'zaag', 'schuurmachine',
+      'slijpmachine', 'hamer', 'schroevendraaier', 'sleutel', 'tang',
+      'waterpas', 'rolmeter', 'ladder', 'trapladder', 'werkbank', 'hogedrukreiniger',
+    ],
+    catDiyPaint: [
+      'verf', 'primer', 'grondverf', 'vernis', 'beits', 'lak', 'verfrol',
+      'verfborstel', 'kwast', 'behang', 'afplaktape', 'schuurpapier', 'plamuur',
+      'decoratie',
+    ],
+    catDiyElectricity: [
+      'elektriciteit', 'verlichting', 'lamp', 'led', 'spot', 'stopcontact',
+      'schakelaar', 'zekering', 'elektriciteitsdraad', 'verlengkabel',
+      'kabelhaspel', 'thermostaat', 'rookmelder', 'deurbel',
+    ],
+    catDiyPlumbing: [
+      'sanitair', 'loodgieterij', 'buis', 'pvc', 'kraan', 'mengkraan',
+      'douche', 'wc', 'toiletbril', 'wastafel', 'spoelbak', 'sifon',
+      'koppeling', 'radiator', 'boiler',
+    ],
+    catDiyBuilding: [
+      'bouwmaterialen', 'hout', 'plank', 'plaat', 'multiplex', 'mdf', 'osb',
+      'balk', 'laminaat', 'parket', 'tegel', 'tegels', 'cement', 'mortel',
+      'beton', 'pleister', 'gyproc', 'gipsplaat', 'isolatie', 'glaswol', 'dak',
+    ],
+    catDiyGarden: [
+      'tuin', 'buiten', 'gazon', 'grasmaaier', 'grastrimmer', 'heggenschaar',
+      'kettingzaag', 'potgrond', 'compost', 'schors', 'meststof', 'zaden',
+      'plant', 'bloem', 'bloempot', 'gieter', 'tuinslang', 'barbecue',
+      'houtskool', 'tuinscherm', 'terras', 'tuinhuis',
     ],
     catOther: [],
   },

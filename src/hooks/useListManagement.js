@@ -472,7 +472,15 @@ export default function useListManagement({
       setManageListModalVisible(false);
     } catch (err) {
       if (err?.code === 'LIST_TYPE_LOCKED') {
-        Alert.alert(t(language, 'actionImpossibleTitle'), err.message);
+        Alert.alert(
+          t(language, 'actionImpossibleTitle'),
+          t(
+            language,
+            err?.lockReason === 'carrefour_country'
+              ? 'carrefourCountryLockedMsg'
+              : 'bofrostListTypeLockedMsg'
+          )
+        );
       } else {
         Alert.alert(t(language, 'errorTitle'), err?.message || '');
       }

@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -19,6 +19,45 @@ import {
 import { t } from '../i18n/translations';
 
 const ACTION_WIDTH = 88;
+
+const IGNORED_BRAND_RE =
+  /^(?:addedby$|unknownbrand$|ajout[ée]\s+par\b|added\s+by\b|toegevoegd\s+door\b|marque\s+inconnue$|unknown\s+brand$|onbekend\s+merk$)/i;
+
+function splitDisplayNameAndBrand(item) {
+  const rawName = String(item?.name || '').trim();
+  const rawBrand = String(item?.brand || '').trim();
+  const realBrand =
+    rawBrand && !IGNORED_BRAND_RE.test(rawBrand) ? rawBrand : null;
+
+  // 1. Format API "Marque - Produit" (ex. "Filière Qualité Carrefour - Pommes de Terre Grenaille 1 kg")
+  const dashIdx = rawName.indexOf(' - ');
+  if (dashIdx >= 2 && dashIdx <= 40) {
+    const left = rawName.slice(0, dashIdx).trim();
+    const right = rawName.slice(dashIdx + 3).trim();
+    if (left.length >= 2 && right.length >= 2) {
+      return { title: right, brandLine: left };
+    }
+  }
+
+  // 2. Marque connue en préfixe du nom (ex. "MINUTE MAID Orange 1L")
+  if (realBrand && rawName.length > realBrand.length + 2) {
+    const lowerName = rawName.toLowerCase();
+    const lowerBrand = realBrand.toLowerCase();
+    if (lowerName.startsWith(`${lowerBrand} `)) {
+      const rest = rawName.slice(realBrand.length).replace(/^[\s\-–—:]+/, '').trim();
+      if (rest.length >= 2) {
+        return { title: rest, brandLine: realBrand };
+      }
+    }
+  }
+
+  // 3. Marque connue distincte du nom
+  if (realBrand && !rawName.toLowerCase().includes(realBrand.toLowerCase())) {
+    return { title: rawName, brandLine: realBrand };
+  }
+
+  return { title: rawName, brandLine: null };
+}
 
 export default function SwipeableItemRow({
   item,
@@ -120,6 +159,12 @@ export default function SwipeableItemRow({
   ).current;
 
   const displayImage = item.image || getGenericImageUrl(item.name);
+  const [imgFailed, setImgFailed] = useState(false);
+  useEffect(() => {
+    setImgFailed(false);
+  }, [displayImage]);
+
+  const { title: displayTitle, brandLine } = splitDisplayNameAndBrand(item);
   const hasTag = !!(item.tag && item.tag.trim());
   const resolvedColor = tagColor || recipientColor;
   const badgeBg = resolvedColor || (hasTag ? '#4338CA' : '#0F172A');
@@ -223,8 +268,12 @@ export default function SwipeableItemRow({
           activeOpacity={0.7}
           onPress={() => (openDirection.current ? closeSwipe() : onEditPress(item))}
         >
-          {displayImage ? (
-            <Image source={{ uri: displayImage }} style={styles.productImage} />
+          {displayImage && !imgFailed ? (
+            <Image
+              source={{ uri: displayImage }}
+              style={styles.productImage}
+              onError={() => setImgFailed(true)}
+            />
           ) : (
             <View
               style={[
@@ -243,10 +292,21 @@ export default function SwipeableItemRow({
           <View style={styles.itemInfo}>
             <Text
               style={[styles.itemName, isComplete && styles.itemTextChecked]}
-              numberOfLines={1}
+              numberOfLines={isComplete ? 1 : 2}
+              ellipsizeMode="tail"
             >
-              {item.name}
+              {displayTitle}
             </Text>
+
+            {!!brandLine && (
+              <Text
+                style={[styles.itemBrandText, isComplete && styles.itemBrandChecked]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {brandLine}
+              </Text>
+            )}
 
             {!!item.note && (
               <Text style={styles.itemNoteText} numberOfLines={1}>
@@ -369,50 +429,65 @@ const styles = StyleSheet.create({
     borderLeftColor: '#F59E0B',
   },
   checkColumn: {
-    width: 60,
+    width: 56,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 6,
+    marginRight: 5,
   },
   topTagPill: {
-    maxWidth: 58,
-    paddingHorizontal: 6,
+    maxWidth: 56,
+    paddingHorizontal: 5,
     paddingVertical: 2,
     borderRadius: 6,
     marginBottom: 2,
   },
   topTagText: {
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '700',
     textAlign: 'center',
   },
-  checkTouchArea: { padding: 4 },
+  checkTouchArea: { padding: 3 },
   itemCenterZone: {
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
-    gap: 8,
-    paddingRight: 6,
+    gap: 7,
+    paddingRight: 5,
   },
   productImage: {
-    width: 42,
-    height: 42,
-    borderRadius: 10,
+    width: 38,
+    height: 38,
+    borderRadius: 9,
     backgroundColor: '#F8FAFC',
-    padding: 3,
+    padding: 2,
     resizeMode: 'contain',
   },
   placeholderImage: {
-    width: 42,
-    height: 42,
-    borderRadius: 10,
+    width: 38,
+    height: 38,
+    borderRadius: 9,
     backgroundColor: '#F1F5F9',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  itemInfo: { flex: 1 },
-  itemName: { fontSize: 15, fontWeight: '600', color: '#1E293B' },
+  itemInfo: { flex: 1, minWidth: 0 },
+  itemName: {
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '600',
+    color: '#1E293B',
+  },
   itemTextChecked: { textDecorationLine: 'line-through', color: '#065F46' },
+  itemBrandText: {
+    fontSize: 11,
+    lineHeight: 14,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  itemBrandChecked: {
+    color: '#047857',
+    opacity: 0.75,
+  },
   itemNoteText: {
     fontSize: 11,
     fontStyle: 'italic',
@@ -422,7 +497,7 @@ const styles = StyleSheet.create({
   qtyGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
   },
   qtyBtn: {
     width: 24,
@@ -444,7 +519,7 @@ const styles = StyleSheet.create({
     color: '#CBD5E1',
   },
   qtyValueBox: {
-    minWidth: 28,
+    minWidth: 24,
     height: 24,
     alignItems: 'center',
     justifyContent: 'center',

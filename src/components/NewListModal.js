@@ -11,9 +11,12 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { getContrastTextColor } from '../constants/colors';
 import {
+  CARREFOUR_COUNTRY_OPTIONS,
   detectStoreFromListName,
+  getCarrefourCountry,
   getStoreDomainType,
   getStoreDefaultSecondaryTypes,
+  isCarrefourStoreId,
   isStoreDomainLocked,
   getDomainTypeConfig,
   getListSelectableDomainTypes,
@@ -45,6 +48,8 @@ export default function NewListModal({
   const [newTagText, setNewTagText] = useState('');
 
   const bofrostSelected = isBofrostStoreId(newListStore);
+  const carrefourSelected = isCarrefourStoreId(newListStore);
+  const activeCarrefourCountry = getCarrefourCountry(newListStore) || 'BE';
   const storeDomainsLocked = isStoreDomainLocked(newListStore);
   const storeDefaultSecondaries = getStoreDefaultSecondaryTypes(newListStore);
   const storePrimaryType = getStoreDomainType(newListStore);
@@ -124,6 +129,38 @@ export default function NewListModal({
               language={language}
               onAutoFillName={onChangeNewListName}
             />
+
+            {carrefourSelected && (
+              <View style={styles.countryBox}>
+                <Text style={styles.countryLabel}>
+                  {t(language, 'carrefourCountryLabel')}
+                </Text>
+                <View style={styles.countryRow}>
+                  {CARREFOUR_COUNTRY_OPTIONS.map((opt) => {
+                    const isSelected = opt.id === activeCarrefourCountry;
+                    return (
+                      <TouchableOpacity
+                        key={opt.id}
+                        style={[
+                          styles.countryChip,
+                          isSelected && styles.countryChipActive,
+                        ]}
+                        onPress={() => onSelectStore?.(opt.storeId)}
+                      >
+                        <Text
+                          style={[
+                            styles.countryChipText,
+                            isSelected && styles.countryChipTextActive,
+                          ]}
+                        >
+                          {opt.shortLabel} · {t(language, opt.labelKey)}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
 
             {!bofrostSelected && (
               <View style={styles.domainSection}>
@@ -318,6 +355,45 @@ const styles = StyleSheet.create({
   },
   modalCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 20, maxHeight: '88%' },
   modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#0F172A', marginBottom: 10 },
+  countryBox: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 10,
+    marginBottom: 8,
+  },
+  countryLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#004E9E',
+    marginBottom: 8,
+  },
+  countryRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  countryChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  countryChipActive: {
+    backgroundColor: '#004E9E',
+    borderColor: '#004E9E',
+  },
+  countryChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  countryChipTextActive: {
+    color: '#FFFFFF',
+  },
   domainSection: { marginBottom: 4 },
   domainAutoHint: {
     fontSize: 12,

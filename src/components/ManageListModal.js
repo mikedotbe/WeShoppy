@@ -14,9 +14,12 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { LIST_COLORS, getContrastTextColor } from '../constants/colors';
 import {
+  CARREFOUR_COUNTRY_OPTIONS,
   detectStoreFromListName,
+  getCarrefourCountry,
   getStoreDomainType,
   getStoreDefaultSecondaryTypes,
+  isCarrefourStoreId,
   isStoreDomainLocked,
   getDomainTypeConfig,
   getListSelectableDomainTypes,
@@ -73,11 +76,23 @@ export default function ManageListModal({
   const [clearingItems, setClearingItems] = useState(false);
 
   const activeIdx = orderedLists.findIndex((l) => l.id === activeListId);
+  const activePersistedList = activeIdx >= 0 ? orderedLists[activeIdx] : null;
   const canMoveLeft = activeIdx > 0;
   const canMoveRight = activeIdx >= 0 && activeIdx < orderedLists.length - 1;
 
   const bofrostSelected = isBofrostStoreId(editListStore);
   const isBofrostLocked = bofrostSelected && itemCount > 0;
+  const carrefourSelected = isCarrefourStoreId(editListStore);
+  const persistedIsCarrefour = isCarrefourStoreId(activePersistedList?.storeId);
+  const isCarrefourCountryLocked =
+    persistedIsCarrefour && carrefourSelected && itemCount > 0;
+  const activeCarrefourCountry = getCarrefourCountry(editListStore) || 'BE';
+  const activeCarrefourCountryLabel = t(
+    language,
+    activeCarrefourCountry === 'FR'
+      ? 'carrefourCountryFr'
+      : 'carrefourCountryBe'
+  );
   const activePreset = getBofrostPreset(editListSitePresetId);
   const storeDomainsLocked = isStoreDomainLocked(editListStore);
   const storeDefaultSecondaries = getStoreDefaultSecondaryTypes(editListStore);
@@ -134,6 +149,9 @@ export default function ManageListModal({
     if (isBofrostLocked) return;
     const detected = detectStoreFromListName(txt);
     if (detected) {
+      if (isCarrefourCountryLocked && isCarrefourStoreId(detected)) {
+        return;
+      }
       onSelectStore?.(detected);
       if (isBofrostStoreId(detected) && !editListSitePresetId) {
         onSelectSitePreset?.(DEFAULT_BOFROST_PRESET);
@@ -143,10 +161,18 @@ export default function ManageListModal({
 
   const handleStoreChange = (nextStoreId) => {
     if (isBofrostLocked) return;
+    if (isCarrefourCountryLocked && isCarrefourStoreId(nextStoreId)) {
+      return;
+    }
     onSelectStore?.(nextStoreId);
     if (isBofrostStoreId(nextStoreId) && !editListSitePresetId) {
       onSelectSitePreset?.(DEFAULT_BOFROST_PRESET);
     }
+  };
+
+  const handleCarrefourCountryChange = (nextStoreId) => {
+    if (isCarrefourCountryLocked || clearingItems) return;
+    onSelectStore?.(nextStoreId);
   };
 
   const handlePresetChange = (nextPresetId) => {
@@ -154,12 +180,17 @@ export default function ManageListModal({
     onSelectSitePreset?.(nextPresetId);
   };
 
-  const handleClearList = () => {
+  const handleClearList = (mode = 'bofrost') => {
     if (!activeListId || clearingItems) return;
+
+    const confirmKey =
+      mode === 'carrefour'
+        ? 'carrefourClearListConfirm'
+        : 'bofrostClearListConfirm';
 
     Alert.alert(
       t(language, 'bofrostClearListBtn'),
-      t(language, 'bofrostClearListConfirm', { count: itemCount }),
+      t(language, confirmKey, { count: itemCount }),
       [
         { text: t(language, 'cancel'), style: 'cancel' },
         {
@@ -221,6 +252,72 @@ export default function ManageListModal({
                     />
                   </View>
                 </View>
+
+                {carrefourSelected && (
+                  <View style={styles.bofrostBox}>
+                    <Text style={styles.bofrostLabel}>
+                      {t(language, 'carrefourCountryLabel')}
+                    </Text>
+                    <View style={styles.presetGrid}>
+                      {CARREFOUR_COUNTRY_OPTIONS.map((opt) => {
+                        const isSelected = opt.id === activeCarrefourCountry;
+                        return (
+                          <TouchableOpacity
+                            key={opt.id}
+                            disabled={isCarrefourCountryLocked || clearingItems}
+                            style={[
+                              styles.presetChip,
+                              isSelected && styles.presetChipActive,
+                              isCarrefourCountryLocked && styles.lockedBlock,
+                            ]}
+                            onPress={() => handleCarrefourCountryChange(opt.storeId)}
+                          >
+                            <Text
+                              style={[
+                                styles.presetChipText,
+                                isSelected && styles.presetChipTextActive,
+                              ]}
+                            >
+                              {opt.shortLabel} · {t(language, opt.labelKey)}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+
+                    {isCarrefourCountryLocked && (
+                      <View style={styles.lockCard}>
+                        <Text style={styles.lockTitle}>
+                          {t(
+                            language,
+                            itemCount === 1
+                              ? 'carrefourLockedTitleSingle'
+                              : 'carrefourLockedTitlePlural',
+                            { count: itemCount }
+                          )}
+                        </Text>
+                        <Text style={styles.lockDesc}>
+                          {t(language, 'carrefourLockedDesc', {
+                            label: `${activeCarrefourCountry} · ${activeCarrefourCountryLabel}`,
+                          })}
+                        </Text>
+                        <TouchableOpacity
+                          disabled={clearingItems}
+                          style={styles.clearItemsBtn}
+                          onPress={() => handleClearList('carrefour')}
+                        >
+                          {clearingItems ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <Text style={styles.clearItemsBtnText}>
+                              {t(language, 'bofrostClearListBtn')}
+                            </Text>
+                          )}
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
+                )}
 
                 {!bofrostSelected && (
                   <View style={styles.domainSection}>
@@ -402,7 +499,7 @@ export default function ManageListModal({
                         <TouchableOpacity
                           disabled={clearingItems}
                           style={styles.clearItemsBtn}
-                          onPress={handleClearList}
+                          onPress={() => handleClearList('bofrost')}
                         >
                           {clearingItems ? (
                             <ActivityIndicator size="small" color="#FFFFFF" />

@@ -10,10 +10,12 @@ export const UNIT_OPTIONS = [
   { id: 'L', shortLabelKey: 'unitLiterShort', labelKey: 'unitLiter', fullLabelKey: 'unitLiterFull', step: 0.5, min: 0.5 },
   { id: 'cl', shortLabelKey: 'unitCentiliterShort', labelKey: 'unitCentiliter', fullLabelKey: 'unitCentiliterFull', step: 5, min: 5 },
   { id: 'ml', shortLabelKey: 'unitMilliliterShort', labelKey: 'unitMilliliter', fullLabelKey: 'unitMilliliterFull', step: 50, min: 50 },
+  { id: 'm', shortLabelKey: 'unitMeterShort', labelKey: 'unitMeter', fullLabelKey: 'unitMeterFull', step: 0.5, min: 0.5 },
+  { id: 'cm', shortLabelKey: 'unitCentimeterShort', labelKey: 'unitCentimeter', fullLabelKey: 'unitCentimeterFull', step: 10, min: 10 },
 ];
 
 const UNIT_TOKEN_PATTERN =
-  '(kg|kilos?|gr|grammes?|grams?|g|litres?|liters?|l|cl|ml|packs?|pakken|pak|pk|bo[iî]tes?|doos|dozen|box(?:es)?|bte|tranches?|sneetjes?|slices?|sl|t|s|stuks?|st|pi[eè]ces?|pcs?|p)';
+  '(kg|kilos?|gr|grammes?|grams?|g|litres?|liters?|l|cl|ml|centim[eè]tres?|centimeters?|cm|m[eè]tres?|meters?|m|packs?|pakken|pak|pk|bo[iî]tes?|doos|dozen|box(?:es)?|bte|tranches?|sneetjes?|slices?|sl|t|s|stuks?|st|pi[eè]ces?|pcs?|p)';
 
 function normalizeUnitToken(rawUnit = '', fallbackUnit = 'p') {
   const token = String(rawUnit || '').toLowerCase();
@@ -22,6 +24,8 @@ function normalizeUnitToken(rawUnit = '', fallbackUnit = 'p') {
   if (token === 'l' || token.startsWith('lit')) return 'L';
   if (token === 'cl') return 'cl';
   if (token === 'ml') return 'ml';
+  if (token === 'cm' || token.startsWith('centim')) return 'cm';
+  if (token === 'm' || token.startsWith('met') || token.startsWith('mèt')) return 'm';
   if (token === 'pk' || token.startsWith('pack') || token.startsWith('pak')) return 'pk';
   if (
     token === 'bte' ||

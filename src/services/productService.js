@@ -3,6 +3,7 @@ import {
   getAllCategoryWords,
   getAllIngredientWords,
 } from '../i18n/translations';
+import { getStoreDomainType } from '../constants/stores';
 import {
   lookupCollectAndGoBarcodeWithDebug,
   searchCollectAndGo,
@@ -25,6 +26,22 @@ import {
   searchActionBe,
 } from './actionBeService';
 import {
+  isHuboStoreId,
+  lookupHuboByBarcode,
+  searchHubo,
+} from './huboService';
+import {
+  isVandenBorreStoreId,
+  lookupVandenBorreByBarcode,
+  searchVandenBorre,
+} from './vandenBorreService';
+import {
+  isCoolblueStoreId,
+  lookupCoolblueByBarcode,
+  searchCoolblue,
+} from './coolblueService';
+import { searchGeorges } from './georgesService';
+import {
   isIsbnBarcode,
   lookupBookByIsbn,
 } from './bookService';
@@ -45,6 +62,82 @@ const GENERIC_OFF_TAGS = new Set([
   'en:groceries',
 ]);
 
+const GROCERY_ONLINE_DOMAINS = new Set([
+  'grocery',
+  'butcher',
+  'picard',
+  'restaurant',
+]);
+
+function resolveEffectiveOnlineDomain(storeId = null, primaryType = null) {
+  const fromPrimary = String(primaryType || '').trim().toLowerCase();
+  if (fromPrimary) return fromPrimary;
+  const fromStore = String(getStoreDomainType(storeId) || '').trim().toLowerCase();
+  return fromStore || null;
+}
+
+/**
+ * Indique si la liste active relève du périmètre supermarché/alimentaire (cag + cbe + del).
+ * Une liste sans enseigne ni type (ou un appel debug sans contexte) reste alimentaire par défaut.
+ * Toute liste explicitement non alimentaire (brico, tech, jouets, animaux, pharmacie, etc.) retourne false.
+ */
+export function isGroceryOnlineContext(storeId = null, primaryType = null) {
+  const domain = resolveEffectiveOnlineDomain(storeId, primaryType);
+  if (!domain) return true;
+  return GROCERY_ONLINE_DOMAINS.has(domain);
+}
+
+/**
+ * Indique si la liste active est une liste DIY générique (Brico, Gamma, Leroy Merlin, libre `diy`)
+ * hors Hubo (qui utilise exclusivement son propre catalogue `hub`).
+ */
+export function isGeorgesDiyFallbackContext(storeId = null, primaryType = null) {
+  if (isHuboStoreId(storeId)) return false;
+  return resolveEffectiveOnlineDomain(storeId, primaryType) === 'diy';
+}
+
+/**
+ * Indique si la liste active dispose d'une recherche texte en ligne pertinente
+ * (API dédiée à l'enseigne, fallback DIY Georges ou cascade supermarchés pour les listes alimentaires).
+ */
+export function hasOnlineTextSearchForList(
+  storeId = null,
+  primaryType = null,
+  country = null
+) {
+  const preferredSource = resolvePreferredSourceForStore(storeId, primaryType);
+  if (preferredSource) return true;
+  if (isGeorgesDiyFallbackContext(storeId, primaryType)) return true;
+  if (String(country || '').toUpperCase() === 'FR') return true;
+  return isGroceryOnlineContext(storeId, primaryType);
+}
+
+function getPrioritizedOffEndpoints(storeId = null, primaryType = null) {
+  const domain = resolveEffectiveOnlineDomain(storeId, primaryType);
+  if (domain === 'pets') {
+    return [
+      'https://world.openpetfoodfacts.org',
+      'https://world.openproductsfacts.org',
+      'https://world.openfoodfacts.org',
+    ];
+  }
+  if (domain === 'beauty' || domain === 'drugstore' || domain === 'pharmacy') {
+    return [
+      'https://world.openbeautyfacts.org',
+      'https://world.openproductsfacts.org',
+      'https://world.openfoodfacts.org',
+    ];
+  }
+  if (domain && !GROCERY_ONLINE_DOMAINS.has(domain)) {
+    return [
+      'https://world.openproductsfacts.org',
+      'https://world.openbeautyfacts.org',
+      'https://world.openfoodfacts.org',
+    ];
+  }
+  return OFF_ENDPOINTS;
+}
+
 // Codes courts des sources produit
 export const SOURCE_CODES = {
   COLLECT_AND_GO: 'cag',
@@ -52,6 +145,10 @@ export const SOURCE_CODES = {
   CARREFOUR_FR: 'cfr',
   DELHAIZE: 'del',
   ACTION_BE: 'act',
+  HUBO: 'hub',
+  GEORGES: 'geo',
+  VANDEN_BORRE: 'vdb',
+  COOLBLUE: 'cbl',
   OPEN_FACTS: 'off',
 };
 
@@ -128,11 +225,31 @@ function normalizeText(str) {
     .trim();
 }
 
+function stemSimplePlural(word) {
+  if (!word || word.length <= 3) return word;
+  if (word.endsWith('s') || word.endsWith('x')) {
+    return word.slice(0, -1);
+  }
+  return word;
+}
+
+function stemPhrase(normStr) {
+  return normStr
+    .split(' ')
+    .map(stemSimplePlural)
+    .filter(Boolean)
+    .join(' ');
+}
+
 const SORTED_KEYWORD_INDEX = getAllIngredientWords()
-  .map(({ ingredient, kw }) => ({
-    normKw: normalizeText(kw),
-    ingredient,
-  }))
+  .map(({ ingredient, kw }) => {
+    const normKw = normalizeText(kw);
+    return {
+      normKw,
+      stemKw: stemPhrase(normKw),
+      ingredient,
+    };
+  })
   .filter((item) => item.normKw.length > 0)
   .sort((a, b) => b.normKw.length - a.normKw.length);
 
@@ -145,6 +262,14 @@ export function getGenericImageUrl(productName) {
     return `${MEALDB_BASE}/${encodeURIComponent(exact.ingredient)}-Small.png`;
   }
 
+  const stemmedClean = stemPhrase(clean);
+  const stemmedExact = SORTED_KEYWORD_INDEX.find(
+    (item) => item.stemKw === stemmedClean
+  );
+  if (stemmedExact) {
+    return `${MEALDB_BASE}/${encodeURIComponent(stemmedExact.ingredient)}-Small.png`;
+  }
+
   const words = clean.split(' ');
   const partial = SORTED_KEYWORD_INDEX.find((item) => {
     if (item.normKw.includes(' ')) {
@@ -155,6 +280,18 @@ export function getGenericImageUrl(productName) {
 
   if (partial) {
     return `${MEALDB_BASE}/${encodeURIComponent(partial.ingredient)}-Small.png`;
+  }
+
+  const stemmedWords = stemmedClean.split(' ');
+  const stemmedPartial = SORTED_KEYWORD_INDEX.find((item) => {
+    if (item.stemKw.includes(' ')) {
+      return ` ${stemmedClean} `.includes(` ${item.stemKw} `);
+    }
+    return stemmedWords.includes(item.stemKw);
+  });
+
+  if (stemmedPartial) {
+    return `${MEALDB_BASE}/${encodeURIComponent(stemmedPartial.ingredient)}-Small.png`;
   }
 
   return null;
@@ -319,41 +456,52 @@ function buildCollectAndGoTags(cgProduct) {
 }
 
 /**
- * Associe le storeId d'une liste WeShoppy au code court de source API correspondant.
+ * Associe le storeId (ou le domaine primaryType) d'une liste WeShoppy au code court de source API correspondant.
  */
-export function resolvePreferredSourceForStore(storeId) {
+export function resolvePreferredSourceForStore(storeId, primaryType = null) {
   const clean = String(storeId || '')
     .trim()
     .toLowerCase();
-  if (!clean) return null;
 
-  if (
-    clean.includes('colruyt') ||
-    clean.includes('collect') ||
-    clean === 'okay' ||
-    clean === 'bioplanet' ||
-    clean === 'bio-planet' ||
-    clean === 'cag'
-  ) {
-    return SOURCE_CODES.COLLECT_AND_GO;
+  if (clean) {
+    if (
+      clean.includes('colruyt') ||
+      clean.includes('collect') ||
+      clean === 'okay' ||
+      clean === 'bioplanet' ||
+      clean === 'bio-planet' ||
+      clean === 'cag'
+    ) {
+      return SOURCE_CODES.COLLECT_AND_GO;
+    }
+    if (clean === 'carrefour_fr' || clean === 'carrefour-fr' || clean === 'cfr') {
+      return SOURCE_CODES.CARREFOUR_FR;
+    }
+    if (
+      clean === 'carrefour_be' ||
+      clean === 'carrefour-be' ||
+      clean.includes('carrefour') ||
+      clean === 'cbe'
+    ) {
+      return SOURCE_CODES.CARREFOUR_BE;
+    }
+    if (clean.includes('delhaize') || clean === 'del') {
+      return SOURCE_CODES.DELHAIZE;
+    }
+    if (isActionBeStoreId(clean)) {
+      return SOURCE_CODES.ACTION_BE;
+    }
+    if (isHuboStoreId(clean)) {
+      return SOURCE_CODES.HUBO;
+    }
+    if (isVandenBorreStoreId(clean)) {
+      return SOURCE_CODES.VANDEN_BORRE;
+    }
+    if (isCoolblueStoreId(clean)) {
+      return SOURCE_CODES.COOLBLUE;
+    }
   }
-  if (clean === 'carrefour_fr' || clean === 'carrefour-fr' || clean === 'cfr') {
-    return SOURCE_CODES.CARREFOUR_FR;
-  }
-  if (
-    clean === 'carrefour_be' ||
-    clean === 'carrefour-be' ||
-    clean.includes('carrefour') ||
-    clean === 'cbe'
-  ) {
-    return SOURCE_CODES.CARREFOUR_BE;
-  }
-  if (clean.includes('delhaize') || clean === 'del') {
-    return SOURCE_CODES.DELHAIZE;
-  }
-  if (isActionBeStoreId(clean)) {
-    return SOURCE_CODES.ACTION_BE;
-  }
+
   return null;
 }
 
@@ -525,18 +673,44 @@ function pickAndMergeCandidates(candidates, preferredSource, lang, debugLines) {
  * - Par défaut (Belgique) : interroge cag + cbe + del EN PARALLÈLE.
  * - Si storeId === 'carrefour_fr' (ou country === 'FR') : interroge cfr seul (hors groupe BE).
  * - Si storeId === 'action' : interroge act (Action.be) seul (hors supermarchés).
+ * - Si storeId === 'hubo' : interroge hub (Hubo.be) seul (hors supermarchés et autres enseignes brico).
+ * - Si storeId === 'vandenborre' : interroge vdb (Vanden Borre) seul (hors supermarchés et autres enseignes tech).
+ * - Si storeId === 'coolblue' : interroge cbl (Coolblue.be) seul (hors supermarchés et autres enseignes tech).
  * - Si aucune enseigne ne répond : fallback sur Open Food / Beauty / Products Facts (off).
  */
 export async function lookupBarcode(barcode, lang = 'en', options = {}) {
   const cleanCode = String(barcode || '').trim();
   if (!cleanCode) return null;
 
-  const preferredSource = resolvePreferredSourceForStore(options?.storeId);
+  const preferredSource = resolvePreferredSourceForStore(
+    options?.storeId,
+    options?.primaryType
+  );
   const useActionOnly = preferredSource === SOURCE_CODES.ACTION_BE;
+  const useHuboOnly = !useActionOnly && preferredSource === SOURCE_CODES.HUBO;
+  const useVandenBorreOnly =
+    !useActionOnly &&
+    !useHuboOnly &&
+    preferredSource === SOURCE_CODES.VANDEN_BORRE;
+  const useCoolblueOnly =
+    !useActionOnly &&
+    !useHuboOnly &&
+    !useVandenBorreOnly &&
+    preferredSource === SOURCE_CODES.COOLBLUE;
   const useFranceOnly =
     !useActionOnly &&
+    !useHuboOnly &&
+    !useVandenBorreOnly &&
+    !useCoolblueOnly &&
     (preferredSource === SOURCE_CODES.CARREFOUR_FR ||
       String(options?.country || '').toUpperCase() === 'FR');
+  const useGroceryCascade =
+    !useActionOnly &&
+    !useHuboOnly &&
+    !useVandenBorreOnly &&
+    !useCoolblueOnly &&
+    !useFranceOnly &&
+    isGroceryOnlineContext(options?.storeId, options?.primaryType);
 
   const debugLines = [];
   const candidates = [];
@@ -553,6 +727,42 @@ export async function lookupBarcode(barcode, lang = 'en', options = {}) {
     } catch (err) {
       debugLines.push(`act: erreur (${err?.message || String(err)})`);
     }
+  } else if (useHuboOnly) {
+    try {
+      const hubProduct = await lookupHuboByBarcode(cleanCode, lang);
+      if (hubProduct?.name) {
+        candidates.push(hubProduct);
+        debugLines.push(hubProduct.debug || 'hub: OK');
+      } else {
+        debugLines.push('hub: introuvable');
+      }
+    } catch (err) {
+      debugLines.push(`hub: erreur (${err?.message || String(err)})`);
+    }
+  } else if (useVandenBorreOnly) {
+    try {
+      const vdbProduct = await lookupVandenBorreByBarcode(cleanCode, lang);
+      if (vdbProduct?.name) {
+        candidates.push(vdbProduct);
+        debugLines.push(vdbProduct.debug || 'vdb: OK');
+      } else {
+        debugLines.push('vdb: introuvable');
+      }
+    } catch (err) {
+      debugLines.push(`vdb: erreur (${err?.message || String(err)})`);
+    }
+  } else if (useCoolblueOnly) {
+    try {
+      const cblProduct = await lookupCoolblueByBarcode(cleanCode, lang);
+      if (cblProduct?.name) {
+        candidates.push(cblProduct);
+        debugLines.push(cblProduct.debug || 'cbl: OK');
+      } else {
+        debugLines.push('cbl: introuvable');
+      }
+    } catch (err) {
+      debugLines.push(`cbl: erreur (${err?.message || String(err)})`);
+    }
   } else if (useFranceOnly) {
     try {
       const cfrProduct = await lookupCarrefourFrByBarcode(cleanCode);
@@ -565,7 +775,7 @@ export async function lookupBarcode(barcode, lang = 'en', options = {}) {
     } catch (err) {
       debugLines.push(`cfr: erreur (${err?.message || String(err)})`);
     }
-  } else {
+  } else if (useGroceryCascade) {
     const [cgSettled, cbeSettled, delSettled] = await Promise.allSettled([
       lookupCollectAndGoBarcodeWithDebug(cleanCode, lang),
       lookupCarrefourBeByBarcode(cleanCode, lang),
@@ -610,14 +820,20 @@ export async function lookupBarcode(barcode, lang = 'en', options = {}) {
     } else {
       debugLines.push('del: introuvable');
     }
+  } else {
+    debugLines.push('grocery: ignoré (domaine non alimentaire sans API dédiée)');
   }
 
   if (candidates.length > 0) {
     return pickAndMergeCandidates(candidates, preferredSource, lang, debugLines);
   }
 
-  // Fallback sur les bases Open Food / Beauty / Products Facts (off)
-  for (const baseUrl of OFF_ENDPOINTS) {
+  // Fallback sur les bases Open Food / Beauty / Products / PetFood Facts (off)
+  const offEndpoints = getPrioritizedOffEndpoints(
+    options?.storeId,
+    options?.primaryType
+  );
+  for (const baseUrl of offEndpoints) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
 
@@ -731,12 +947,43 @@ export async function searchProductsOnline(query, lang = 'fr', options = {}) {
   }
 
   // Cas 2 : recherche par texte
-  const preferredSource = resolvePreferredSourceForStore(options?.storeId);
+  const preferredSource = resolvePreferredSourceForStore(
+    options?.storeId,
+    options?.primaryType
+  );
   const useActionOnly = preferredSource === SOURCE_CODES.ACTION_BE;
+  const useHuboOnly = !useActionOnly && preferredSource === SOURCE_CODES.HUBO;
+  const useVandenBorreOnly =
+    !useActionOnly &&
+    !useHuboOnly &&
+    preferredSource === SOURCE_CODES.VANDEN_BORRE;
+  const useCoolblueOnly =
+    !useActionOnly &&
+    !useHuboOnly &&
+    !useVandenBorreOnly &&
+    preferredSource === SOURCE_CODES.COOLBLUE;
+  const useGeorgesOnly =
+    !useActionOnly &&
+    !useHuboOnly &&
+    !useVandenBorreOnly &&
+    !useCoolblueOnly &&
+    isGeorgesDiyFallbackContext(options?.storeId, options?.primaryType);
   const useFranceOnly =
     !useActionOnly &&
+    !useHuboOnly &&
+    !useVandenBorreOnly &&
+    !useCoolblueOnly &&
+    !useGeorgesOnly &&
     (preferredSource === SOURCE_CODES.CARREFOUR_FR ||
       String(options?.country || '').toUpperCase() === 'FR');
+  const useGroceryCascade =
+    !useActionOnly &&
+    !useHuboOnly &&
+    !useVandenBorreOnly &&
+    !useCoolblueOnly &&
+    !useGeorgesOnly &&
+    !useFranceOnly &&
+    isGroceryOnlineContext(options?.storeId, options?.primaryType);
 
   const perSourceLimit = options?.limitPerSource || 5;
   let buckets = [];
@@ -746,12 +993,32 @@ export async function searchProductsOnline(query, lang = 'fr', options = {}) {
       limit: perSourceLimit + 3,
     }).catch(() => []);
     buckets = [{ source: SOURCE_CODES.ACTION_BE, items: actItems }];
+  } else if (useHuboOnly) {
+    const hubItems = await searchHubo(cleanQuery, lang, {
+      limit: perSourceLimit + 3,
+    }).catch(() => []);
+    buckets = [{ source: SOURCE_CODES.HUBO, items: hubItems }];
+  } else if (useVandenBorreOnly) {
+    const vdbItems = await searchVandenBorre(cleanQuery, lang, {
+      limit: perSourceLimit + 3,
+    }).catch(() => []);
+    buckets = [{ source: SOURCE_CODES.VANDEN_BORRE, items: vdbItems }];
+  } else if (useCoolblueOnly) {
+    const cblItems = await searchCoolblue(cleanQuery, lang, {
+      limit: perSourceLimit + 3,
+    }).catch(() => []);
+    buckets = [{ source: SOURCE_CODES.COOLBLUE, items: cblItems }];
+  } else if (useGeorgesOnly) {
+    const geoItems = await searchGeorges(cleanQuery, lang, {
+      limit: perSourceLimit + 3,
+    }).catch(() => []);
+    buckets = [{ source: SOURCE_CODES.GEORGES, items: geoItems }];
   } else if (useFranceOnly) {
     const cfrItems = await searchCarrefourFr(cleanQuery, {
       limit: perSourceLimit + 3,
     }).catch(() => []);
     buckets = [{ source: SOURCE_CODES.CARREFOUR_FR, items: cfrItems }];
-  } else {
+  } else if (useGroceryCascade) {
     const [cgSettled, cbeSettled, delSettled] = await Promise.allSettled([
       searchCollectAndGo(cleanQuery, {
         pageNumber: 1,

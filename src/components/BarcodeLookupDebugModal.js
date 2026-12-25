@@ -35,6 +35,25 @@ import {
   lookupActionBeByBarcode,
   searchActionBe,
 } from '../services/actionBeService';
+import {
+  lookupHuboByBarcode,
+  searchHubo,
+  fetchHuboRawDebug,
+} from '../services/huboService';
+import {
+  lookupVandenBorreByBarcode,
+  searchVandenBorre,
+  fetchVandenBorreRawDebug,
+} from '../services/vandenBorreService';
+import {
+  lookupCoolblueByBarcode,
+  searchCoolblue,
+  fetchCoolblueRawDebug,
+} from '../services/coolblueService';
+import {
+  searchGeorges,
+  fetchGeorgesRawDebug,
+} from '../services/georgesService';
 
 const lookupBarcodeFn =
   typeof productService?.lookupBarcode === 'function'
@@ -117,6 +136,18 @@ export const KNOWN_TEST_BARCODES = [
   {
     code: '5413848131907',
     label: 'Come A Casa lasagne bolognaise 400g (CAG)',
+  },
+  {
+    code: '5410439076470',
+    label: 'Hapax vis à bois 25x4 mm (EAN-13 · Hubo.be)',
+  },
+  {
+    code: '3221616093096',
+    label: 'Rowenta Compact Power XXL (EAN-13 · Vanden Borre)',
+  },
+  {
+    code: '8806097827481',
+    label: 'Samsung Galaxy S26 256 Go (EAN-13 · Coolblue.be)',
   },
 ];
 
@@ -406,6 +437,10 @@ export default function BarcodeLookupDebugModal({
   const [testingCarrefourFr, setTestingCarrefourFr] = useState(false);
   const [testingNewpharma, setTestingNewpharma] = useState(false);
   const [testingActionBe, setTestingActionBe] = useState(false);
+  const [testingHubo, setTestingHubo] = useState(false);
+  const [testingVandenBorre, setTestingVandenBorre] = useState(false);
+  const [testingCoolblue, setTestingCoolblue] = useState(false);
+  const [testingGeorges, setTestingGeorges] = useState(false);
 
   const trimmedApiQuery = apiTestQuery.trim();
 
@@ -1006,6 +1041,229 @@ export default function BarcodeLookupDebugModal({
     }
   };
 
+  const handleTestHuboApi = async () => {
+    if (testingHubo) return;
+    setTestingHubo(true);
+
+    try {
+      const query = trimmedApiQuery || '5410439076470';
+      const { status, nbHits, items, rawText } = await fetchHuboRawDebug(
+        query,
+        language
+      );
+
+      const first = items[0];
+      if (!first) {
+        Alert.alert(
+          `⚠️ Hubo.be (HTTP ${status})`,
+          `Aucun produit trouvé pour « ${query} ».\n${String(rawText || '').slice(0, 220)}`
+        );
+        return;
+      }
+
+      const noteParts = [
+        first.priceFormatted,
+        first.externalId ? `SKU #${first.externalId}` : null,
+        first.barcode ? `EAN ${first.barcode}` : null,
+        nbHits ? `${nbHits} résultat(s)` : null,
+      ].filter(Boolean);
+
+      const previewItem = {
+        id: '__DEBUG_HUBO__',
+        name: first.name,
+        brand: first.brand || null,
+        barcode: first.barcode || (isPureBarcode(query) ? query : null),
+        image: first.image || null,
+        category: 'Autres',
+        categoriesTags: first.categoriesTags || [],
+        tag: '',
+        note: noteParts.join(' · '),
+        sourceDefaults: null,
+      };
+
+      if (onPreviewDebugItem) {
+        onClose();
+        onPreviewDebugItem(previewItem);
+      } else {
+        Alert.alert(
+          `✅ Hubo.be OK (HTTP ${status})`,
+          `${first.name}\n${noteParts.join(' · ')}`
+        );
+      }
+    } catch (err) {
+      Alert.alert('❌ Erreur réseau Hubo.be', err?.message || String(err));
+    } finally {
+      setTestingHubo(false);
+    }
+  };
+
+  const handleTestVandenBorreApi = async () => {
+    if (testingVandenBorre) return;
+    setTestingVandenBorre(true);
+
+    try {
+      const query = trimmedApiQuery || '3221616093096';
+      const { status, nbHits, items, rawText } = await fetchVandenBorreRawDebug(
+        query,
+        language
+      );
+
+      const first = items[0];
+      if (!first) {
+        Alert.alert(
+          `⚠️ Vanden Borre (HTTP ${status})`,
+          `Aucun produit trouvé pour « ${query} ».\n${String(rawText || '').slice(0, 220)}`
+        );
+        return;
+      }
+
+      const noteParts = [
+        first.priceFormatted,
+        first.externalId ? `ID #${first.externalId}` : null,
+        first.barcode ? `EAN ${first.barcode}` : null,
+        nbHits ? `${nbHits} résultat(s)` : null,
+      ].filter(Boolean);
+
+      const previewItem = {
+        id: '__DEBUG_VANDENBORRE__',
+        name: first.name,
+        brand: first.brand || null,
+        barcode: first.barcode || (isPureBarcode(query) ? query : null),
+        image: first.image || null,
+        category: 'Autres',
+        categoriesTags: first.categoriesTags || [],
+        tag: '',
+        note: noteParts.join(' · '),
+        sourceDefaults: null,
+      };
+
+      if (onPreviewDebugItem) {
+        onClose();
+        onPreviewDebugItem(previewItem);
+      } else {
+        Alert.alert(
+          `✅ Vanden Borre OK (HTTP ${status})`,
+          `${first.name}\n${noteParts.join(' · ')}`
+        );
+      }
+    } catch (err) {
+      Alert.alert('❌ Erreur réseau Vanden Borre', err?.message || String(err));
+    } finally {
+      setTestingVandenBorre(false);
+    }
+  };
+
+  const handleTestCoolblueApi = async () => {
+    if (testingCoolblue) return;
+    setTestingCoolblue(true);
+
+    try {
+      const query = trimmedApiQuery || '8806097827481';
+      const { status, usedHash, items, rawText } = await fetchCoolblueRawDebug(
+        query,
+        language
+      );
+
+      const first = items[0];
+      if (!first) {
+        Alert.alert(
+          `⚠️ Coolblue.be (HTTP ${status})`,
+          `Aucun produit trouvé pour « ${query} ».\nHash: ${String(usedHash || '').slice(0, 12)}...\n${String(rawText || '').slice(0, 220)}`
+        );
+        return;
+      }
+
+      const noteParts = [
+        first.priceFormatted,
+        first.externalId ? `ID #${first.externalId}` : null,
+        first.rating ? `Note ${first.rating}/10 (${first.reviewsCount})` : null,
+        `${items.length} résultat(s)`,
+      ].filter(Boolean);
+
+      const previewItem = {
+        id: '__DEBUG_COOLBLUE__',
+        name: first.name,
+        brand: first.brand || null,
+        barcode: isPureBarcode(query) ? query : null,
+        image: first.image || null,
+        category: 'Autres',
+        categoriesTags: first.categoriesTags || [],
+        tag: '',
+        note: noteParts.join(' · '),
+        sourceDefaults: null,
+      };
+
+      if (onPreviewDebugItem) {
+        onClose();
+        onPreviewDebugItem(previewItem);
+      } else {
+        Alert.alert(
+          `✅ Coolblue.be OK (HTTP ${status})`,
+          `${first.name}\n${noteParts.join(' · ')}`
+        );
+      }
+    } catch (err) {
+      Alert.alert('❌ Erreur réseau Coolblue.be', err?.message || String(err));
+    } finally {
+      setTestingCoolblue(false);
+    }
+  };
+
+  const handleTestGeorgesApi = async () => {
+    if (testingGeorges) return;
+    setTestingGeorges(true);
+
+    try {
+      const query = trimmedApiQuery || 'vis bois';
+      const { status, items, rawText } = await fetchGeorgesRawDebug(
+        query,
+        language
+      );
+
+      const first = items[0];
+      if (!first) {
+        Alert.alert(
+          `⚠️ Georges.be (HTTP ${status})`,
+          `Aucun produit trouvé pour « ${query} ».\n${String(rawText || '').slice(0, 220)}`
+        );
+        return;
+      }
+
+      const noteParts = [
+        first.externalId ? `SKU #${first.externalId}` : null,
+        first.requiresLoginForPrice ? 'Prix B2B masqué' : null,
+        `${items.length} résultat(s)`,
+      ].filter(Boolean);
+
+      const previewItem = {
+        id: '__DEBUG_GEORGES__',
+        name: first.name,
+        brand: first.brand || null,
+        barcode: null,
+        image: first.image || null,
+        category: 'Autres',
+        categoriesTags: first.categoriesTags || [],
+        tag: '',
+        note: noteParts.join(' · '),
+        sourceDefaults: null,
+      };
+
+      if (onPreviewDebugItem) {
+        onClose();
+        onPreviewDebugItem(previewItem);
+      } else {
+        Alert.alert(
+          `✅ Georges.be OK (HTTP ${status})`,
+          `${first.name}\n${noteParts.join(' · ')}`
+        );
+      }
+    } catch (err) {
+      Alert.alert('❌ Erreur réseau Georges.be', err?.message || String(err));
+    } finally {
+      setTestingGeorges(false);
+    }
+  };
+
   const activeQuery = (customBarcode.trim() || selectedCode || '').trim();
   const selectedOption = barcodeOptions.find((o) => o.code === selectedCode);
   const isTextQuery = Boolean(activeQuery) && !isPureBarcode(activeQuery);
@@ -1055,6 +1313,10 @@ export default function BarcodeLookupDebugModal({
           cfrTextRes,
           delTextRes,
           actTextRes,
+          hubTextRes,
+          geoTextRes,
+          vdbTextRes,
+          cblTextRes,
           offTextRes,
           bookRes,
         ] = await Promise.all([
@@ -1120,6 +1382,54 @@ export default function BarcodeLookupDebugModal({
               count: results.length,
             });
           }),
+          runSourceSafe('HUB (Hubo BE · texte)', async () => {
+            const results = await searchHubo(activeQuery, language, {
+              limit: 5,
+            });
+            if (!results?.length) {
+              throw new Error('Aucun résultat texte Hubo.be');
+            }
+            return attachBarcodeAudit({
+              items: results,
+              count: results.length,
+            });
+          }),
+          runSourceSafe('GEO (Georges BE · texte)', async () => {
+            const results = await searchGeorges(activeQuery, language, {
+              limit: 5,
+            });
+            if (!results?.length) {
+              throw new Error('Aucun résultat texte Georges.be');
+            }
+            return attachBarcodeAudit({
+              items: results,
+              count: results.length,
+            });
+          }),
+          runSourceSafe('VDB (Vanden Borre · texte)', async () => {
+            const results = await searchVandenBorre(activeQuery, language, {
+              limit: 5,
+            });
+            if (!results?.length) {
+              throw new Error('Aucun résultat texte Vanden Borre');
+            }
+            return attachBarcodeAudit({
+              items: results,
+              count: results.length,
+            });
+          }),
+          runSourceSafe('CBL (Coolblue BE · texte)', async () => {
+            const results = await searchCoolblue(activeQuery, language, {
+              limit: 5,
+            });
+            if (!results?.length) {
+              throw new Error('Aucun résultat texte Coolblue.be');
+            }
+            return attachBarcodeAudit({
+              items: results,
+              count: results.length,
+            });
+          }),
           runSourceSafe('FOOD / OFF (Recherche texte)', async () => {
             if (searchOpenFoodFactsTextFn) {
               const res = await searchOpenFoodFactsTextFn(
@@ -1177,6 +1487,10 @@ export default function BarcodeLookupDebugModal({
             cfrTextRes,
             delTextRes,
             actTextRes,
+            hubTextRes,
+            geoTextRes,
+            vdbTextRes,
+            cblTextRes,
             offTextRes,
             bookRes,
           ],
@@ -1184,7 +1498,7 @@ export default function BarcodeLookupDebugModal({
         return;
       }
 
-      const [orchestrated, cagRes, cbeRes, cfrRes, delRes, bookRes] =
+      const [orchestrated, cagRes, cbeRes, cfrRes, delRes, hubRes, vdbRes, cblRes, bookRes] =
         await Promise.all([
           runSourceSafe('PIPELINE (lookupBarcode)', async () => {
             if (!lookupBarcodeFn) {
@@ -1228,6 +1542,21 @@ export default function BarcodeLookupDebugModal({
             if (!res) throw new Error('Aucune fiche DEL');
             return attachBarcodeAudit(res);
           }),
+          runSourceSafe('HUB (Hubo BE)', async () => {
+            const res = await lookupHuboByBarcode(activeQuery, language);
+            if (!res) throw new Error('Aucune fiche HUB');
+            return attachBarcodeAudit(res);
+          }),
+          runSourceSafe('VDB (Vanden Borre)', async () => {
+            const res = await lookupVandenBorreByBarcode(activeQuery, language);
+            if (!res) throw new Error('Aucune fiche VDB');
+            return attachBarcodeAudit(res);
+          }),
+          runSourceSafe('CBL (Coolblue BE)', async () => {
+            const res = await lookupCoolblueByBarcode(activeQuery, language);
+            if (!res) throw new Error('Aucune fiche CBL');
+            return attachBarcodeAudit(res);
+          }),
           runSourceSafe('BOOK (Book Service)', async () => {
             if (!isIsbnBarcode(activeQuery)) {
               throw new Error('Code non ISBN-13 (978/979 attendu)');
@@ -1245,7 +1574,7 @@ export default function BarcodeLookupDebugModal({
         mode: 'barcode',
         testedAt: new Date().toLocaleTimeString(),
         orchestrated,
-        sources: [cagRes, cbeRes, cfrRes, delRes, bookRes],
+        sources: [cagRes, cbeRes, cfrRes, delRes, hubRes, vdbRes, cblRes, bookRes],
       });
     } finally {
       setLoading(false);
@@ -1730,6 +2059,86 @@ export default function BarcodeLookupDebugModal({
                   {testingActionBe
                     ? 'Test Action.be en cours...'
                     : `Tester Action.be (${trimmedApiQuery || 'spray'})`}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.carrefourTestBtn,
+                  { backgroundColor: '#FEFCE8', borderColor: '#FDE047' },
+                ]}
+                onPress={handleTestHuboApi}
+                disabled={testingHubo}
+              >
+                {testingHubo ? (
+                  <ActivityIndicator size="small" color="#A16207" />
+                ) : (
+                  <Ionicons name="construct-outline" size={16} color="#A16207" />
+                )}
+                <Text style={[styles.carrefourTestBtnText, { color: '#854D0E' }]} numberOfLines={1}>
+                  {testingHubo
+                    ? 'Test Hubo.be en cours...'
+                    : `Tester Hubo.be (${trimmedApiQuery || '5410439076470'})`}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.carrefourTestBtn,
+                  { backgroundColor: '#FEF2F2', borderColor: '#FECACA' },
+                ]}
+                onPress={handleTestVandenBorreApi}
+                disabled={testingVandenBorre}
+              >
+                {testingVandenBorre ? (
+                  <ActivityIndicator size="small" color="#DC2626" />
+                ) : (
+                  <Ionicons name="hardware-chip-outline" size={16} color="#DC2626" />
+                )}
+                <Text style={[styles.carrefourTestBtnText, { color: '#B91C1C' }]} numberOfLines={1}>
+                  {testingVandenBorre
+                    ? 'Test Vanden Borre en cours...'
+                    : `Tester Vanden Borre (${trimmedApiQuery || '3221616093096'})`}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.carrefourTestBtn,
+                  { backgroundColor: '#F0F9FF', borderColor: '#BAE6FD' },
+                ]}
+                onPress={handleTestCoolblueApi}
+                disabled={testingCoolblue}
+              >
+                {testingCoolblue ? (
+                  <ActivityIndicator size="small" color="#0090E3" />
+                ) : (
+                  <Ionicons name="cube-outline" size={16} color="#0090E3" />
+                )}
+                <Text style={[styles.carrefourTestBtnText, { color: '#0369A1' }]} numberOfLines={1}>
+                  {testingCoolblue
+                    ? 'Test Coolblue.be en cours...'
+                    : `Tester Coolblue.be (${trimmedApiQuery || '8806097827481'})`}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.carrefourTestBtn,
+                  { backgroundColor: '#FFF7ED', borderColor: '#FED7AA' },
+                ]}
+                onPress={handleTestGeorgesApi}
+                disabled={testingGeorges}
+              >
+                {testingGeorges ? (
+                  <ActivityIndicator size="small" color="#C2410C" />
+                ) : (
+                  <Ionicons name="hammer-outline" size={16} color="#C2410C" />
+                )}
+                <Text style={[styles.carrefourTestBtnText, { color: '#9A3412' }]} numberOfLines={1}>
+                  {testingGeorges
+                    ? 'Test Georges.be en cours...'
+                    : `Tester Georges.be (${trimmedApiQuery || 'vis bois'})`}
                 </Text>
               </TouchableOpacity>
             </View>

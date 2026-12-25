@@ -29,12 +29,15 @@ const INDIVIDUAL_UNITS = ['p', 't'];
 const CONTAINER_UNITS = ['pk', 'bte'];
 const MASS_UNITS = ['g', 'kg'];
 const VOLUME_UNITS = ['ml', 'cl', 'L'];
+const LENGTH_UNITS = ['cm', 'm'];
 
 const QUICK_PRESETS_BY_UNIT = {
   g: [100, 200, 250, 500],
   ml: [100, 200, 250, 500],
   cl: [25, 33, 50, 75],
   L: [0.5, 1, 1.5, 2],
+  m: [0.5, 1, 2, 5],
+  cm: [10, 25, 50, 100],
   t: [1, 2, 3, 4, 5, 6, 8, 10],
 };
 
@@ -188,10 +191,11 @@ export default function PickQuantityModal({
       return;
     }
 
-    // 3. Conversion mathématique exacte uniquement entre unités de mesure (kg <-> g, L <-> cl <-> ml)
+    // 3. Conversion mathématique exacte uniquement entre unités de mesure (kg <-> g, L <-> cl <-> ml, m <-> cm)
     const isSameMeasureFamily =
       (MASS_UNITS.includes(prevUnit) && MASS_UNITS.includes(newUnitId)) ||
-      (VOLUME_UNITS.includes(prevUnit) && VOLUME_UNITS.includes(newUnitId));
+      (VOLUME_UNITS.includes(prevUnit) && VOLUME_UNITS.includes(newUnitId)) ||
+      (LENGTH_UNITS.includes(prevUnit) && LENGTH_UNITS.includes(newUnitId));
 
     if (isSameMeasureFamily) {
       const exactCompatible = convertCompatibleUnits(prevQty, prevUnit, newUnitId);
@@ -217,6 +221,10 @@ export default function PickQuantityModal({
     } else if (newUnitId === 'g' || newUnitId === 'ml') {
       immediateTarget = 500;
     } else if (newUnitId === 'cl') {
+      immediateTarget = 50;
+    } else if (newUnitId === 'm') {
+      immediateTarget = 1;
+    } else if (newUnitId === 'cm') {
       immediateTarget = 50;
     }
 

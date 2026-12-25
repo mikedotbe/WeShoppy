@@ -164,6 +164,7 @@ export const KNOWN_STORES = [
     name: 'Carrefour',
     category: 'supermarket',
     type: 'grocery',
+    country: 'BE',
     domain: 'carrefour.be',
     color: '#004E9E',
     secondaryColor: '#E30613',
@@ -177,6 +178,21 @@ export const KNOWN_STORES = [
       'carrefour hyper',
       'bonus card',
     ],
+  },
+  {
+    id: 'carrefour_fr',
+    name: 'Carrefour (FR)',
+    category: 'supermarket',
+    type: 'grocery',
+    country: 'FR',
+    domain: 'carrefour.fr',
+    color: '#004E9E',
+    secondaryColor: '#E30613',
+    loyaltyProgram: 'Carte Carrefour',
+    showInLists: false, // Sélectionné via la pastille pays BE / FR sur Carrefour
+    showInWallet: true,
+    shortLabel: 'CA',
+    keywords: ['carrefour france', 'carrefour fr'],
   },
   {
     id: 'aldi',
@@ -734,6 +750,19 @@ export const KNOWN_STORES = [
     shortLabel: 'FA',
     keywords: ['farmaline'],
   },
+  {
+    id: 'multipharma',
+    name: 'Multipharma',
+    category: 'pharmacy',
+    type: 'pharmacy',
+    lockDomains: true,
+    domain: 'multipharma.be',
+    color: '#009A44',
+    secondaryColor: '#004B87',
+    loyaltyProgram: 'Carte Multipharma',
+    shortLabel: 'MP',
+    keywords: ['multipharma'],
+  },
 
   // --- MODE, SPORT, DROGUERIE & BEAUTÉ ---
   {
@@ -853,6 +882,41 @@ const STORE_ID_ALIASES = {
   'carrefour-be': 'carrefour',
   'carrefour-fr': 'carrefour_fr',
 };
+
+export const DEFAULT_CARREFOUR_COUNTRY = 'BE';
+
+export const CARREFOUR_COUNTRY_OPTIONS = [
+  {
+    id: 'BE',
+    storeId: 'carrefour',
+    shortLabel: 'BE',
+    labelKey: 'carrefourCountryBe',
+  },
+  {
+    id: 'FR',
+    storeId: 'carrefour_fr',
+    shortLabel: 'FR',
+    labelKey: 'carrefourCountryFr',
+  },
+];
+
+export function isCarrefourStoreId(storeId) {
+  const canonical = normalizeStoreId(storeId);
+  return canonical === 'carrefour' || canonical === 'carrefour_fr';
+}
+
+export function getCarrefourCountry(storeId) {
+  const canonical = normalizeStoreId(storeId);
+  if (canonical === 'carrefour_fr') return 'FR';
+  if (canonical === 'carrefour') return 'BE';
+  return null;
+}
+
+export function getCarrefourStoreIdForCountry(country = DEFAULT_CARREFOUR_COUNTRY) {
+  return String(country || '').trim().toUpperCase() === 'FR'
+    ? 'carrefour_fr'
+    : 'carrefour';
+}
 
 export function normalizeStoreSearchText(str) {
   return String(str || '')
@@ -1023,10 +1087,14 @@ export function detectStoreFromListName(listName) {
   if (!cleanInput || cleanInput.length < 2) return null;
 
   const selectableStores = getListSelectableStores();
+  const carrefourFrStore = getStoreById('carrefour_fr');
+  const detectionPool = carrefourFrStore
+    ? [...selectableStores, carrefourFrStore]
+    : selectableStores;
 
   // Tri des mots-clés les plus longs d'abord pour privilégier "carrefour france" avant "carrefour"
   const candidates = [];
-  for (const store of selectableStores) {
+  for (const store of detectionPool) {
     const terms = new Set([
       normalizeStoreSearchText(store.name),
       ...(store.keywords || []).map((kw) => normalizeStoreSearchText(kw)),

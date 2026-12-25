@@ -17,7 +17,15 @@ export default {
   tagLabelShort: 'Tag:',
   manage: 'Manage',
   notePlaceholder: 'Note / detail (optional: unsalted, small jar...)',
+  notePlaceholderGeneric: 'Note / detail (optional: color, size, ref...)',
   inputPlaceholder: 'Ex: 2 kg apples, 500 g butter, milk...',
+  inputPlaceholderGeneric: 'Add an item or scan a barcode...',
+  inputPlaceholderTech: 'Ex: USB-C cable, headphones, Samsung...',
+  inputPlaceholderDiy: 'Ex: 2 m cable, wood screws, white paint...',
+  inputPlaceholderGarden: 'Ex: potting soil, seeds, flower pot...',
+  inputPlaceholderPharmacy: 'Ex: ibuprofen, bandages, vitamin D...',
+  inputPlaceholderPets: 'Ex: kibble, cat litter, treats...',
+  inputPlaceholderToys: 'Ex: LEGO set, board game, puzzle...',
   card: 'Card',
   addCard: '+ Card',
   share: 'Share',
@@ -154,6 +162,7 @@ export default {
   tagsScopeList: 'Per list',
   noteLabel: 'Note / detail',
   editNotePlaceholder: 'Ex: unsalted, semi-skimmed, small jar...',
+  editNotePlaceholderGeneric: 'Ex: color, size, model, reference...',
   resetBtn: 'Reset',
   photoPermissionMsg: 'Allow access to your photos to choose an image.',
   cameraPhotoPermissionMsg: 'Allow camera access to take a photo.',
@@ -250,6 +259,7 @@ export default {
   cameraPermissionTitle: 'Permission required',
   cameraPermissionMsg: 'Allow camera access to scan.',
   unknownBrand: 'Unknown brand',
+  addedBy: 'Added by {name}',
   unknownProductTitle: 'Unknown product',
   unknownProductMsg: 'Barcode {barcode} not found.',
   networkErrorTitle: 'Network error',
@@ -266,6 +276,8 @@ export default {
   unitLiterShort: 'L',
   unitCentiliterShort: 'cl',
   unitMilliliterShort: 'ml',
+  unitMeterShort: 'm',
+  unitCentimeterShort: 'cm',
 
   // Units (dropdown & full labels)
   unitPiece: 'Piece (pc)',
@@ -277,6 +289,8 @@ export default {
   unitLiter: 'Liter (L)',
   unitCentiliter: 'Centiliter (cl)',
   unitMilliliter: 'Milliliter (ml)',
+  unitMeter: 'Meter (m)',
+  unitCentimeter: 'Centimeter (cm)',
   unitPieceFull: 'piece',
   unitPieceFullPlural: 'pieces',
   unitSliceFull: 'slice',
@@ -295,6 +309,10 @@ export default {
   unitCentiliterFullPlural: 'centiliters',
   unitMilliliterFull: 'milliliter',
   unitMilliliterFullPlural: 'milliliters',
+  unitMeterFull: 'meter',
+  unitMeterFullPlural: 'meters',
+  unitCentimeterFull: 'centimeter',
+  unitCentimeterFullPlural: 'centimeters',
 
   // Bofrost mode
   bofrostTotalLabel: 'bofrost* Total',
@@ -353,6 +371,7 @@ export default {
   bofrostLockedDesc: 'Active catalog: {label}. Clear the entire list to change the store or site.',
   bofrostClearListBtn: 'Clear list',
   bofrostClearListConfirm: 'Delete all {count} item(s) from this list? This will unlock the store and bofrost* site.',
+  bofrostListTypeLockedMsg: 'The store and bofrost* site are locked while the list contains items. Empty the list completely to change them.',
   bofrostClearListError: 'Unable to clear the list.',
   bofrostProductDetailTitle: 'Product details',
   bofrostLoadingDetails: 'Loading details...',
@@ -366,6 +385,16 @@ export default {
   bofrostAddOneMoreBtn: 'Add (+1 pc)',
   bofrostOpenWebsiteBtn: 'View on bofrost*',
   bofrostUnavailableBadge: 'Unavailable online',
+
+  // Carrefour country selector (BE / FR)
+  carrefourCountryLabel: 'Carrefour country / catalog',
+  carrefourCountryBe: 'Belgium',
+  carrefourCountryFr: 'France',
+  carrefourLockedTitleSingle: 'Country locked ({count} item)',
+  carrefourLockedTitlePlural: 'Country locked ({count} items)',
+  carrefourLockedDesc: 'Active catalog: {label}. Clear the entire list to switch between Carrefour BE and Carrefour FR.',
+  carrefourClearListConfirm: 'Delete all {count} item(s) from this list? This will unlock the Carrefour country switch.',
+  carrefourCountryLockedMsg: 'The Carrefour country (BE / FR) is locked while the list contains items. Empty the list completely to switch country.',
 
   // Plan Free / Pro
   planFreeBadge: 'Free',
@@ -459,6 +488,24 @@ export default {
   catHousehold: 'Household & Care',
   catOther: 'Other',
 
+  // Tech aisles
+  catTechPhone: 'Smartphones & Tablets',
+  catTechComputer: 'Computers & Office',
+  catTechTvAudio: 'TV, Audio & Photo',
+  catTechGaming: 'Gaming & Consoles',
+  catTechLargeAppliances: 'Large Appliances',
+  catTechSmallAppliances: 'Small Appliances & Home',
+  catTechAccessories: 'Cables, Batteries & Accessories',
+
+  // DIY & Garden aisles
+  catDiyHardware: 'Hardware & Fasteners',
+  catDiyTools: 'Tools',
+  catDiyPaint: 'Paint & Decor',
+  catDiyElectricity: 'Electricity & Lighting',
+  catDiyPlumbing: 'Plumbing & Bathroom',
+  catDiyBuilding: 'Wood & Building',
+  catDiyGarden: 'Garden & Outdoor',
+
   // Auto-detection keywords per aisle (EN)
   categoryWords: {
     catFruitsVeg: [
@@ -512,6 +559,88 @@ export default {
       'deodorant', 'shower gel', 'bleach', 'tissue', 'cotton',
       'fabric softener', 'cleaner', 'disinfectant', 'descaler', 'toilet cleaner',
       'woolite', 'harpic', 'dettol', 'finish', 'vanish', 'ariel', 'dash', 'lenor',
+    ],
+    // Tech keywords (EN)
+    catTechPhone: [
+      'smartphone', 'mobile phone', 'mobile phones', 'telephony', 'iphone',
+      'galaxy', 'pixel', 'redmi', 'xiaomi', 'oneplus', 'tablet', 'ipad',
+      'smartwatch', 'apple watch', 'galaxy watch', 'e-reader', 'kindle', 'kobo',
+    ],
+    catTechComputer: [
+      'laptop', 'notebook', 'macbook', 'chromebook', 'desktop', 'computer',
+      'computers', 'monitor', 'keyboard', 'mouse', 'printer', 'scanner',
+      'ink cartridge', 'toner', 'ssd', 'hard drive', 'nas', 'router', 'wifi',
+      'mesh', 'webcam', 'docking', 'hub usb', 'office',
+    ],
+    catTechTvAudio: [
+      'television', 'oled', 'qled', 'uhd', 'soundbar', 'speaker', 'speakers',
+      'bluetooth speaker', 'headphones', 'earbuds', 'airpods', 'headset',
+      'home cinema', 'projector', 'beamer', 'camera', 'lens', 'drone', 'gopro',
+      'turntable', 'radio', 'audio', 'hifi',
+    ],
+    catTechGaming: [
+      'gaming', 'console', 'playstation', 'ps5', 'xbox', 'nintendo', 'switch',
+      'controller', 'gamepad', 'vr headset', 'steam deck', 'gaming chair',
+    ],
+    catTechLargeAppliances: [
+      'washing machine', 'washer', 'dryer', 'tumble dryer', 'fridge',
+      'refrigerator', 'freezer', 'dishwasher', 'oven', 'microwave', 'cooktop',
+      'hob', 'induction', 'cooker hood', 'range hood', 'wine cooler',
+      'large appliances',
+    ],
+    catTechSmallAppliances: [
+      'vacuum', 'vacuums', 'vacuum cleaner', 'robot vacuum', 'steam cleaner',
+      'coffee maker', 'espresso', 'kettle', 'toaster', 'airfryer', 'air fryer',
+      'deep fryer', 'blender', 'mixer', 'food processor', 'juicer', 'iron',
+      'steamer', 'fan', 'heater', 'air purifier', 'dehumidifier', 'shaver',
+      'epilator', 'hair dryer', 'hair straightener', 'electric toothbrush',
+      'kitchen', 'household appliances', 'personal care', 'small appliances',
+    ],
+    catTechAccessories: [
+      'cable', 'usb', 'hdmi', 'charger', 'powerbank', 'power bank', 'adapter',
+      'phone case', 'screen protector', 'battery', 'batteries', 'memory card',
+      'sd card', 'usb stick', 'flash drive', 'vacuum bag', 'dust bag', 'filter',
+      'power strip', 'extension cord', 'wall mount', 'tripod', 'accessories',
+    ],
+    // DIY & Garden keywords (EN)
+    catDiyHardware: [
+      'screw', 'screws', 'bolt', 'nut', 'washer', 'nail', 'nails', 'dowel',
+      'wall plug', 'anchor', 'hinge', 'lock', 'padlock', 'handle', 'hook',
+      'bracket', 'chain', 'rope', 'hardware', 'fastener', 'adhesive', 'glue',
+      'silicone', 'sealant', 'tape',
+    ],
+    catDiyTools: [
+      'drill', 'driver', 'saw', 'jigsaw', 'sander', 'grinder', 'hammer',
+      'screwdriver', 'wrench', 'pliers', 'level', 'tape measure', 'ladder',
+      'step ladder', 'workbench', 'toolbox', 'tool', 'tools', 'makita', 'bosch',
+      'dewalt', 'black decker', 'karcher',
+    ],
+    catDiyPaint: [
+      'paint', 'primer', 'varnish', 'lacquer', 'stain', 'roller', 'brush',
+      'paintbrush', 'wallpaper', 'masking tape', 'sandpaper', 'filler', 'putty',
+      'white spirit', 'decor',
+    ],
+    catDiyElectricity: [
+      'bulb', 'light bulb', 'led', 'lamp', 'spotlight', 'socket', 'switch',
+      'breaker', 'fuse', 'electrical wire', 'cable reel', 'extension lead',
+      'smart plug', 'thermostat', 'smoke detector', 'doorbell', 'electricity',
+      'lighting',
+    ],
+    catDiyPlumbing: [
+      'pipe', 'pvc', 'faucet', 'tap', 'shower', 'showerhead', 'toilet', 'sink',
+      'siphon', 'drain', 'valve', 'hose', 'gasket', 'teflon', 'plumbing',
+      'bathroom', 'radiator',
+    ],
+    catDiyBuilding: [
+      'wood', 'plank', 'board', 'plywood', 'mdf', 'osb', 'beam', 'laminate',
+      'parquet', 'tile', 'tiles', 'cement', 'mortar', 'concrete', 'plaster',
+      'gyproc', 'drywall', 'insulation', 'glass wool', 'roofing', 'building',
+    ],
+    catDiyGarden: [
+      'garden', 'lawn', 'mower', 'lawnmower', 'trimmer', 'hedge trimmer',
+      'chainsaw', 'potting soil', 'compost', 'mulch', 'bark', 'fertilizer',
+      'seeds', 'plant', 'flower', 'pot', 'planter', 'watering can', 'garden hose',
+      'bbq', 'barbecue', 'charcoal', 'fence', 'terrace', 'patio', 'outdoor',
     ],
     catOther: [],
   },

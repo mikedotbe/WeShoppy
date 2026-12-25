@@ -13,7 +13,11 @@ import {
   isStoreDomainLocked,
   normalizeStoreId,
 } from '../constants/stores';
-import { normalizeCategoryId } from '../constants/categories';
+import {
+  DIY_CATEGORY_IDS,
+  TECH_CATEGORY_IDS,
+  normalizeCategoryId,
+} from '../constants/categories';
 
 export const CATALOG_MIN_SEARCH_LENGTH = 3;
 export const DEFAULT_CATALOG_DATASET_ID = 'default_test_set';
@@ -27,8 +31,8 @@ const STOP_EQUIVALENTS = {
   une: 'un',
 };
 
-// Préserve strictement les conditionnements et formats (ex: x12, 50cl, 500g, 1l, 6p)
-const PACKAGING_TOKEN_RE = /^(?:x\d+|\d+(?:[.,]\d+)?(?:g|gr|kg|ml|cl|dl|l|p|pc|pcs|x\d+)?)$/i;
+// Préserve strictement les conditionnements et formats (ex: x12, 50cl, 500g, 1l, 6p, 2m, 50cm)
+const PACKAGING_TOKEN_RE = /^(?:x\d+|\d+(?:[.,]\d+)?(?:g|gr|kg|ml|cl|dl|l|cm|m|p|pc|pcs|x\d+)?)$/i;
 
 export function normalizeCatalogText(str = '') {
   return String(str || '')
@@ -197,6 +201,12 @@ export function resolveCatalogEntryPrimaryType({
   if (cleanSource === 'act' || cleanSource === 'action') {
     return 'action';
   }
+  if (cleanSource === 'vdb' || cleanSource === 'cbl') {
+    return 'tech';
+  }
+  if (cleanSource === 'hub' || cleanSource === 'geo') {
+    return 'diy';
+  }
   if (explicitType && String(explicitType).trim()) {
     return String(explicitType).trim().toLowerCase();
   }
@@ -252,6 +262,8 @@ export function getEffectiveEntryDomain(entry) {
   if (entry.category) {
     const normCat = normalizeCategoryId(entry.category);
     if (normCat === 'catBook') return 'library';
+    if (TECH_CATEGORY_IDS.has(normCat)) return 'tech';
+    if (DIY_CATEGORY_IDS.has(normCat)) return 'diy';
     if (GROCERY_CATEGORY_IDS.has(normCat)) return 'grocery';
   }
 

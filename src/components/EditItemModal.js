@@ -32,9 +32,18 @@ import { t } from '../i18n/translations';
 
 const normalizeKey = (val) => String(val || '').trim().toLowerCase();
 
+const FOOD_DOMAIN_TYPES = new Set([
+  'grocery',
+  'butcher',
+  'picard',
+  'restaurant',
+]);
+
 export default function EditItemModal({
   item,
   categories,
+  activeStoreId = null,
+  activePrimaryType = null,
   allTags = [],
   tagColors = {},
   language = 'en',
@@ -56,9 +65,13 @@ export default function EditItemModal({
 
   useEffect(() => {
     if (item) {
-      const initialCategory = normalizeCategoryId(item.category);
+      const baseCats = Array.isArray(categories) ? categories : [];
+      const rawInitialCategory = normalizeCategoryId(item.category);
+      const activeCat = baseCats.find((c) => c.id === rawInitialCategory);
+      const resolvedInitialCategory = activeCat ? activeCat.id : 'catOther';
+
       setName(item.name || '');
-      setCategory(initialCategory);
+      setCategory(resolvedInitialCategory);
       setTag(item.tag || '');
       setNote(item.note || '');
       setImageUri(item.image || null);
@@ -67,10 +80,9 @@ export default function EditItemModal({
       setResetSourceDefaults(null);
 
       // Place le rayon actif en première position dans la barre horizontale
-      const baseCats = Array.isArray(categories) ? categories : [];
-      const activeCat = baseCats.find((c) => c.id === initialCategory);
-      const otherCats = baseCats.filter((c) => c.id !== initialCategory);
-      setOrderedCategories(activeCat ? [activeCat, ...otherCats] : baseCats);
+      const firstCat = baseCats.find((c) => c.id === resolvedInitialCategory);
+      const otherCats = baseCats.filter((c) => c.id !== resolvedInitialCategory);
+      setOrderedCategories(firstCat ? [firstCat, ...otherCats] : baseCats);
     }
   }, [item, categories]);
 
@@ -189,7 +201,10 @@ export default function EditItemModal({
 
     setResetting(true);
     try {
-      const found = await lookupBarcode(item.barcode, language);
+      const found = await lookupBarcode(item.barcode, language, {
+        storeId: activeStoreId,
+        primaryType: activePrimaryType,
+      });
       if (!found || !found.name) {
         Alert.alert(
           t(language, 'resetFailedTitle'),
@@ -498,7 +513,15 @@ export default function EditItemModal({
               style={styles.input}
               value={note}
               onChangeText={setNote}
-              placeholder={t(language, 'editNotePlaceholder')}
+              placeholder={t(
+                language,
+                !activePrimaryType ||
+                  FOOD_DOMAIN_TYPES.has(
+                    String(activePrimaryType).trim().toLowerCase()
+                  )
+                  ? 'editNotePlaceholder'
+                  : 'editNotePlaceholderGeneric'
+              )}
               placeholderTextColor="#94A3B8"
             />
           </ScrollView>

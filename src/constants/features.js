@@ -20,10 +20,10 @@ export const FREE_LIMITS = {
 };
 
 // Fonctionnalités accessibles uniquement avec le flag Pro
+// Note : SHARE_LISTS et AI_UNIT_CONVERSION (SmartUnits) sont accessibles en Free.
 const PRO_ONLY_FEATURES = new Set([
   FEATURES.UNLIMITED_LISTS,
   FEATURES.SHARED_LOYALTY_CARDS,
-  FEATURES.AI_UNIT_CONVERSION,
   FEATURES.CUSTOM_TAG_COLORS,
   FEATURES.BOFROST_MODE,
   FEATURES.PERSONAL_CATALOG,

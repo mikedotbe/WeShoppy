@@ -30,6 +30,8 @@ import {
   getStoreDefaultSecondaryTypes,
   isStoreDomainLocked,
   normalizeStoreId,
+  isCarrefourStoreId,
+  getCarrefourCountry,
 } from '../constants/stores';
 import { t } from '../i18n/translations';
 import {
@@ -293,6 +295,7 @@ export const createListDoc = async ({
 }) => {
   const canonicalStoreId = normalizeStoreId(storeId) || null;
   const bofrostSelected = isBofrostStoreId(canonicalStoreId);
+  const carrefourCountry = getCarrefourCountry(canonicalStoreId);
   const storeLocked = isStoreDomainLocked(canonicalStoreId);
   const resolvedPrimaryType = bofrostSelected
     ? 'bofrost'
@@ -315,6 +318,7 @@ export const createListDoc = async ({
     secondaryTypes: resolvedSecondaryTypes,
     tags: dedupeTags(tags),
     remainingCount: 0,
+    ...(carrefourCountry ? { country: carrefourCountry } : {}),
     ...(bofrostSelected
       ? {
           listType: 'bofrost',
@@ -346,6 +350,10 @@ export const updateListDoc = async ({
   const nextStoreId = normalizeStoreId(storeId) || null;
   const wasBofrost = isBofrostList(currentData);
   const willBeBofrost = isBofrostStoreId(nextStoreId);
+  const wasCarrefour = isCarrefourStoreId(prevStoreId);
+  const willBeCarrefour = isCarrefourStoreId(nextStoreId);
+  const prevCarrefourCountry = wasCarrefour ? getCarrefourCountry(prevStoreId) : null;
+  const nextCarrefourCountry = willBeCarrefour ? getCarrefourCountry(nextStoreId) : null;
 
   const nextPreset = willBeBofrost
     ? String(
@@ -359,14 +367,21 @@ export const updateListDoc = async ({
     willBeBofrost &&
     sitePresetId !== undefined &&
     nextPreset !== (currentData?.sitePresetId || null);
+  const isCarrefourCountryChanging =
+    wasCarrefour &&
+    willBeCarrefour &&
+    prevCarrefourCountry !== nextCarrefourCountry;
 
-  if (isStoreChanging || isBofrostPresetChanging) {
+  // Verrouillage type bofrost* (entrée, sortie ou changement de site) et changement de pays Carrefour (BE <-> FR)
+  if (
+    ((wasBofrost || willBeBofrost) && (isStoreChanging || isBofrostPresetChanging)) ||
+    isCarrefourCountryChanging
+  ) {
     const itemCount = await getListItemCountDoc(listId);
     if (itemCount > 0) {
-      const err = new Error(
-        'L’enseigne et le site bofrost sont verrouillés tant que la liste contient des articles. Videz entièrement la liste pour les modifier.'
-      );
+      const err = new Error('LIST_TYPE_LOCKED');
       err.code = 'LIST_TYPE_LOCKED';
+      err.lockReason = isCarrefourCountryChanging ? 'carrefour_country' : 'bofrost';
       throw err;
     }
   }
@@ -426,6 +441,12 @@ export const updateListDoc = async ({
   } else if (wasBofrost) {
     payload.listType = deleteField();
     payload.sitePresetId = deleteField();
+  }
+
+  if (willBeCarrefour) {
+    payload.country = nextCarrefourCountry;
+  } else if (currentData?.country !== undefined) {
+    payload.country = deleteField();
   }
 
   await updateDoc(listRef, payload);
@@ -510,7 +531,14 @@ export const resolveCategoryWithMemoryDoc = async (
         doc(db, 'lists', activeListId, 'preferences', cleanKey)
       );
       if (prefSnap.exists()) {
-        return normalizeCategoryId(prefSnap.data().category);
+        const memorizedCat = normalizeCategoryId(prefSnap.data().category);
+        if (
+          !Array.isArray(categories) ||
+          categories.length === 0 ||
+          categories.some((c) => c.id === memorizedCat)
+        ) {
+          return memorizedCat;
+        }
       }
     } catch {}
   }

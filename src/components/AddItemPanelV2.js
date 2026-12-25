@@ -19,9 +19,11 @@ import {
   parseMultiItemPaste,
 } from '../constants/units';
 import { getContrastTextColor } from '../constants/colors';
+import { normalizeCategoryId } from '../constants/categories';
 import {
   detectCategory,
   getGenericImageUrl,
+  hasOnlineTextSearchForList,
   searchProductsOnline,
 } from '../services/productService';
 import { CATALOG_MIN_SEARCH_LENGTH } from '../services/catalogService';
@@ -30,11 +32,33 @@ import { t } from '../i18n/translations';
 const normalizeTagKey = (name) =>
   String(name || '').trim().toLowerCase();
 
+const FOOD_DOMAIN_TYPES = new Set([
+  'grocery',
+  'butcher',
+  'picard',
+  'restaurant',
+]);
+
+const DOMAIN_PLACEHOLDER_KEYS = {
+  tech: 'inputPlaceholderTech',
+  diy: 'inputPlaceholderDiy',
+  garden: 'inputPlaceholderGarden',
+  pharmacy: 'inputPlaceholderPharmacy',
+  pets: 'inputPlaceholderPets',
+  toys: 'inputPlaceholderToys',
+  library: 'bookInputPlaceholder',
+};
+
 const SOURCE_BADGE_COLORS = {
   cag: { bg: '#FEF3C7', text: '#92400E' },
   cbe: { bg: '#DBEAFE', text: '#1D4ED8' },
   cfr: { bg: '#E0F2FE', text: '#0369A1' },
   del: { bg: '#FCE7F3', text: '#9D174D' },
+  act: { bg: '#E0E7FF', text: '#1E3A8A' },
+  hub: { bg: '#FEF9C3', text: '#854D0E' },
+  geo: { bg: '#FFEDD5', text: '#9A3412' },
+  vdb: { bg: '#FEE2E2', text: '#B91C1C' },
+  cbl: { bg: '#E0F2FE', text: '#0369A1' },
   off: { bg: '#E2E8F0', text: '#334155' },
   club: { bg: '#EEF2FF', text: '#4338CA' },
   ol: { bg: '#EEF2FF', text: '#4338CA' },
@@ -217,7 +241,15 @@ export default function AddItemPanelV2({
   ]);
 
   const cleanSearchTerm = String(liveParsed.name || textInput || '').trim();
+  const supportsOnlineTextSearch = hasOnlineTextSearchForList(
+    activeStoreId,
+    activePrimaryType
+  );
+  const isNumericBarcodeDraft = /^\d{8,14}$/.test(cleanSearchTerm);
+  const showOnlineSearchBtn =
+    !isBookList && (supportsOnlineTextSearch || isNumericBarcodeDraft);
   const canSearchOnline =
+    showOnlineSearchBtn &&
     !searchingOnline &&
     !selectedCatalogEntry &&
     multiPasteItems.length < 2 &&
@@ -228,9 +260,26 @@ export default function AddItemPanelV2({
   const canSubmit = Boolean(selectedCatalogEntry || (textInput && textInput.trim()));
   const hasNote = Boolean(newItemNoteInput && newItemNoteInput.trim());
 
+  const normalizedPrimaryType = String(activePrimaryType || '')
+    .trim()
+    .toLowerCase();
+  const isFoodList =
+    !isBookList &&
+    (!normalizedPrimaryType || FOOD_DOMAIN_TYPES.has(normalizedPrimaryType));
+
   const basePlaceholder = isBookList
     ? t(language, 'bookInputPlaceholder')
-    : t(language, 'inputPlaceholder');
+    : isFoodList
+    ? t(language, 'inputPlaceholder')
+    : t(
+        language,
+        DOMAIN_PLACEHOLDER_KEYS[normalizedPrimaryType] ||
+          'inputPlaceholderGeneric'
+      );
+
+  const resolvedNotePlaceholder = isFoodList
+    ? t(language, 'notePlaceholder')
+    : t(language, 'notePlaceholderGeneric');
 
   // Si l'utilisateur modifie manuellement le texte après sélection, on repasse en saisie libre
   const handleTextChange = (nextText) => {
@@ -258,10 +307,17 @@ export default function AddItemPanelV2({
   const handlePickSuggestion = (entry) => {
     if (!entry) return;
 
-    const detectedCat =
-      entry.category && entry.category !== 'Autres'
-        ? entry.category
-        : detectCategory(entry.name, categories, entry.categoriesTags || []);
+    const normEntryCat = entry.category
+      ? normalizeCategoryId(entry.category)
+      : null;
+    const isCategoryValidForDomain =
+      Boolean(normEntryCat) &&
+      normEntryCat !== 'catOther' &&
+      categories.some((c) => c.id === normEntryCat);
+
+    const detectedCat = isCategoryValidForDomain
+      ? normEntryCat
+      : detectCategory(entry.name, categories, entry.categoriesTags || []);
 
     const enrichedEntry = {
       ...entry,
@@ -311,6 +367,7 @@ export default function AddItemPanelV2({
     try {
       const results = await searchProductsOnline(cleanSearchTerm, language, {
         storeId: activeStoreId,
+        primaryType: activePrimaryType,
       });
 
       if (results.length === 1 && results[0]._isExactBarcode) {
@@ -425,22 +482,24 @@ export default function AddItemPanelV2({
             </View>
           )}
 
-          <TouchableOpacity
-            style={styles.searchInsideBtn}
-            onPress={handleSearchOnlinePress}
-            disabled={!canSearchOnline && !searchingOnline}
-            hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
-          >
-            {searchingOnline ? (
-              <ActivityIndicator size="small" color={accentColor} />
-            ) : (
-              <Ionicons
-                name="search"
-                size={19}
-                color={canSearchOnline ? accentColor : '#CBD5E1'}
-              />
-            )}
-          </TouchableOpacity>
+          {showOnlineSearchBtn && (
+            <TouchableOpacity
+              style={styles.searchInsideBtn}
+              onPress={handleSearchOnlinePress}
+              disabled={!canSearchOnline && !searchingOnline}
+              hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+            >
+              {searchingOnline ? (
+                <ActivityIndicator size="small" color={accentColor} />
+              ) : (
+                <Ionicons
+                  name="search"
+                  size={19}
+                  color={canSearchOnline ? accentColor : '#CBD5E1'}
+                />
+              )}
+            </TouchableOpacity>
+          )}
 
           <TouchableOpacity
             style={styles.scanInsideBtn}
@@ -931,7 +990,7 @@ export default function AddItemPanelV2({
           <Ionicons name="chatbubble-ellipses-outline" size={15} color="#94A3B8" />
           <TextInput
             style={styles.noteInput}
-            placeholder={t(language, 'notePlaceholder')}
+            placeholder={resolvedNotePlaceholder}
             placeholderTextColor="#94A3B8"
             value={newItemNoteInput}
             onChangeText={onChangeNoteInput}
