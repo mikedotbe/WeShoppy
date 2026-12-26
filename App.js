@@ -89,7 +89,8 @@ const isDebugPreviewId = (id) =>
   id === '__DEBUG_HUBO__' ||
   id === '__DEBUG_VANDENBORRE__' ||
   id === '__DEBUG_COOLBLUE__' ||
-  id === '__DEBUG_GEORGES__';
+  id === '__DEBUG_GEORGES__' ||
+  id === '__DEBUG_MR_BRICOLAGE__';
 
 export default function App() {
   const {
@@ -690,7 +691,11 @@ export default function App() {
     if (previewId === '__DEBUG_VANDENBORRE__' || previewId === '__DEBUG_COOLBLUE__') {
       return 'tech';
     }
-    if (previewId === '__DEBUG_HUBO__' || previewId === '__DEBUG_GEORGES__') {
+    if (
+      previewId === '__DEBUG_HUBO__' ||
+      previewId === '__DEBUG_GEORGES__' ||
+      previewId === '__DEBUG_MR_BRICOLAGE__'
+    ) {
       return 'diy';
     }
     return activePrimaryType;
@@ -1234,7 +1239,9 @@ export default function App() {
                 const currentId = itemId || editingItem?.id;
                 if (isDebugPreviewId(currentId)) {
                   const label =
-                    currentId === '__DEBUG_GEORGES__'
+                    currentId === '__DEBUG_MR_BRICOLAGE__'
+                      ? 'Test Mr.Bricolage'
+                      : currentId === '__DEBUG_GEORGES__'
                       ? 'Test Georges.be'
                       : currentId === '__DEBUG_COOLBLUE__'
                       ? 'Test Coolblue.be'

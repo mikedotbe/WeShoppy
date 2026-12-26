@@ -204,7 +204,7 @@ export function resolveCatalogEntryPrimaryType({
   if (cleanSource === 'vdb' || cleanSource === 'cbl') {
     return 'tech';
   }
-  if (cleanSource === 'hub' || cleanSource === 'geo') {
+  if (cleanSource === 'hub' || cleanSource === 'geo' || cleanSource === 'mrb') {
     return 'diy';
   }
   if (explicitType && String(explicitType).trim()) {

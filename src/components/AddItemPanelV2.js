@@ -56,6 +56,7 @@ const SOURCE_BADGE_COLORS = {
   del: { bg: '#FCE7F3', text: '#9D174D' },
   act: { bg: '#E0E7FF', text: '#1E3A8A' },
   hub: { bg: '#FEF9C3', text: '#854D0E' },
+  mrb: { bg: '#FEE2E2', text: '#B91C1C' },
   geo: { bg: '#FFEDD5', text: '#9A3412' },
   vdb: { bg: '#FEE2E2', text: '#B91C1C' },
   cbl: { bg: '#E0F2FE', text: '#0369A1' },

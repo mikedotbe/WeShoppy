@@ -412,6 +412,28 @@ export const KNOWN_STORES = [
     keywords: ['leroy merlin', 'leroy', 'merlin'],
   },
   {
+    id: 'mrbricolage',
+    name: 'Mr.Bricolage',
+    category: 'diy_home',
+    type: 'diy',
+    defaultSecondaryTypes: ['garden'],
+    lockDomains: true,
+    domain: 'mr-bricolage.be',
+    color: '#E30613',
+    secondaryColor: '#003D7C',
+    loyaltyProgram: 'Carte de fidélité Mr.Bricolage',
+    showInLists: true,
+    showInWallet: true,
+    shortLabel: 'MB',
+    keywords: [
+      'mr bricolage',
+      'mr.bricolage',
+      'mr. bricolage',
+      'mrbricolage',
+      'monsieur bricolage',
+    ],
+  },
+  {
     id: 'ikea',
     name: 'IKEA',
     category: 'diy_home',
@@ -881,6 +903,9 @@ const STORE_ID_ALIASES = {
   carrefour_be: 'carrefour',
   'carrefour-be': 'carrefour',
   'carrefour-fr': 'carrefour_fr',
+  mr_bricolage: 'mrbricolage',
+  'mr-bricolage': 'mrbricolage',
+  mrb: 'mrbricolage',
 };
 
 export const DEFAULT_CARREFOUR_COUNTRY = 'BE';

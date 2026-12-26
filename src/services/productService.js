@@ -31,6 +31,11 @@ import {
   searchHubo,
 } from './huboService';
 import {
+  isMrBricolageStoreId,
+  lookupMrBricolageByBarcode,
+  searchMrBricolage,
+} from './mrBricolageService';
+import {
   isVandenBorreStoreId,
   lookupVandenBorreByBarcode,
   searchVandenBorre,
@@ -89,10 +94,10 @@ export function isGroceryOnlineContext(storeId = null, primaryType = null) {
 
 /**
  * Indique si la liste active est une liste DIY générique (Brico, Gamma, Leroy Merlin, libre `diy`)
- * hors Hubo (qui utilise exclusivement son propre catalogue `hub`).
+ * hors Hubo (`hub`) et Mr.Bricolage (`mrb`) qui utilisent exclusivement leur propre catalogue.
  */
 export function isGeorgesDiyFallbackContext(storeId = null, primaryType = null) {
-  if (isHuboStoreId(storeId)) return false;
+  if (isHuboStoreId(storeId) || isMrBricolageStoreId(storeId)) return false;
   return resolveEffectiveOnlineDomain(storeId, primaryType) === 'diy';
 }
 
@@ -146,6 +151,7 @@ export const SOURCE_CODES = {
   DELHAIZE: 'del',
   ACTION_BE: 'act',
   HUBO: 'hub',
+  MR_BRICOLAGE: 'mrb',
   GEORGES: 'geo',
   VANDEN_BORRE: 'vdb',
   COOLBLUE: 'cbl',
@@ -494,6 +500,9 @@ export function resolvePreferredSourceForStore(storeId, primaryType = null) {
     if (isHuboStoreId(clean)) {
       return SOURCE_CODES.HUBO;
     }
+    if (isMrBricolageStoreId(clean)) {
+      return SOURCE_CODES.MR_BRICOLAGE;
+    }
     if (isVandenBorreStoreId(clean)) {
       return SOURCE_CODES.VANDEN_BORRE;
     }
@@ -674,6 +683,7 @@ function pickAndMergeCandidates(candidates, preferredSource, lang, debugLines) {
  * - Si storeId === 'carrefour_fr' (ou country === 'FR') : interroge cfr seul (hors groupe BE).
  * - Si storeId === 'action' : interroge act (Action.be) seul (hors supermarchés).
  * - Si storeId === 'hubo' : interroge hub (Hubo.be) seul (hors supermarchés et autres enseignes brico).
+ * - Si storeId === 'mrbricolage' : interroge mrb (Mr.Bricolage BE, FR) seul (hors supermarchés et autres enseignes brico).
  * - Si storeId === 'vandenborre' : interroge vdb (Vanden Borre) seul (hors supermarchés et autres enseignes tech).
  * - Si storeId === 'coolblue' : interroge cbl (Coolblue.be) seul (hors supermarchés et autres enseignes tech).
  * - Si aucune enseigne ne répond : fallback sur Open Food / Beauty / Products Facts (off).
@@ -688,18 +698,25 @@ export async function lookupBarcode(barcode, lang = 'en', options = {}) {
   );
   const useActionOnly = preferredSource === SOURCE_CODES.ACTION_BE;
   const useHuboOnly = !useActionOnly && preferredSource === SOURCE_CODES.HUBO;
+  const useMrBricolageOnly =
+    !useActionOnly &&
+    !useHuboOnly &&
+    preferredSource === SOURCE_CODES.MR_BRICOLAGE;
   const useVandenBorreOnly =
     !useActionOnly &&
     !useHuboOnly &&
+    !useMrBricolageOnly &&
     preferredSource === SOURCE_CODES.VANDEN_BORRE;
   const useCoolblueOnly =
     !useActionOnly &&
     !useHuboOnly &&
+    !useMrBricolageOnly &&
     !useVandenBorreOnly &&
     preferredSource === SOURCE_CODES.COOLBLUE;
   const useFranceOnly =
     !useActionOnly &&
     !useHuboOnly &&
+    !useMrBricolageOnly &&
     !useVandenBorreOnly &&
     !useCoolblueOnly &&
     (preferredSource === SOURCE_CODES.CARREFOUR_FR ||
@@ -707,6 +724,7 @@ export async function lookupBarcode(barcode, lang = 'en', options = {}) {
   const useGroceryCascade =
     !useActionOnly &&
     !useHuboOnly &&
+    !useMrBricolageOnly &&
     !useVandenBorreOnly &&
     !useCoolblueOnly &&
     !useFranceOnly &&
@@ -738,6 +756,18 @@ export async function lookupBarcode(barcode, lang = 'en', options = {}) {
       }
     } catch (err) {
       debugLines.push(`hub: erreur (${err?.message || String(err)})`);
+    }
+  } else if (useMrBricolageOnly) {
+    try {
+      const mrbProduct = await lookupMrBricolageByBarcode(cleanCode, 'fr');
+      if (mrbProduct?.name) {
+        candidates.push(mrbProduct);
+        debugLines.push(mrbProduct.debug || 'mrb: OK');
+      } else {
+        debugLines.push('mrb: introuvable');
+      }
+    } catch (err) {
+      debugLines.push(`mrb: erreur (${err?.message || String(err)})`);
     }
   } else if (useVandenBorreOnly) {
     try {
@@ -953,24 +983,32 @@ export async function searchProductsOnline(query, lang = 'fr', options = {}) {
   );
   const useActionOnly = preferredSource === SOURCE_CODES.ACTION_BE;
   const useHuboOnly = !useActionOnly && preferredSource === SOURCE_CODES.HUBO;
+  const useMrBricolageOnly =
+    !useActionOnly &&
+    !useHuboOnly &&
+    preferredSource === SOURCE_CODES.MR_BRICOLAGE;
   const useVandenBorreOnly =
     !useActionOnly &&
     !useHuboOnly &&
+    !useMrBricolageOnly &&
     preferredSource === SOURCE_CODES.VANDEN_BORRE;
   const useCoolblueOnly =
     !useActionOnly &&
     !useHuboOnly &&
+    !useMrBricolageOnly &&
     !useVandenBorreOnly &&
     preferredSource === SOURCE_CODES.COOLBLUE;
   const useGeorgesOnly =
     !useActionOnly &&
     !useHuboOnly &&
+    !useMrBricolageOnly &&
     !useVandenBorreOnly &&
     !useCoolblueOnly &&
     isGeorgesDiyFallbackContext(options?.storeId, options?.primaryType);
   const useFranceOnly =
     !useActionOnly &&
     !useHuboOnly &&
+    !useMrBricolageOnly &&
     !useVandenBorreOnly &&
     !useCoolblueOnly &&
     !useGeorgesOnly &&
@@ -979,6 +1017,7 @@ export async function searchProductsOnline(query, lang = 'fr', options = {}) {
   const useGroceryCascade =
     !useActionOnly &&
     !useHuboOnly &&
+    !useMrBricolageOnly &&
     !useVandenBorreOnly &&
     !useCoolblueOnly &&
     !useGeorgesOnly &&
@@ -998,6 +1037,17 @@ export async function searchProductsOnline(query, lang = 'fr', options = {}) {
       limit: perSourceLimit + 3,
     }).catch(() => []);
     buckets = [{ source: SOURCE_CODES.HUBO, items: hubItems }];
+  } else if (useMrBricolageOnly) {
+    const mrbRes = await searchMrBricolage(cleanQuery, {
+      idLang: 1,
+      maxRows: perSourceLimit + 3,
+    }).catch(() => ({ items: [] }));
+    buckets = [
+      {
+        source: SOURCE_CODES.MR_BRICOLAGE,
+        items: Array.isArray(mrbRes?.items) ? mrbRes.items : [],
+      },
+    ];
   } else if (useVandenBorreOnly) {
     const vdbItems = await searchVandenBorre(cleanQuery, lang, {
       limit: perSourceLimit + 3,

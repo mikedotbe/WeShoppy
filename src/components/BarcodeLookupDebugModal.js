@@ -54,6 +54,11 @@ import {
   searchGeorges,
   fetchGeorgesRawDebug,
 } from '../services/georgesService';
+import {
+  lookupMrBricolageByBarcode,
+  searchMrBricolage,
+  fetchMrBricolageRawDebug,
+} from '../services/mrBricolageService';
 
 const lookupBarcodeFn =
   typeof productService?.lookupBarcode === 'function'
@@ -148,6 +153,10 @@ export const KNOWN_TEST_BARCODES = [
   {
     code: '8806097827481',
     label: 'Samsung Galaxy S26 256 Go (EAN-13 · Coolblue.be)',
+  },
+  {
+    code: '5410439551830',
+    label: 'Vis à bois laiton 4x40 mm (EAN-13 · Mr.Bricolage BE)',
   },
 ];
 
@@ -441,6 +450,7 @@ export default function BarcodeLookupDebugModal({
   const [testingVandenBorre, setTestingVandenBorre] = useState(false);
   const [testingCoolblue, setTestingCoolblue] = useState(false);
   const [testingGeorges, setTestingGeorges] = useState(false);
+  const [testingMrBricolage, setTestingMrBricolage] = useState(false);
 
   const trimmedApiQuery = apiTestQuery.trim();
 
@@ -1264,6 +1274,62 @@ export default function BarcodeLookupDebugModal({
     }
   };
 
+  const handleTestMrBricolageApi = async () => {
+    if (testingMrBricolage) return;
+    setTestingMrBricolage(true);
+
+    try {
+      const query = trimmedApiQuery || '5410439551830';
+      const { status, totalCount, brands, items, rawText } =
+        await fetchMrBricolageRawDebug(query);
+
+      const first = items[0];
+      if (!first) {
+        Alert.alert(
+          `⚠️ Mr.Bricolage (HTTP ${status})`,
+          `Aucun produit trouvé pour « ${query} ».\n${String(rawText || '').slice(0, 220)}`
+        );
+        return;
+      }
+
+      const resolvedBrand =
+        first.brand || (brands?.length === 1 ? brands[0].name : null);
+      const noteParts = [
+        first.priceFormatted,
+        first.externalId ? `ID #${first.externalId}` : null,
+        first.barcode ? `EAN ${first.barcode}` : null,
+        totalCount ? `${totalCount} résultat(s)` : null,
+      ].filter(Boolean);
+
+      const previewItem = {
+        id: '__DEBUG_MR_BRICOLAGE__',
+        name: first.name || query,
+        brand: resolvedBrand,
+        barcode: first.barcode || (isPureBarcode(query) ? query : null),
+        image: first.image || null,
+        category: 'Autres',
+        categoriesTags: first.categoriesTags || [],
+        tag: '',
+        note: noteParts.join(' · '),
+        sourceDefaults: null,
+      };
+
+      if (onPreviewDebugItem) {
+        onClose();
+        onPreviewDebugItem(previewItem);
+      } else {
+        Alert.alert(
+          `✅ Mr.Bricolage OK (HTTP ${status})`,
+          `${previewItem.name}\n${noteParts.join(' · ')}`
+        );
+      }
+    } catch (err) {
+      Alert.alert('❌ Erreur réseau Mr.Bricolage', err?.message || String(err));
+    } finally {
+      setTestingMrBricolage(false);
+    }
+  };
+
   const activeQuery = (customBarcode.trim() || selectedCode || '').trim();
   const selectedOption = barcodeOptions.find((o) => o.code === selectedCode);
   const isTextQuery = Boolean(activeQuery) && !isPureBarcode(activeQuery);
@@ -1314,6 +1380,7 @@ export default function BarcodeLookupDebugModal({
           delTextRes,
           actTextRes,
           hubTextRes,
+          mrbTextRes,
           geoTextRes,
           vdbTextRes,
           cblTextRes,
@@ -1392,6 +1459,19 @@ export default function BarcodeLookupDebugModal({
             return attachBarcodeAudit({
               items: results,
               count: results.length,
+            });
+          }),
+          runSourceSafe('MRB (Mr.Bricolage BE · texte FR)', async () => {
+            const res = await searchMrBricolage(activeQuery, {
+              idLang: 1,
+              maxRows: 5,
+            });
+            if (!res?.items?.length) {
+              throw new Error('Aucun résultat texte Mr.Bricolage');
+            }
+            return attachBarcodeAudit({
+              items: res.items,
+              count: res.totalCount || res.items.length,
             });
           }),
           runSourceSafe('GEO (Georges BE · texte)', async () => {
@@ -1488,6 +1568,7 @@ export default function BarcodeLookupDebugModal({
             delTextRes,
             actTextRes,
             hubTextRes,
+            mrbTextRes,
             geoTextRes,
             vdbTextRes,
             cblTextRes,
@@ -1498,7 +1579,7 @@ export default function BarcodeLookupDebugModal({
         return;
       }
 
-      const [orchestrated, cagRes, cbeRes, cfrRes, delRes, hubRes, vdbRes, cblRes, bookRes] =
+      const [orchestrated, cagRes, cbeRes, cfrRes, delRes, hubRes, mrbRes, vdbRes, cblRes, bookRes] =
         await Promise.all([
           runSourceSafe('PIPELINE (lookupBarcode)', async () => {
             if (!lookupBarcodeFn) {
@@ -1547,6 +1628,11 @@ export default function BarcodeLookupDebugModal({
             if (!res) throw new Error('Aucune fiche HUB');
             return attachBarcodeAudit(res);
           }),
+          runSourceSafe('MRB (Mr.Bricolage BE · FR)', async () => {
+            const res = await lookupMrBricolageByBarcode(activeQuery, 'fr');
+            if (!res) throw new Error('Aucune fiche MRB');
+            return attachBarcodeAudit(res);
+          }),
           runSourceSafe('VDB (Vanden Borre)', async () => {
             const res = await lookupVandenBorreByBarcode(activeQuery, language);
             if (!res) throw new Error('Aucune fiche VDB');
@@ -1574,7 +1660,7 @@ export default function BarcodeLookupDebugModal({
         mode: 'barcode',
         testedAt: new Date().toLocaleTimeString(),
         orchestrated,
-        sources: [cagRes, cbeRes, cfrRes, delRes, hubRes, vdbRes, cblRes, bookRes],
+        sources: [cagRes, cbeRes, cfrRes, delRes, hubRes, mrbRes, vdbRes, cblRes, bookRes],
       });
     } finally {
       setLoading(false);
@@ -2139,6 +2225,26 @@ export default function BarcodeLookupDebugModal({
                   {testingGeorges
                     ? 'Test Georges.be en cours...'
                     : `Tester Georges.be (${trimmedApiQuery || 'vis bois'})`}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.carrefourTestBtn,
+                  { backgroundColor: '#FEF2F2', borderColor: '#FECACA' },
+                ]}
+                onPress={handleTestMrBricolageApi}
+                disabled={testingMrBricolage}
+              >
+                {testingMrBricolage ? (
+                  <ActivityIndicator size="small" color="#E30613" />
+                ) : (
+                  <Ionicons name="construct-outline" size={16} color="#E30613" />
+                )}
+                <Text style={[styles.carrefourTestBtnText, { color: '#B91C1C' }]} numberOfLines={1}>
+                  {testingMrBricolage
+                    ? 'Test Mr.Bricolage en cours...'
+                    : `Tester Mr.Bricolage (${trimmedApiQuery || '5410439551830'})`}
                 </Text>
               </TouchableOpacity>
             </View>
